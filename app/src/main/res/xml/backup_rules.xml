@@ -1,0 +1,5 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="guardian_prefs.xml" />
+    <exclude domain="sharedpref" path="guardian_stats.xml" />
+    <exclude domain="file" path="guardian_debug.log" />
+</full-backup-content>

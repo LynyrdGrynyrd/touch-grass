@@ -19,7 +19,7 @@ Open the source directory in Android Studio or use a JDK 17 or 21 with Android S
 ./gradlew :domain:test :app:assembleDebug
 ```
 
-The APK is at `app/build/outputs/apk/debug/app-debug.apk`. To run the simulated NFC entry-point test on a suitable connected Android test device, use the upstream test setup in TESTS.md and run `./gradlew :app:connectedDebugAndroidTest`. Hardware tapping still needs a physical phone and tag.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk`. For automated instrumentation on a dedicated test device, follow [TESTS.md](TESTS.md#instrumented-suite-real-device); do not use the connected Gradle test command that reinstalls the APK and clears required permissions. Confirm physical NFC separately with an actual phone and tag. A clean-clone debug APK is not an update to a differently signed personal beta; keep that installation for the manual smoke test or use a separate device.
 
 Android requires updates to use the same package ID and signing key. For ongoing self-built updates, use your own stable signing key and keep it backed up outside the repository. An APK you sign yourself will not update a differently signed test APK in place. Export configuration first if you need to uninstall a test build before switching signers. Do not reuse an upstream or another party’s signing key.
 

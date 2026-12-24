@@ -1,12 +1,14 @@
 # Testing
 
-441 tests, 0 failures — 333 on the JVM, 108 on a real device.
+**Current public status:** the earlier Touch Grass v5 run reported 395 passing JVM tests and no Android Lint errors. This public source snapshot has not been independently rebuilt. Physical NFC tag dispatch and blocking/unblocking on an actual phone remain unverified.
+
+The rest of this guide retains historical test-suite descriptions, counts and examples from earlier runs. They are not fresh execution results for the current public commit; individual suite counts and timings may differ. Record the commit, JDK/SDK, actual test counts and Lint results when running this revision.
 
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk   # AGP needs JDK 17+
 
-./gradlew :domain:test              # 78 tests, pure Kotlin, ~3s
-./gradlew :app:testDebugUnitTest    # 269 tests, Robolectric, ~30s
+./gradlew :domain:test              # pure Kotlin
+./gradlew :app:testDebugUnitTest    # Robolectric
 ./gradlew test                      # both of the above
 ```
 
@@ -20,6 +22,8 @@ identical sources for no extra signal — minification does not apply to unit
 tests — so the variant is disabled rather than worked around.
 
 ### Instrumented suite (real device)
+
+Use a dedicated test device with a matching APK signer. The commands below install test builds and temporarily change device settings. They are not an update procedure for an existing personal beta install; do not uninstall a differently signed beta just to run these tests. A simulated NFC entry-point test does not prove a physical sticker works.
 
 Do **not** use `./gradlew :app:connectedDebugAndroidTest`: it reinstalls the
 APK on every run, and a reinstall wipes the appops grants and the accessibility
@@ -51,7 +55,7 @@ suspiciously `UP-TO-DATE`.
 HTML reports: `domain/build/reports/tests/test/index.html`,
 `app/build/reports/tests/testDebugUnitTest/index.html`.
 
-## What is tested, and with what
+## Historical coverage inventory
 
 | Layer | LOC | Tool | Status |
 |---|---|---|---|
@@ -277,7 +281,7 @@ loop on `viewModelScope`. `runTest` hangs on it, because its cleanup runs
 `@Test` with `UnconfinedTestDispatcher`, and cancel the ViewModel in
 `@After`.
 
-## Instrumented suite (108 tests)
+## Instrumented suite (historical inventory)
 
 Split in two: the end-to-end suites that drive the real app through its own
 entry point, and the device-behaviour suites that answer what the JVM cannot.

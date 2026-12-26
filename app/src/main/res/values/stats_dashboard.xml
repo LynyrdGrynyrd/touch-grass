@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="stats_blocked_attempts" translatable="false">
+        <item quantity="one">blocked attempt</item>
+        <item quantity="other">blocked attempts</item>
+    </plurals>
+    <string name="stats_empty_title" translatable="false">No recent activity</string>
+    <string name="stats_empty_body" translatable="false">When you try to open a blocked app, the attempt appears here. You’ll also see tag unlocks and recoveries from this week and last week.</string>
+    <string name="stats_empty_day" translatable="false">No activity recorded for this day.</string>
+    <string name="stats_empty_week" translatable="false">No activity recorded for this week.</string>
+    <string name="stats_local" translatable="false">Your stats stay on this device.</string>
+    <string name="stats_by_app" translatable="false">Attempts by app</string>
+    <string name="stats_same_days" translatable="false">Last week → this week, through %s</string>
+    <string name="stats_selected_date" translatable="false">%1$s · %2$s</string>
+    <string name="stats_date_range" translatable="false">%1$s – %2$s</string>
+    <string name="stats_day_description" translatable="false">%1$s. %2$s. %3$s. %4$s.</string>
+    <string name="stats_item_count" translatable="false">%1$s %2$d</string>
+    <plurals name="stats_tag_count" translatable="false">
+        <item quantity="one">%d tag unlock</item>
+        <item quantity="other">%d tag unlocks</item>
+    </plurals>
+    <plurals name="stats_recovery_count" translatable="false">
+        <item quantity="one">%d recovery</item>
+        <item quantity="other">%d recoveries</item>
+    </plurals>
+    <string name="stats_show_all" translatable="false">Show all %d apps</string>
+    <string name="stats_show_fewer" translatable="false">Show fewer apps</string>
+</resources>

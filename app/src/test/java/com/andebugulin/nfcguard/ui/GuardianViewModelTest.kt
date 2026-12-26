@@ -230,6 +230,22 @@ class GuardianViewModelTest {
         assertNull(vm.pendingUnlock.value)
     }
 
+    @Test fun `a second paired puck starts its mode without a wrong tag warning`() {
+        val modes = listOf("a", "b").map {
+            mode(id = it, apps = listOf("com.example.$it"), tagIds = listOf(it)).copy(tapToToggle = true)
+        }
+        vm.importConfig(ConfigManager.ExportData(2, modes, emptyList(), listOf(tag(id = "a"), tag(id = "b"))))
+        var warnings = 0
+        vm.handleNfcTag("a") { warnings++ }
+        vm.handleNfcTag("b") { warnings++ }
+        assertEquals(setOf("a", "b"), vm.appState.value.activeModes)
+        assertEquals(0, warnings)
+
+        vm.handleNfcTag("unknown") { warnings++ }
+        assertEquals(1, warnings)
+        assertNull(vm.pendingUnlock.value)
+    }
+
     @Test fun `scanning a linked tag on an active mode raises a pending unlock`() {
         vm.importConfig(ConfigManager.ExportData(
             1, listOf(mode(id = "m1", tagIds = listOf("t1"))), emptyList(), listOf(tag(id = "t1"))

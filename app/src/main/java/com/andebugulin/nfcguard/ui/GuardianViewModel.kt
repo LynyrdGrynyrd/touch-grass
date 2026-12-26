@@ -377,7 +377,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun handleNfcTag(tagId: String) {
+    fun handleNfcTag(tagId: String, onWrongTag: () -> Unit = {}) {
         viewModelScope.launch {
             AppLogger.log("NFC", "Handling a tag for ${repo.current.activeModes.size} active modes")
             val toggle = repo.updateWith { state ->
@@ -402,12 +402,19 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             }
             val moment = ScheduleClock.momentOf(System.currentTimeMillis())
 
+            val state = repo.current
             val pending = NfcUnlockLogic.computePendingUnlock(
-                state = repo.current,
+                state = state,
                 tagId = tagId,
                 currentDayOfWeek = moment.day,
                 currentMinuteOfDay = moment.minuteOfDay
-            ) ?: return@launch
+            )
+            if (pending == null) {
+                // A different puck may validly start a second mode. Only report a
+                // mismatch once both toggle and ordinary unlock have declined it.
+                if (state.activeModes.isNotEmpty()) onWrongTag()
+                return@launch
+            }
 
             AppLogger.log("NFC", "Pending unlock: modes=${pending.modeIds}, schedules=${pending.schedulesToDeactivate}, limit=${pending.maxLimitMinutes}")
             _pendingUnlock.value = pending

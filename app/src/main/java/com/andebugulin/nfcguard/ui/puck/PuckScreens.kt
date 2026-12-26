@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.ui.puck
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +12,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +43,7 @@ import com.andebugulin.nfcguard.PuckEligibility
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.Permissions
 import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Amber
 import com.andebugulin.nfcguard.ui.GrassPalette.Panel
 import com.andebugulin.nfcguard.ui.GrassPalette.Moss
 import com.andebugulin.nfcguard.ui.GrassPalette.Lime
@@ -66,7 +70,7 @@ private fun PuckTitle(text: String) {
 }
 
 @Composable
-private fun PuckButton(text: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+private fun PuckButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         colors = ButtonDefaults.buttonColors(
@@ -92,28 +96,50 @@ private fun enforcementReady(state: AppState): Boolean {
 }
 
 @Composable
-private fun PuckStatus(mode: Mode?, isOn: Boolean, pairing: Boolean = false, enforcing: Boolean = false) {
+internal fun PuckStatus(
+    mode: Mode?,
+    isOn: Boolean,
+    nfc: NfcAvailability,
+    pairing: Boolean = false,
+    enforcing: Boolean = false
+) {
+    val context = LocalContext.current
     Surface(color = Panel, shape = RoundedCornerShape(30.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.tg_puck_mode), color = Lime, fontSize = 13.sp,
-                letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-            Box(Modifier.size(118.dp).background(Moss, CircleShape), contentAlignment = Alignment.Center) {
+            val active = isOn && enforcing
+            val accent = when {
+                active -> Lime
+                isOn || nfc != NfcAvailability.READY -> Amber
+                else -> Fog
+            }
+            Text(mode?.name ?: stringResource(R.string.tg_puck_mode), color = accent, fontSize = 14.sp,
+                letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+            Box(
+                Modifier.size(118.dp).background(Moss, CircleShape)
+                    .border(if (active) 4.dp else 1.dp, accent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
                 Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(104.dp))
             }
             Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(
                     stringResource(when {
+                        mode == null && nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable
+                        mode == null && nfc == NfcAvailability.OFF -> R.string.tg_nfc_off
                         pairing -> R.string.tg_ready_to_scan
                         mode == null -> R.string.tg_not_paired
                         isOn && enforcing -> R.string.tg_focus_on
                         isOn -> R.string.tg_focus_requested
                         else -> R.string.tg_focus_off
                     }),
-                    color = Cream, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Black
+                    color = if (active) Lime else Cream, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Black
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     stringResource(when {
+                        nfc == NfcAvailability.UNAVAILABLE && isOn -> R.string.tg_nfc_recovery_hint
+                        nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable_hint
+                        nfc == NfcAvailability.OFF -> R.string.tg_nfc_off_hint
                         pairing -> R.string.tg_pair_scan_hint
                         mode == null -> R.string.tg_no_puck_hint
                         isOn && enforcing -> R.string.tg_tap_to_unblock
@@ -122,6 +148,9 @@ private fun PuckStatus(mode: Mode?, isOn: Boolean, pairing: Boolean = false, enf
                     }),
                     color = Fog, fontSize = 17.sp, lineHeight = 23.sp
                 )
+            }
+            if (nfc == NfcAvailability.OFF) {
+                PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
             }
             if (mode != null) {
                 val count = mode.blockedApps.size
@@ -150,6 +179,7 @@ fun PuckHome(state: AppState, onSetup: () -> Unit, onModes: () -> Unit, onContro
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    val nfc = rememberNfcAvailability()
     val puckModes = state.readyPuckModes()
     // Show the active puck mode first, then the first configured one.
     val mode = puckModes.firstOrNull { it.id in state.activeModes } ?: puckModes.firstOrNull()
@@ -161,7 +191,7 @@ fun PuckHome(state: AppState, onSetup: () -> Unit, onModes: () -> Unit, onContro
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         PuckTitle(stringResource(R.string.app_name))
-        PuckStatus(mode, mode != null && mode.id in state.activeModes, enforcing = enforcementReady(state))
+        PuckStatus(mode, mode != null && mode.id in state.activeModes, nfc, enforcing = enforcementReady(state))
         if (!ready) {
             Text(stringResource(R.string.tg_permissions_hint), color = Fog, style = MaterialTheme.typography.bodyMedium)
         }
@@ -180,7 +210,9 @@ fun PuckHome(state: AppState, onSetup: () -> Unit, onModes: () -> Unit, onContro
         } else {
             PuckButton(stringResource(R.string.tg_edit_modes), onModes,
                 modifier = Modifier.testTag(TestTags.Home.NAV_MODES))
-            Text(stringResource(R.string.tg_wake_phone), color = Fog, style = MaterialTheme.typography.bodyMedium)
+            if (nfc == NfcAvailability.READY) {
+                Text(stringResource(R.string.tg_wake_phone), color = Fog, style = MaterialTheme.typography.bodyMedium)
+            }
         }
         OutlinedButton(onClick = onControls, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tg_controls"),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Lime), shape = RoundedCornerShape(18.dp)) {
@@ -189,6 +221,7 @@ fun PuckHome(state: AppState, onSetup: () -> Unit, onModes: () -> Unit, onContro
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PuckSetup(
     viewModel: GuardianViewModel,
@@ -199,7 +232,7 @@ fun PuckSetup(
 ) {
     val context = LocalContext.current
     var step by rememberSaveable { mutableIntStateOf(1) }
-    var picked by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var query by rememberSaveable { mutableStateOf("") }
     var pairedModeId by rememberSaveable { mutableStateOf<String?>(null) }
     var pairError by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +243,10 @@ fun PuckSetup(
                 .sortedBy { it.appName.lowercase() }
         }
     }
-    val filtered = installed.orEmpty().filter { it.appName.contains(query.trim(), ignoreCase = true) }
+    val filtered = remember(installed, query) {
+        val term = query.trim()
+        installed.orEmpty().filter { it.appName.contains(term, ignoreCase = true) }
+    }
     val pairedMode = state.modes.firstOrNull { it.id == pairedModeId }
     val isOn = pairedModeId?.let { it in state.activeModes } == true
 
@@ -245,15 +281,36 @@ fun PuckSetup(
     val container = Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.systemBars)
         .imePadding().padding(horizontal = 24.dp, vertical = 16.dp)
     Column(container, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        PuckTitle(stringResource(R.string.app_name))
-        Text(stringResource(R.string.tg_step, step), color = Lime, fontSize = 13.sp,
-            letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        // Leave space for the results and the action while typing on small phones.
+        val typing = step == 1 && WindowInsets.isImeVisible
+        if (!typing) {
+            PuckTitle(stringResource(R.string.app_name))
+            Text(stringResource(R.string.tg_step, step), color = Lime, fontSize = 13.sp,
+                letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
+        }
         if (step == 1) {
-            Text(stringResource(R.string.tg_pick_apps), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            if (!typing) {
+                Text(stringResource(R.string.tg_pick_apps), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            }
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
-                label = { Text(stringResource(R.string.tg_find_apps)) }, modifier = Modifier.fillMaxWidth()
+                label = { Text(stringResource(R.string.tg_find_apps)) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tg_clear_search))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
             )
+            if (picked.isNotEmpty()) {
+                Text(
+                    pluralStringResource(R.plurals.tg_apps_selected, picked.size, picked.size),
+                    color = Lime, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            } else if (!typing) {
+                Text(stringResource(R.string.tg_safe_first_pick), color = Fog, style = MaterialTheme.typography.bodyMedium)
+            }
             LazyColumn(Modifier.weight(1f)) {
                 if (filtered.isEmpty()) {
                     item { Text(stringResource(if (installed == null) R.string.tg_loading_apps else R.string.tg_no_apps),
@@ -262,9 +319,9 @@ fun PuckSetup(
                 items(filtered, key = { it.packageName }) { app ->
                     val selected = app.packageName in picked
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("tg_app_${app.packageName}")
                             .toggleable(value = selected, role = Role.Checkbox, onValueChange = { checked ->
-                                picked = ArrayList(if (checked) picked + app.packageName else picked - app.packageName)
+                                picked = if (checked) picked + app.packageName else picked - app.packageName
                             }).padding(horizontal = 2.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -280,24 +337,27 @@ fun PuckSetup(
             PuckButton(stringResource(R.string.tg_continue_pair), { step = 2 },
                 enabled = picked.isNotEmpty(), modifier = Modifier.testTag("tg_pair_continue"))
         } else {
+            val nfc = rememberNfcAvailability()
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (step == 2) {
                     Text(stringResource(R.string.tg_pair), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                    PuckStatus(null, false, pairing = true)
+                    PuckStatus(null, false, nfc, pairing = true)
                     Text(stringResource(R.string.tg_pair_hint), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
                     if (pairError) Text(stringResource(R.string.tg_pair_error), color = Lime,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     if (saving) CircularProgressIndicator(color = Lime, modifier = Modifier.size(26.dp))
                 } else {
                     Text(stringResource(R.string.tg_try_tap), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                    PuckStatus(pairedMode, isOn, enforcing = enforcementReady(state))
-                    Text(stringResource(R.string.tg_try_hint), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
+                    PuckStatus(pairedMode, isOn, nfc, enforcing = enforcementReady(state))
+                    if (nfc == NfcAvailability.READY) {
+                        Text(stringResource(R.string.tg_try_hint), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
+                    }
                 }
             }
             if (step == 3) PuckButton(stringResource(R.string.tg_done), onClose)
         }
-        if (step != 3) TextButton(onClick = { goBack() }, enabled = !saving) {
+        if (step != 3 && !typing) TextButton(onClick = { goBack() }, enabled = !saving) {
             Text(stringResource(if (step == 2) R.string.tg_back else R.string.tg_cancel), color = Fog)
         }
     }

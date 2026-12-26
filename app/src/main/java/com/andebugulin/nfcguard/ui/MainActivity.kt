@@ -50,8 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import android.net.Uri
-import kotlinx.coroutines.launch
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.saveable.rememberSaveable
 
 enum class Screen {
@@ -62,7 +60,6 @@ class MainActivity : ComponentActivity() {
     private var nfcAdapter: NfcAdapter? = null
     private var pendingIntent: PendingIntent? = null
     private var scannedNfcTagId = mutableStateOf<String?>(null)
-    private var wrongTagScanned = mutableStateOf(false)
     var nfcRegistrationMode = mutableStateOf(false)
 
 
@@ -94,7 +91,6 @@ class MainActivity : ComponentActivity() {
                 MainNavigation(
                     viewModel = viewModel,
                     scannedNfcTagId = scannedNfcTagId,
-                    wrongTagScanned = wrongTagScanned,
                     nfcRegistrationMode = nfcRegistrationMode
                 )
             }
@@ -136,28 +132,6 @@ class MainActivity : ComponentActivity() {
                 android.util.Log.d("NFC_SCAN", "NFC tag received")
                 AppLogger.log("NFC", "NFC tag received")
 
-                // Check if this is a valid tag for current active modes
-                try {
-                    val appState = AppStateRepository.getInstance(this).current
-                    val activeModes = appState.modes.filter { appState.activeModes.contains(it.id) }
-                    val hasNfcLockedMode = activeModes.any { it.nfcTagIds.isNotEmpty() }
-
-                    if (hasNfcLockedMode && !nfcRegistrationMode.value) {
-                        val validTag = activeModes.any { it.nfcTagIds.contains(tagId) || it.nfcTagIds.isEmpty() || it.nfcTagIds.contains("ANY") }
-                        if (!validTag && appState.activeModes.isNotEmpty()) {
-                            // Wrong tag scanned!
-                            AppLogger.log("NFC", "Tag did not match current modes")
-                            wrongTagScanned.value = true
-                            this@MainActivity.lifecycleScope.launch {
-                                kotlinx.coroutines.delay(2000)
-                                wrongTagScanned.value = false
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("NFC_SCAN", "Error validating tag: ${e.message}")
-                }
-
                 scannedNfcTagId.value = tagId
             }
         }
@@ -188,7 +162,6 @@ fun MinimalistTheme(content: @Composable () -> Unit) {
 fun MainNavigation(
     viewModel: GuardianViewModel,
     scannedNfcTagId: MutableState<String?>,
-    wrongTagScanned: MutableState<Boolean>,
     nfcRegistrationMode: MutableState<Boolean>
 ) {
     val context = LocalContext.current
@@ -201,12 +174,21 @@ fun MainNavigation(
     val appState by viewModel.appState.collectAsState()
     val pendingUnlock by viewModel.pendingUnlock.collectAsState()
 
+    var wrongTagScanned by remember { mutableStateOf(false) }
+    LaunchedEffect(wrongTagScanned) {
+        if (wrongTagScanned) {
+            kotlinx.coroutines.delay(2000)
+            wrongTagScanned = false
+        }
+    }
+
     // Consume the scan even when nothing is active: it may start a toggle mode.
     LaunchedEffect(scannedNfcTagId.value) {
         val tagId = scannedNfcTagId.value
         if (tagId != null && !nfcRegistrationMode.value) {
             scannedNfcTagId.value = null
-            if (!setupPending) viewModel.handleNfcTag(tagId)
+            wrongTagScanned = false
+            if (!setupPending) viewModel.handleNfcTag(tagId) { wrongTagScanned = true }
         }
     }
 
@@ -217,13 +199,16 @@ fun MainNavigation(
             if (mode != null) UnlockModeInfo(id, mode.name, pending.modeLimits[id])
             else null
         }
-        UnlockDurationDialog(
-            modes = unlockModes,
-            onDismiss = { viewModel.dismissUnlock() },
-            onConfirm = { reactivateAtMillis, selectedModeIds ->
-                viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
-            }
-        )
+        // A new scan must not inherit the previous tag's duration or selected modes.
+        key(pending) {
+            UnlockDurationDialog(
+                modes = unlockModes,
+                onDismiss = { viewModel.dismissUnlock() },
+                onConfirm = { reactivateAtMillis, selectedModeIds ->
+                    viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
+                }
+            )
+        }
     }
 
     // Back from a sub-screen returns to Home instead of exiting to the
@@ -285,7 +270,7 @@ fun MainNavigation(
             }
 
             // Show wrong tag feedback
-            if (wrongTagScanned.value) {
+            if (wrongTagScanned) {
                 WrongTagFeedback()
             }
         }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -23,10 +24,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.espresso.Espresso
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.modes.AppInfo
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.hasScrollToIndexAction
 
 /**
  * Page objects over the real app's screens.
@@ -327,40 +324,16 @@ class SettingsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun done() = apply { tapTag(TestTags.Settings.DONE) }
 }
 
-/** First-run setup: a short tour, then the permissions page. */
+/** Touch Grass starts directly on the permission list. */
 class OnboardingRobot(compose: ComposeTestRule) : Robot(compose) {
-    fun assertOnFirstPage() = apply { assertVisible("APPS YOU CAN'T OPEN") }
     fun assertOnPermissions() = apply { assertVisible("PERMISSIONS") }
-
-    /**
-     * Tour pages before the permissions page; keep in step with `OnboardingFlow`.
-     * The extra first NEXT dismisses the first-run hint without moving on.
-     */
-    fun walkTour() = apply { repeat(TOUR_PAGES + 1) { next() } }
-
-    fun next() = apply { tap("NEXT") }
     fun getStarted() = apply { tap("GET STARTED") }
 
-    /**
-     * The pages are a `HorizontalPager`, so they can be swiped as well as
-     * stepped. Users tried to swipe long before it worked, which is why it
-     * does now — and why it is worth a test.
-     */
-    fun swipeForward() = apply { swipePager { swipeLeft() } }
-    fun swipeBack() = apply { swipePager { swipeRight() } }
-
-    private fun swipePager(gesture: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) {
-        compose.onNode(hasScrollToIndexAction()).performTouchInput(gesture)
-        compose.waitForIdle()
-    }
-
-    /** A permission row reports what the device actually grants, never a guess. */
+    /** A granted status in a different row must never satisfy this assertion. */
     fun assertGranted(name: String) = apply {
-        scrollTo(name)
-        assertVisible("GRANTED")
+        compose.onNode(hasText("GRANTED") and hasAnyAncestor(hasTestTag("permission:$name")))
+            .performScrollTo().assertIsDisplayed()
     }
-
-    private companion object { const val TOUR_PAGES = 6 }
 }
 
 class SchedulesRobot(compose: ComposeTestRule) : Robot(compose) {

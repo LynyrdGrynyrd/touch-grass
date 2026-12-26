@@ -13,23 +13,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * First-run setup, on a real device.
- *
- * `OnboardingFlowTest` covers the flow's logic under Robolectric, where every
- * permission is whatever the shadow says. The two things it *cannot* check are
- * exactly the two that were broken, so they belong here:
- *
- *  - **The permissions page reports the real device.** The old dialog chain
- *    fired `startActivity` and advanced its queue in the same breath, so it
- *    never re-read anything and could mark setup complete with nothing
- *    granted. `scripts/grant-test-permissions.sh` grants usage access and
- *    overlay through appops, so those rows must independently come back
- *    GRANTED here — proof the page is reading the platform, not its own
- *    optimism.
- *  - **The pages can be swiped.** They are a `HorizontalPager` now because
- *    they always looked like one; a gesture test needs a real touch stream.
- */
+/** Touch Grass opens directly on permissions. The optional upstream tour is tested separately. */
 class OnboardingEndToEndTest {
 
     @get:Rule val compose = createEmptyComposeRule()
@@ -46,19 +30,12 @@ class OnboardingEndToEndTest {
         harness.resetToOnboardedHome()
     }
 
-    @Test fun theTourCanBeSwipedAsWellAsStepped() {
-        harness.launch()
-
-        val onboarding = OnboardingRobot(compose).assertOnFirstPage()
-
-        onboarding.swipeForward()
-        onboarding.assertVisible("PICK WHAT'S BLOCKED")
-
-        onboarding.swipeForward()
-        onboarding.assertVisible("TURN ON BY THEMSELVES")
-
-        onboarding.swipeBack()
-        onboarding.assertVisible("PICK WHAT'S BLOCKED")
+    @Test fun rotatingDuringPermissionSetupDoesNotCompleteIt() {
+        val activity = harness.launch()
+        OnboardingRobot(compose).assertOnPermissions()
+        activity.recreate()
+        OnboardingRobot(compose).assertOnPermissions()
+        assertTrue(com.andebugulin.nfcguard.ui.onboarding.needsOnboarding(harness.context))
     }
 
     /**
@@ -75,8 +52,7 @@ class OnboardingEndToEndTest {
 
         harness.launch()
 
-        val onboarding = OnboardingRobot(compose).assertOnFirstPage()
-        onboarding.walkTour().assertOnPermissions()
+        val onboarding = OnboardingRobot(compose).assertOnPermissions()
 
         onboarding.assertGranted("USAGE ACCESS")
         onboarding.assertGranted("DISPLAY OVER APPS")
@@ -90,8 +66,6 @@ class OnboardingEndToEndTest {
         harness.launch()
 
         OnboardingRobot(compose)
-            .assertOnFirstPage()
-            .walkTour()
             .assertOnPermissions()
             .getStarted()
 

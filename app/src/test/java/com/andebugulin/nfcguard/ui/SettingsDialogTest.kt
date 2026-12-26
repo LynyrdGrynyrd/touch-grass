@@ -1,11 +1,11 @@
 package com.andebugulin.nfcguard.ui
 
 import android.app.Application
-import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The settings sheet — permission rows, the anti-bypass toggle, the blocking
+ * The settings dashboard — permission rows, the anti-bypass toggle, the blocking
  * method readout and the data section.
  *
  * It survives on the JVM because it holds no text field of its own; only
@@ -78,12 +78,12 @@ class SettingsDialogTest {
 
     private fun settle() = repeat(4) { compose.mainClock.advanceTimeByFrame() }
 
-    private fun show() {
+    private fun show(initialPermissions: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MinimalistTheme {
                 val state by vm.appState.collectAsState()
-                SettingsDialog(viewModel = vm, appState = state, onDismiss = { dismissed++ })
+                SettingsDialog(viewModel = vm, appState = state, initialPermissions = initialPermissions, onDismiss = { dismissed++ })
             }
         }
         settle()
@@ -131,17 +131,22 @@ class SettingsDialogTest {
 
     // ---------------- permissions ----------------
 
-    @Test fun `renders the settings sheet with its permission section`() {
+    @Test fun `permissions expand and collapse without dismissing settings`() {
         show()
         assertVisible("SETTINGS")
         assertVisible("PERMISSIONS")
+        compose.onNodeWithText("USAGE ACCESS").assertDoesNotExist()
+        tap("PERMISSIONS")
         assertVisible("USAGE ACCESS")
         assertVisible("DISPLAY OVER APPS")
+        tap("PERMISSIONS")
+        compose.onNodeWithText("USAGE ACCESS").assertDoesNotExist()
+        assertEquals(0, dismissed)
     }
 
     @Test fun `a granted permission reads as granted`() {
         grantOverlayPermission()
-        show()
+        show(initialPermissions = true)
 
         // DISPLAY OVER APPS is the one a Robolectric shadow can actually grant.
         assertVisible("GRANTED")
@@ -152,7 +157,7 @@ class SettingsDialogTest {
      * that page's GRANT button rather than the old "TAP TO ENABLE" caption.
      */
     @Test fun `an ungranted permission invites the user to enable it`() {
-        show()
+        show(initialPermissions = true)
         scrollTo("GRANT")
         compose.onAllNodesWithText("GRANT").onFirst().assertIsDisplayed()
     }
@@ -161,7 +166,7 @@ class SettingsDialogTest {
 
     @Test fun `anti-bypass protection is on by default`() {
         show()
-        assertVisible("ANTI-BYPASS PROTECTION")
+        assertVisible("Anti-bypass protection")
         compose.onNodeWithTag(TestTags.Settings.SAFE_REGIME_TOGGLE).assertIsOn()
     }
 
@@ -237,7 +242,7 @@ class SettingsDialogTest {
         toggle()
         assertEquals(false, vm.safeRegimeEnabled.value)
 
-        assertVisible("CHALLENGE DURATION")
+        assertVisible("Challenge duration")
         assertVisible("1:30")
     }
 
@@ -249,7 +254,7 @@ class SettingsDialogTest {
     }
 
     @Test fun `with accessibility granted it reports the force-close method`() {
-        // The sheet reads the Settings.Secure grant, not the live bound flag.
+        // The dashboard reads the Settings.Secure grant, not the live bound flag.
         enableAccessibilityService(app)
         show()
         assertVisible("FORCE-CLOSE MODE")
@@ -279,7 +284,27 @@ class SettingsDialogTest {
         assertVisible("YAML")
     }
 
-    @Test fun `DONE closes the sheet`() {
+    @Test @Config(qualifiers = "w320dp-h480dp")
+    fun `small screens keep backup and protection reachable with a persistent back button`() {
+        show()
+        assertVisible("Challenge duration")
+        assertVisible("Import config")
+        compose.onNodeWithTag(TestTags.Settings.IMPORT).assertHasClickAction()
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+        settle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test fun `practice has no effect on protection`() {
+        show()
+        tap("Test challenge")
+        assertEquals(true, challengeIsOpen())
+        tap("GIVE UP")
+        assertEquals(true, vm.safeRegimeEnabled.value)
+        assertEquals(false, challengeIsOpen())
+    }
+
+    @Test fun `Done closes settings`() {
         show()
 
         compose.onNodeWithTag(TestTags.Settings.DONE).performClick().also { settle() }

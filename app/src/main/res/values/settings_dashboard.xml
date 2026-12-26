@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tg_settings_ready" translatable="false">Required access granted</string>
+    <string name="tg_settings_expand" translatable="false">Permission controls collapsed</string>
+    <string name="tg_settings_collapse" translatable="false">Permission controls expanded</string>
+    <string name="tg_settings_backup" translatable="false">Backup &amp; restore</string>
+    <string name="tg_settings_private" translatable="false">Backups include app and tag IDs. Save them somewhere private. Activity and running timers stay on this phone.</string>
+    <string name="tg_settings_challenge" translatable="false">Protect changes</string>
+    <string name="tg_settings_seconds" translatable="false">Enter 0 to 59 seconds.</string>
+    <string name="tg_settings_working" translatable="false">Transferring settings…</string>
+    <string name="tg_settings_config_close" translatable="false">Dismiss backup message</string>
+    <string name="tg_settings_force_close" translatable="false">With Accessibility connected, opening a blocked app takes you home.</string>
+    <string name="tg_settings_overlay" translatable="false">A full-screen message covers blocked apps until you leave or unlock.</string>
+</resources>

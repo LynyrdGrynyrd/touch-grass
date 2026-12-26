@@ -1,0 +1,15 @@
+<resources>
+    <string name="meadow_options" translatable="false">Meadow style</string>
+    <string name="meadow_pick" translatable="false">Choose a season</string>
+    <string name="meadow_automatic" translatable="false">Follow the calendar</string>
+    <string name="meadow_about" translatable="false">The calendar follows Northern Hemisphere seasons. Pick a favorite to keep it all year.</string>
+    <string name="meadow_day" translatable="false">Preview day</string>
+    <string name="meadow_night" translatable="false">Preview night</string>
+    <string name="meadow_motion" translatable="false">Animate the meadow</string>
+    <string name="meadow_motion_help" translatable="false">A few seconds of movement when focus changes. Battery Saver and disabled system animations keep it still.</string>
+    <string name="meadow_day_description" translatable="false">%1$s in daylight, in full bloom</string>
+    <string name="meadow_night_description" translatable="false">%1$s at night, in full bloom</string>
+    <string-array name="meadow_names" translatable="false">
+        <item>Spring</item><item>Summer</item><item>Autumn</item><item>Winter</item>
+    </string-array>
+</resources>

@@ -24,9 +24,11 @@ import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.MainActivity
+import com.andebugulin.nfcguard.ui.puck.MeadowSeason
 import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
 import com.andebugulin.nfcguard.ui.puck.expectedRules
 import com.andebugulin.nfcguard.ui.puck.meadowGrowth
+import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,8 +105,9 @@ class MeadowWidget : AppWidgetProvider() {
         @Volatile private var observer: Job? = null
 
         /** Also called after a service restart in a fresh process. */
-        internal fun refresh(context: Context) {
-            if (observer?.isActive == true) return
+        internal fun refresh(context: Context, seasonChanged: Boolean = false) {
+            // A season change affects only the artwork, outside the focus and stats flows.
+            if (!seasonChanged && observer?.isActive == true) return
             runCatching {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, MeadowWidget::class.java))
@@ -140,7 +143,7 @@ internal fun meadowViews(context: Context, status: MeadowStatus, sessions: Int):
         setTextViewText(R.id.meadow_status, title)
         setTextColor(R.id.meadow_status, tint.toArgb())
         setTextViewText(R.id.meadow_count, count)
-        setImageViewBitmap(R.id.meadow_art, meadowBitmap(status == MeadowStatus.ON, flowers))
+        setImageViewBitmap(R.id.meadow_art, meadowBitmap(status == MeadowStatus.ON, flowers, context.meadowSeason()))
         setContentDescription(R.id.meadow_widget, context.getString(R.string.meadow_widget_announce,
             if (status == MeadowStatus.ACCESS) context.getString(R.string.tap_access) else title, count))
         setOnClickPendingIntent(R.id.meadow_widget, PendingIntent.getActivity(
@@ -149,13 +152,13 @@ internal fun meadowViews(context: Context, status: MeadowStatus, sessions: Int):
 }
 
 /** A single 231 KiB frame at the illustration's native aspect ratio, shared by every size. */
-private fun meadowBitmap(day: Boolean, flowers: Int): Bitmap {
+private fun meadowBitmap(day: Boolean, flowers: Int, season: MeadowSeason): Bitmap {
     val bitmap = createBitmap(360, 164)
     val canvas = Canvas(bitmap)
     canvas.clipPath(Path().apply { addRoundRect(0f, 0f, 360f, 164f, 32f, 32f, Path.Direction.CW) })
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas),
         Size(360f, 164f)) {
-        drawPuckLandscape(day, flowers)
+        drawPuckLandscape(day, flowers, season)
     }
     return bitmap
 }

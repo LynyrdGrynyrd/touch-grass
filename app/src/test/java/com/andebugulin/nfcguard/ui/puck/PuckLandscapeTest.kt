@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,14 +27,46 @@ import org.robolectric.annotation.GraphicsMode
 class PuckLandscapeTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun frame(daylight: Boolean, sessions: Int): Bitmap {
+    private fun frame(
+        daylight: Boolean,
+        sessions: Int,
+        season: MeadowSeason = currentMeadowSeason(),
+        phase: Float? = null
+    ): Bitmap {
         val image = Bitmap.createBitmap(360, 164, Bitmap.Config.ARGB_8888)
         CanvasDrawScope().draw(
             Density(1f), LayoutDirection.Ltr, Canvas(android.graphics.Canvas(image)), Size(360f, 164f)
         ) {
-            drawPuckLandscape(daylight, sessions)
+            if (phase == null) drawPuckLandscape(daylight, sessions, season)
+            else drawMeadowFrame(season, if (daylight) 1f else 0f, meadowGrowth(sessions), phase)
         }
         return image
+    }
+
+    @Test fun calendarFollowsLocalMonthsAcrossTheNewYear() {
+        assertEquals(listOf(
+            MeadowSeason.WINTER, MeadowSeason.WINTER,
+            MeadowSeason.SPRING, MeadowSeason.SPRING, MeadowSeason.SPRING,
+            MeadowSeason.SUMMER, MeadowSeason.SUMMER, MeadowSeason.SUMMER,
+            MeadowSeason.AUTUMN, MeadowSeason.AUTUMN, MeadowSeason.AUTUMN,
+            MeadowSeason.WINTER
+        ), (1..12).map { currentMeadowSeason(it) })
+    }
+
+    @Test fun eachSeasonHasBothLightingStatesAndReturnsToTheStaticWidgetFrame() {
+        for (day in listOf(false, true)) {
+            val previous = mutableListOf<Bitmap>()
+            for (season in MeadowSeason.entries) {
+                val still = frame(day, 8, season)
+                assertTrue(previous.none { it.sameAs(still) })
+                assertTrue(still.sameAs(frame(day, 8, season, phase = 0f)))
+                assertTrue(still.sameAs(frame(day, 8, season, phase = 1f)))
+                val moving = frame(day, 8, season, phase = .42f)
+                assertFalse(still.sameAs(moving))
+                assertTrue(moving.sameAs(frame(day, 8, season, phase = .42f)))
+                previous.add(still)
+            }
+        }
     }
 
     @Test fun eachOfTheFirstTwelveCompletionsChangesTheMeadowInBothLightingStates() {
@@ -97,9 +130,48 @@ class PuckLandscapeTest {
 
         changeTarget(false, 5)
         compose.mainClock.advanceTimeBy(1200)
+        val wind = snapshot()
+        compose.mainClock.advanceTimeBy(MEADOW_MOTION_MILLIS.toLong())
         val grown = snapshot()
+        assertFalse("The meadow keeps moving after the flower opens", wind.sameAs(grown))
         assertFalse(initial.sameAs(grown))
         compose.mainClock.advanceTimeBy(1200)
         assertTrue(grown.sameAs(snapshot()))
+    }
+
+    @Test fun reducingMotionDuringFlightSettlesTheSceneAndFurtherChangesAreImmediate() {
+        val enabled = mutableStateOf(true)
+        val day = mutableStateOf(true)
+        lateinit var view: View
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            view = LocalView.current
+            PuckLandscape(day.value, 8, MeadowSeason.SPRING, motion = enabled.value, playOnEntry = true)
+        }
+        fun snapshot() = compose.runOnIdle {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                view.draw(android.graphics.Canvas(it))
+            }
+        }
+        fun advance() {
+            compose.runOnIdle { Snapshot.sendApplyNotifications() }
+            repeat(4) { compose.mainClock.advanceTimeByFrame() }
+            compose.waitForIdle()
+        }
+        advance()
+        compose.mainClock.advanceTimeBy(1_000)
+        val moving = snapshot()
+        compose.runOnIdle { enabled.value = false }
+        advance()
+        val still = snapshot()
+        assertFalse(moving.sameAs(still))
+        compose.mainClock.advanceTimeBy(1200)
+        assertTrue(still.sameAs(snapshot()))
+        compose.runOnIdle { day.value = false }
+        advance()
+        val night = snapshot()
+        assertFalse(night.sameAs(still))
+        compose.mainClock.advanceTimeBy(1200)
+        assertTrue(night.sameAs(snapshot()))
     }
 }

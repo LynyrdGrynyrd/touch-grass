@@ -179,6 +179,21 @@ internal fun MeadowSettings(state: AppState) {
     val canPin = remember(manager, refresh) {
         runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
     }
+    val meadow = LocalMeadowPreferences.current ?: com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences()
+    var editing by rememberSaveable { mutableStateOf(false) }
+    SettingsGroup {
+        SettingsAction(Icons.Default.LocalFlorist, stringResource(R.string.meadow_options), "settings:meadow") {
+            editing = true
+        }
+    }
+    if (editing) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { editing = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            MeadowOptions(meadow) { editing = false }
+        }
+    }
     MeadowPanel(meadowStatus(state, applied, idle, permitted), log.completedPuckSessions, canPin) {
         // A true result only means the launcher received the request. Android
         // still asks the user to place the widget, so never claim it was added.
@@ -192,7 +207,7 @@ internal fun MeadowPanel(status: MeadowStatus, sessions: Int, canPin: Boolean, r
     var manual by remember(canPin) { mutableStateOf(!canPin) }
     SettingsGroup {
         GroupTitle(Icons.Default.Widgets, stringResource(R.string.meadow_pin_title))
-        key(status, sessions) {
+        key(status, sessions, com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason.current) {
             AndroidView(factory = { context ->
                 meadowViews(context, status, sessions).apply(context, android.widget.FrameLayout(context)).apply {
                     setOnClickListener(null)

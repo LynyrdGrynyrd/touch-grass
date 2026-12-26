@@ -30,6 +30,7 @@ import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.MainActivity
 import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
+import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import kotlin.math.roundToInt
 
 /** Only the service dismisses this window, including after a gentle visit is approved. */
@@ -158,6 +159,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
 
     private class Meadow(context: Context) : View(context) {
         private val scope = CanvasDrawScope()
+        private val season = context.meadowSeason()
         private val sessions = com.andebugulin.nfcguard.data.StatsRepository
             .getInstance(context).log.value.completedPuckSessions
 
@@ -168,7 +170,9 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
 
         override fun onDraw(canvas: Canvas) {
             scope.draw(Density(resources.displayMetrics.density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas),
-                Size(width.toFloat(), height.toFloat())) { drawPuckLandscape(daylight = true, completedSessions = sessions) }
+                Size(width.toFloat(), height.toFloat())) {
+                drawPuckLandscape(daylight = true, completedSessions = sessions, season = season)
+            }
         }
     }
 }

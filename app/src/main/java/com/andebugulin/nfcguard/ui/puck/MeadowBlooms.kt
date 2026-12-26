@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import kotlin.math.sin
 
 private enum class Flower(val petals: Int, val color: Color, val center: Color) {
     DAISY(8, Color(0xFFFFF8DC), Color(0xFFFFBB41)),
@@ -55,15 +56,16 @@ private val stem by lazy {
 }
 
 /** A bud for the upcoming session grows up from the grass as the previous one opens. */
-internal fun DrawScope.drawWildflowers(growth: Float, light: Float) {
+internal fun DrawScope.drawWildflowers(growth: Float, light: Float, angle: Float) {
     val green = lerp(Color(0xFF70B372), Color(0xFFA6D659), light)
     for ((index, plant) in meadow.withIndex()) {
         val progress = (growth - index).coerceAtMost(1f)
         if (progress <= -1f) break
         val height = plant.height * (.5f + .5f * progress)
         val opening = ((progress - .35f) / .65f).coerceIn(0f, 1f)
+        val breeze = 5.6f * sin(angle * .5f) * sin(2f * angle - plant.x * .019f)
         translate(left = plant.x, top = 164f) {
-            rotate(plant.tilt, Offset.Zero) {
+            rotate(plant.tilt + breeze, Offset.Zero) {
                 scale(scaleX = height / 60f, scaleY = height / 60f, pivot = Offset.Zero) {
                     drawPath(stem, green)
                 }
@@ -75,7 +77,8 @@ internal fun DrawScope.drawWildflowers(growth: Float, light: Float) {
                         drawCircle(flower.color, 2.5f * size, Offset(0f, -2.5f * size))
                     }
                     if (opening > 0f) {
-                        scale(size * opening, pivot = Offset.Zero) { drawBloom(flower) }
+                        val bloom = opening + .17f * sin(opening * TURN * .5f)
+                        scale(size * bloom, pivot = Offset.Zero) { drawBloom(flower) }
                     }
                 }
             }

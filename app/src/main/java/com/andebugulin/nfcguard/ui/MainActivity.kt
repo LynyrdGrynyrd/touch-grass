@@ -27,6 +27,10 @@ import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.service.watchFocusDeadlines
 import com.andebugulin.nfcguard.ui.home.HomeScreen
+import com.andebugulin.nfcguard.ui.home.LocalMeadowPreferences
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowMotion
+import com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences
 import com.andebugulin.nfcguard.ui.home.SettingsDialog
 import com.andebugulin.nfcguard.ui.info.InfoScreen
 import com.andebugulin.nfcguard.ui.modes.ModesScreen
@@ -81,12 +85,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             MinimalistTheme {
                 val viewModel: GuardianViewModel = viewModel()
-                MainNavigation(
-                    viewModel = viewModel,
-                    scannedNfcTagId = scannedNfcTagId,
-                    nfcRegistrationMode = nfcRegistrationMode,
-                    tagReaderStatus = tagReaderStatus
-                )
+                val meadow = rememberMeadowPreferences()
+                CompositionLocalProvider(
+                    LocalMeadowPreferences provides meadow,
+                    LocalMeadowSeason provides meadow.effectiveSeason,
+                    LocalMeadowMotion provides meadow.motion
+                ) {
+                    MainNavigation(
+                        viewModel = viewModel,
+                        scannedNfcTagId = scannedNfcTagId,
+                        nfcRegistrationMode = nfcRegistrationMode,
+                        tagReaderStatus = tagReaderStatus
+                    )
+                }
             }
         }
 

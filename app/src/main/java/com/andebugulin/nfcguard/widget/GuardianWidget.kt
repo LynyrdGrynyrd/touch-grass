@@ -66,6 +66,11 @@ class GuardianWidget : AppWidgetProvider() {
         val appState = loadAppState(context)
         val wPrefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
 
+        // Launchers can reapply a RemoteViews to an existing layout. Clear
+        // the duration hint and action unless this state offers the selector.
+        views.setContentDescription(R.id.tv_status, null)
+        views.setOnClickPendingIntent(R.id.tv_status, null)
+
         // Settings button always opens the app
         views.setOnClickPendingIntent(R.id.btn_settings, pending(context, widgetId, ACTION_OPEN_APP, 4))
 
@@ -168,7 +173,9 @@ class GuardianWidget : AppWidgetProvider() {
         wPrefs: android.content.SharedPreferences
     ) {
         val durationIndex = wPrefs.getInt("duration_$widgetId", 0).coerceIn(0, DURATIONS.lastIndex)
-        views.setTextViewText(R.id.tv_status, context.getString(DURATION_LABELS[durationIndex]))
+        val duration = context.getString(DURATION_LABELS[durationIndex])
+        views.setTextViewText(R.id.tv_status, duration)
+        views.setContentDescription(R.id.tv_status, context.getString(R.string.widget_change_duration, duration))
         views.setInt(R.id.tv_status, "setTextColor", COLOR_SUBTLE)
         views.setOnClickPendingIntent(R.id.tv_status, pending(context, widgetId, ACTION_CYCLE_DURATION, 2))
 

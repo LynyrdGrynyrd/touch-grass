@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_previous_symbol" translatable="false">‹</string>
+    <string name="widget_next_symbol" translatable="false">›</string>
+    <string name="widget_gear_symbol" translatable="false">⚙</string>
+    <string name="widget_previous_mode" translatable="false">Previous mode</string>
+    <string name="widget_next_mode" translatable="false">Next mode</string>
+    <string name="widget_change_duration" translatable="false">%1$s. Change duration</string>
+</resources>

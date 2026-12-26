@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +81,46 @@ class GuardianWidgetTest {
     }
 
     // ---------------- rendering ----------------
+
+    @Test fun `widget symbols announce their actions and duration follows the selected mode`() {
+        seedModes("Study", "Rest")
+        runBlocking { repo().update { it.copy(activeModes = setOf("m1")) } }
+        val id = placeWidget()
+        fun label(viewId: Int) = shadowOf(manager).getViewFor(id)
+            .findViewById<View>(viewId).contentDescription?.toString()
+
+        assertEquals("Open Touch Grass", label(R.id.btn_settings))
+        assertEquals("Previous mode", label(R.id.btn_prev_mode))
+        assertEquals("Next mode", label(R.id.btn_next_mode))
+        assertEquals("UNTIL NFC / SCHEDULE. Change duration", label(R.id.tv_status))
+        press(id, actionDuration)
+        assertEquals("FOR 15 MINUTES. Change duration", label(R.id.tv_status))
+
+        press(id, actionNext)
+        assertNull("TalkBack should read the active status without a duration hint", label(R.id.tv_status))
+        assertEquals("● ACTIVE · NFC TO UNLOCK", textOf(id, R.id.tv_status))
+        press(id, actionPrev)
+        assertEquals("FOR 15 MINUTES. Change duration", label(R.id.tv_status))
+    }
+
+    @Test fun `at minimum widget size there is room for two status lines and all controls`() {
+        seedModes("Deep Work")
+        val root = shadowOf(manager).getViewFor(placeWidget())
+        val density = app.resources.displayMetrics.density
+        fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
+        root.measure(exact(180), exact(110))
+        root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+
+        val status = root.findViewById<TextView>(R.id.tv_status)
+        assertEquals(2, status.maxLines)
+        assertTrue(status.height >= 29 * density)
+        assertTrue(root.findViewById<View>(R.id.tv_mode_name).width >= 82 * density)
+        for (id in listOf(R.id.btn_settings, R.id.btn_prev_mode, R.id.btn_next_mode, R.id.btn_action)) {
+            val control = root.findViewById<View>(id)
+            assertTrue(control.width >= 39 * density)
+            assertTrue(control.height >= 35 * density)
+        }
+    }
 
     @Test fun `with no modes it invites the user into the app instead of offering activation`() {
         val id = placeWidget()

@@ -58,7 +58,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 enum class Screen {
-    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO, TAP_CHECK, TAP_RESPONSES
+    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO, TAP_CHECK, TAP_RESPONSES, REPLACE_STICKER
 }
 
 class MainActivity : ComponentActivity() {
@@ -256,6 +256,7 @@ internal fun MainNavigation(
     }
     fun goBack() {
         if (route.size <= 1) return
+        if (route.last() == Screen.REPLACE_STICKER && !viewModel.closeReplacement()) return
         if (route.last() == Screen.TAP_RESPONSES) discardPracticeReads()
         if (route.last() == Screen.TAP_CHECK) {
             discardPracticeReads()
@@ -277,6 +278,7 @@ internal fun MainNavigation(
             if (setupPending) return@collect
             val practice = viewModel.practice
             when {
+                route.last() == Screen.REPLACE_STICKER -> viewModel.replacement.value?.read(id, now)
                 route.last() == Screen.TAP_CHECK ->
                     practice.read(id, viewModel.appState.value.nfcTags.find { it.id == id }?.name, now)
                 route.last() == Screen.TAP_RESPONSES -> practice.ignoreRead(now)
@@ -387,7 +389,21 @@ internal fun MainNavigation(
                             val responses by viewModel.taps.responses.collectAsState()
                             TapResponsesScreen(responses, viewModel.taps::clearResponses, ::goBack)
                         }
+                        Screen.REPLACE_STICKER -> {
+                            val swap by viewModel.replacement.collectAsState()
+                            val duration by viewModel.challengeDurationSeconds.collectAsState()
+                            com.andebugulin.nfcguard.ui.nfc.ReplaceStickerScreen(
+                                swap, rememberNfcAvailability(), duration, ::goBack,
+                                onSave = viewModel::saveReplacement,
+                                onRefresh = viewModel::beginReplacement
+                            )
+                        }
                         Screen.NFC_TAGS -> NfcTagsScreen(
+                            onReplace = { id ->
+                                registrationScan.value = null
+                                viewModel.beginReplacement(id)
+                                navigate(Screen.REPLACE_STICKER)
+                            },
                             onPractice = { navigate(Screen.TAP_CHECK) },
                             nfc = rememberNfcAvailability(),
                             viewModel = viewModel,

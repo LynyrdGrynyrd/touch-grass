@@ -64,6 +64,7 @@ internal fun NfcTagsScreen(
     onBack: () -> Unit,
     nfc: NfcAvailability,
     onPractice: (() -> Unit)? = null,
+    onReplace: ((String) -> Unit)? = null,
     onModes: (() -> Unit)? = null
 ) {
     val state by viewModel.appState.collectAsStateWithLifecycle()
@@ -163,7 +164,7 @@ internal fun NfcTagsScreen(
                 }
                 items(state.nfcTags, key = { it.id }) { tag ->
                     TagCard(tag, state, onEdit = { editId = tag.id }, onDelete = { deleteId = tag.id }, nfc = nfc,
-                        onLinkModes = { linkId = tag.id })
+                        onReplace = onReplace, onLinkModes = { linkId = tag.id })
                 }
                 if (onPractice != null && nfc != NfcAvailability.UNAVAILABLE) {
                     item { TapCheckLink(onPractice) }
@@ -271,7 +272,8 @@ private fun TagCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onLinkModes: () -> Unit,
-    nfc: NfcAvailability = NfcAvailability.READY
+    nfc: NfcAvailability = NfcAvailability.READY,
+    onReplace: ((String) -> Unit)? = null
 ) {
     val linked = state.modes.filter { tag.id in it.effectiveNfcTagIds }
     // A dedicated puck consumes the tap before wildcard rules get a chance to unlock.
@@ -355,6 +357,20 @@ private fun TagCard(
                 }
             }
             HorizontalDivider(color = Line.copy(alpha = .65f))
+            if (onReplace != null && nfc != NfcAvailability.UNAVAILABLE) {
+                val description = stringResource(R.string.replace_named, tag.name)
+                Surface(onClick = { onReplace(tag.id) }, color = Panel, shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("replace:open")
+                        .semantics { contentDescription = description }) {
+                    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Default.SwapHoriz, null, Modifier.size(20.dp), tint = Lime)
+                        Text(stringResource(R.string.replace_title), color = Cream, fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Fog)
+                    }
+                }
+            }
             val linkAction = stringResource(R.string.nfc_link_desc, tag.name)
             Surface(onClick = onLinkModes, color = Panel, shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth().testTag(TestTags.NfcTags.linkModes(tag.id))

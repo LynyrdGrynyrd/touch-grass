@@ -314,4 +314,74 @@ class ControlNavigationTest {
         compose.onNodeWithTag(TestTags.Settings.DONE).performClick()
         compose.onNodeWithTag("tg_controls").assertIsDisplayed()
     }
+
+    private fun reviewSticker(active: Boolean = false) {
+        val id = "04aabbcc"
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study), emptyList(), listOf(tag(id, "Desk"))))
+            if (active) vm.activateMode(study.id)
+        }
+        compose.onNodeWithTag("tg_controls").performClick()
+        tap(TestTags.Home.NAV_NFC_TAGS)
+        tap("replace:open")
+    }
+
+    @Test fun `replace a paired sticker across rotation then lift before starting focus`() {
+        reviewSticker()
+        val before = vm.appState.value
+        val log = vm.statsLog.value
+        val next = "04112233"
+        compose.runOnIdle { scan(next); scan(next) }
+        compose.onNodeWithText("One more tap").assertExists()
+        restoration.emulateSavedInstanceStateRestore()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan(next) }
+        compose.onNodeWithTag("replace:apply").assertExists()
+        assertEquals(before, vm.appState.value)
+        tap("replace:apply")
+        compose.onNodeWithText("Desk is ready").assertExists()
+        tap("replace:done")
+        compose.runOnIdle { scan(next) }
+        compose.runOnIdle {
+            assertEquals(listOf(tag(next, "Desk")), vm.appState.value.nfcTags)
+            assertEquals(listOf(next), vm.appState.value.modes.single().effectiveNfcTagIds)
+            assertEquals(true, vm.appState.value.modes.single().tapToToggle)
+            assertEquals(emptySet<String>(), vm.appState.value.activeModes)
+            assertEquals(log, vm.statsLog.value)
+            assertEquals(null, vm.pendingUnlock.value)
+            assertEquals(null, vm.replacement.value)
+        }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan(next) }
+        compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+    }
+
+    @Test fun `replacing during focus requires protection and Back discards reads`() {
+        reviewSticker(active = true)
+        val before = vm.appState.value
+        compose.onNodeWithTag("replace:challenge").assertExists()
+        compose.runOnIdle { scan("04aabbcc") }
+        compose.onNodeWithTag("replace:challenge").assertExists()
+        back()
+        compose.runOnIdle { scan("04aabbcc") }
+        compose.runOnIdle {
+            assertEquals(before, vm.appState.value)
+            assertEquals(setOf("study"), vm.appState.value.activeModes)
+            assertEquals(null, vm.replacement.value)
+        }
+    }
+
+    @Test fun `newly active session prevents saving the stale sticker review`() {
+        reviewSticker()
+        compose.runOnIdle { scan("04112233") }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan("04112233") }
+        compose.onNodeWithTag("replace:apply").assertExists()
+        compose.runOnIdle { vm.activateMode("study") }
+        tap("replace:apply")
+        tap("replace:refresh")
+        compose.onNodeWithTag("replace:challenge").assertExists()
+        assertEquals("04aabbcc", vm.appState.value.nfcTags.single().id)
+    }
 }

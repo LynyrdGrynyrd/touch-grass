@@ -12,7 +12,7 @@
     <string name="tap_unavailable" translatable="false">Puck needs review</string>
     <string name="tap_flower" translatable="false">A new flower in your meadow</string>
     <string name="tap_completed" translatable="false">Your meadow is in bloom</string>
-    <string name="recovery_preserves" translatable="false">Keep every tag unless you choose one to forget. Your modes, schedules and settings stay saved.</string>
+    <string name="recovery_preserves" translatable="false">To keep your links, leave the sticker unchecked. You can replace it in All controls → NFC tags → Replace sticker.</string>
     <string name="recovery_wait" translatable="false">The %1$s attention challenge comes next. You can cancel any time.</string>
     <string name="recovery_modes" translatable="false">Turning off · %1$s</string>
     <string name="recovery_lost" translatable="false">Can’t find your puck?</string>

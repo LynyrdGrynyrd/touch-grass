@@ -34,7 +34,10 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.andebugulin.nfcguard.ui.nfc.ScanInbox
+import com.andebugulin.nfcguard.ui.nfc.StickerSwap
+import com.andebugulin.nfcguard.StickerReplacement
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -371,6 +374,37 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     }
                 )
             }
+        }
+    }
+
+    private val _replacement = MutableStateFlow<StickerSwap?>(null)
+    internal val replacement = _replacement.asStateFlow()
+
+    internal fun beginReplacement(id: String) {
+        if (_replacement.value?.step == StickerSwap.Step.SAVING) return
+        scans.discard()
+        taps.dismiss()
+        _replacement.value = StickerReplacement.review(repo.current, id)?.let(::StickerSwap)
+    }
+
+    internal fun closeReplacement(): Boolean {
+        if (_replacement.value?.step == StickerSwap.Step.SAVING) return false
+        val received = _replacement.value?.receivedScan == true
+        _replacement.value = null
+        // A held verification sticker must not start or end focus on leaving.
+        if (scans.discard() != null || received) practice.ignoreRead(android.os.SystemClock.elapsedRealtime())
+        return true
+    }
+
+    internal fun saveReplacement(swap: StickerSwap) {
+        if (swap !== _replacement.value || !swap.startSaving()) return
+        viewModelScope.launch {
+            val saved = repo.updateWith { current ->
+                val next = swap.update(current)
+                if (next == null) current to false else next to true
+            }
+            if (saved) _pendingUnlock.value = null
+            swap.finish(saved)
         }
     }
 

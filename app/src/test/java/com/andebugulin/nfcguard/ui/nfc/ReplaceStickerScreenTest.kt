@@ -1,0 +1,66 @@
+package com.andebugulin.nfcguard.ui.nfc
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.andebugulin.nfcguard.*
+import com.andebugulin.nfcguard.ui.MinimalistTheme
+import com.andebugulin.nfcguard.ui.puck.NfcAvailability
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w320dp-h480dp")
+class ReplaceStickerScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val old = NfcTag("04aabbcc", "Quiet corner by the window")
+    private val modes = listOf("Family", "Dinner", "Bedtime").mapIndexed { i, name ->
+        Mode("m$i", name, listOf("social"), nfcTagIds = listOf(old.id), tagUnlockLimits = mapOf(old.id to 10L))
+    }
+    private val plan = StickerReplacement.review(AppState(modes = modes, nfcTags = listOf(old)), old.id)!!
+
+    @Test fun verifyRetryAndCancelStayReachableAtDoubleFontSizeWithoutDisclosingIds() {
+        val swap = StickerSwap(plan)
+        val next = "04001122"
+        var saved = false
+        var closed = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                MinimalistTheme {
+                    ReplaceStickerScreen(swap, NfcAvailability.READY, 90, { closed = true }, { saved = true }, {})
+                }
+            }
+        }
+        compose.runOnIdle { swap.read(next, 0); swap.read(next, 1200) }
+        compose.onNodeWithText("Bedtime", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(old.id, substring = true).assertDoesNotExist()
+        compose.onNodeWithText(next, substring = true).assertDoesNotExist()
+        for (name in listOf("apply", "retry", "cancel")) {
+            val button = compose.onNodeWithTag("replace:$name").performScrollTo()
+                .assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp)
+            if (name != "apply") button.performClick()
+        }
+        compose.runOnIdle {
+            assertEquals(false, saved)
+            assertEquals(true, closed)
+            assertEquals(StickerSwap.Step.SCAN, swap.step)
+        }
+    }
+
+    @Test fun interruptedReviewCannotSaveAfterProcessRecreation() {
+        compose.setContent {
+            MinimalistTheme { ReplaceStickerScreen(null, NfcAvailability.READY, 90, {}, { error("stale") }, {}) }
+        }
+        compose.onNodeWithTag("replace:apply").assertDoesNotExist()
+        compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()
+    }
+}

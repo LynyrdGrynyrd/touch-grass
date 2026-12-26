@@ -19,6 +19,29 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 - See the active puck, elapsed time and today’s blocked attempts on Home.
 - Keep your configuration on the device and export a private backup. Touch Grass has no Internet permission.
 
+## Beyond twelve flowers
+
+Every completed puck session counts. At 13 sessions, mushrooms sprout. At 25, a creek winds through the grass. A fox arrives at 50 and a lantern bridge at 100. At 365, look for a rainbow by day and the northern lights at night. There’s no streak to keep. Open **All controls → Settings & Permissions → Meadow style** and use the arrows to preview each stage, including the night sky. A preview leaves your progress unchanged.
+
+<details>
+<summary>Watch all seven scenes, drawn by the app</summary>
+
+![From twelve wildflowers to a sleeping fox under the northern lights](assets/touch-grass-growth.webp)
+
+This preview steps through sample session counts, seasons and lighting. In the app, motion settles after four seconds at normal speed.
+
+</details>
+
+## Replace a lost or damaged sticker
+
+Open **All controls → NFC tags → Replace sticker** on the old sticker’s card. You only need the new sticker. Leave the old one in the list, including during recovery.
+
+1. Review the name, linked modes and break limits. Complete the recovery check if a linked mode is active or paused. Focus stays in its current state.
+2. Tap an unused sticker, lift away for a full second and tap it again. If the IDs differ, start over with one sticker. You can cancel without changing the pairing.
+3. Choose **Use new sticker**. After **Done**, wait a full second away from the sticker before the next tap. The old sticker loses its dedicated links. Modes that accept any sticker still do so.
+
+![Review a sticker, verify two matching reads and confirm the replacement](assets/touch-grass-swap.png)
+
 ## Make it yours
 
 ![Spring meadow preview, a practice NFC tap and four focus rituals](assets/touch-grass-alive.png)
@@ -41,9 +64,17 @@ A silent montage drawn with the Android renderer. The transitions between season
 
 </details>
 
+## Plan the week
+
+In **Schedules → Week ahead**, look for overnight windows, open-ended blocks and overlapping schedules. **Skip next start** lets you review a specific date and skip that automatic start. Undo before the start time if plans change. It leaves the recurring schedule intact. A running or paused session keeps its protections. Skips follow the phone’s local calendar and stay out of configuration exports.
+
+![Meadow milestones, overlapping schedules and the five-minute trial with sample data](assets/touch-grass-wild.png)
+
 ## Try your first focus session
 
-You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test the bare sticker before mounting it. Metal and magnets can interfere with scanning.
+On a fresh setup without an NFC reader, choose **Try five minutes without a sticker**. Pick one nonessential app, check permissions and exact alarm access, and review the timer before starting. The regular Quick focus mode remains available afterward. The trial earns no puck session.
+
+For the sticker experience, use Android 8 or later, a phone with NFC, and a tag with a stable ID. Test the bare sticker before mounting it. Metal and magnets can interfere with scanning.
 
 1. [Build and install the debug APK](#build-from-source). Open Touch Grass. **Quick tour** explains how the puck works. Check the permission count and use the info buttons to see why each permission is needed. You can explore first and finish setup later in **All controls → Settings & Permissions**.
 2. Grant the required permissions and choose **Set up my puck**. Pick one nonessential app you can easily test. Keep your launcher, phone and messaging apps available.
@@ -56,7 +87,7 @@ You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test 
 ## Read your Home screen
 
 - **Focus is on** appears once the blocker reports the current rules and required permissions are available. **Focus requested** means the app is still waiting for confirmation. Tap **Review missing permissions** if it appears.
-- A confirmed tap gives a short Android haptic when the app is in the foreground and system settings allow it. The first twelve confirmed puck sessions you finish with a tap each add a flower. Taking a day off keeps every flower. Progress is a local count outside your configuration backup.
+- A confirmed tap gives a short Android haptic when the app is in the foreground and system settings allow it. The first twelve confirmed puck sessions you finish with a tap each add a flower. Later milestones add scenery and wildlife. Taking a day off keeps every discovery. Progress is a local count outside your configuration backup.
 - The timer shows elapsed time since you activated the mode, including time the screen was off. Sessions started before this update may have no timer until the next tap cycle. If several pucks are active, Home shows the most recently started one with a known start time.
 - Tap the app count to see what this mode blocks or allows. If other modes are active, Home lists them by name. Tap the list for details in **All controls**.
 - Tap **Today** for statistics across all modes. The seven bars run from six days ago to today. Empty days have a short, dim mark.
@@ -105,7 +136,7 @@ A strict mode covering the same app prevents visits. **Allow only** modes always
 
 ## Use the Android widgets
 
-**Your meadow** shows your focus status and up to twelve flowers. Tap it to open Touch Grass. It never changes your modes. In **All controls → Settings & Permissions**, scroll to **Home screen widget** and choose **Add to Home screen**. If your launcher handles placement manually, touch and hold a blank spot on the Home screen and look for **Widgets → Touch Grass → Your meadow**.
+**Your meadow** shows your focus status, flowers and latest meadow discoveries. Tap it to open Touch Grass. It never changes your modes. In **All controls → Settings & Permissions**, scroll to **Home screen widget** and choose **Add to Home screen**. If your launcher handles placement manually, touch and hold a blank spot on the Home screen and look for **Widgets → Touch Grass → Your meadow**.
 
 [Preview the widget in Settings.](assets/touch-grass-meadows.png)
 

@@ -17,6 +17,16 @@ Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 
 
 ## Physical smoke test
 
+### New flows and measurement
+
+- From NFC tags, replace a spare sticker, a shared unlock sticker with different limits, and a dedicated puck. Check mismatches, unreadable IDs, duplicate reads and cancellation. Verify the old mapping before saving. A running or paused linked mode requires the challenge. Start a schedule mid-review and check that the stale change is rejected. Finish with a separate, deliberate tap after lifting away.
+- Inspect the week preview before and after skipping one overnight start and undoing it. Reboot before a skipped start. Check the next week, a timezone change, the repeated hour and a different schedule using the same mode. A manual start should still work.
+- Use a fresh installation without an NFC reader, pick a nonessential app, and try the five-minute timer. Check missing permissions, expiry, early recovery, 200% type and TalkBack. With a paired sticker, finish setup while another rule still applies and verify the guide names that rule.
+- Preview 12, 13, 25, 50, 100 and 365 sessions by day and night. Check motion off, Battery Saver, the widget and a relaunch. Previewing or missing days must leave progress intact. Rehearse a milestone on test data and verify the discovery appears exactly once.
+- Compare the same tasks using the [read-only rendering and whole-phone battery observations](docs/device-observation.md). Use dedicated devices. The emulator also samples the cost of drawing the winter night scene to a software bitmap. Its results cannot establish frame rate or battery consumption on real phones.
+
+### Existing flows
+
 - On first launch, open **Quick tour** and return to setup. Check an explanation with TalkBack, grant one permission and confirm the progress count changes. Finish setup from **All controls → Settings & Permissions**.
 - Open **Tap check** from Home and from the pairing screen. Compare the reported location or suggested search path with the real phone. Hold one sticker in place and verify that a single tap counts once. Lift for a second between reads. Rotate after the first tap. Try a second sticker and check that the count restarts. Exit with the sticker lifted. Confirm practice never changes modes, statistics, pending unlocks or paired tags. Repeat during an active session.
 - In **Try a 10-tap check**, start each tap separately and compare ten loose attempts with ten mounted. Hold the sticker, lift it, change IDs mid-run and manually mark a missed read. Rotate while waiting. Verify that a repeat never fills an extra slot, that the comparison uses the same reference sticker, and that Back clears the comparison. Review the first ordinary tap after a full second away.

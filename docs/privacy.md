@@ -6,6 +6,8 @@ A personal reminder is part of a mode on this phone. Anyone who can see the bloc
 
 Tap check uses the NFC reader position Android provides when available. Practice compares sticker IDs in memory. The optional 10-tap check compares both placements against the first readable sticker and counts misses you report. Leaving the test clears its comparison. Practice adds no saved tag, focus session or scan history.
 
+Sticker replacement compares two scans in memory. Only confirmation updates the registered ID and linked rules. A later configuration export includes that new ID. Older exports can still contain the previous ID. One-time schedule skips stay in the local runtime state. Meadow discoveries come from the existing completion total.
+
 Tap response keeps up to 20 recent puck requests in the app’s memory. Each entry contains a start or stop, a duration and the outcome. There are no dates, sticker IDs, names or app lists in these entries. You can clear them without changing focus or meadow progress. Neither the comparison nor the response list goes into exports, shared diagnostics or disk storage.
 
 Meadow style stores season and motion choices on this device. Calendar mode uses the month and never requests location. Neither preference is included in configuration exports.

@@ -17,10 +17,12 @@
     <string name="meadow_found_sky">Arco-íris de dia e auroras à noite</string>
     <plurals name="session_blocks">
         <item quantity="one">%d tentativa bloqueada</item>
+        <item quantity="many">%d de tentativas bloqueadas</item>
         <item quantity="other">%d tentativas bloqueadas</item>
     </plurals>
     <plurals name="session_total">
         <item quantity="one">%d sessão</item>
+        <item quantity="many">%d de sessões</item>
         <item quantity="other">%d sessões</item>
     </plurals>
 </resources>

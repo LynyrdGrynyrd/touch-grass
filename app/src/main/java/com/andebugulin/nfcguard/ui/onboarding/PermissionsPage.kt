@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -260,7 +261,7 @@ private fun PermissionProgress(ready: Int, total: Int) {
             minMainWidth = 138.dp,
             main = { SectionDivider(stringResource(R.string.home_permissions)) },
             trailing = {
-                Text(stringResource(R.string.tg_welcome_progress, ready, total),
+                Text(pluralStringResource(R.plurals.tg_welcome_progress, total, ready, total),
                     color = GrassPalette.Lime, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }

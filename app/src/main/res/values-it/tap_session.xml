@@ -17,10 +17,12 @@
     <string name="meadow_found_sky">Arcobaleni di giorno, aurore boreali di notte</string>
     <plurals name="session_blocks">
         <item quantity="one">%d tentativo bloccato</item>
+        <item quantity="many">%d di tentativi bloccati</item>
         <item quantity="other">%d tentativi bloccati</item>
     </plurals>
     <plurals name="session_total">
         <item quantity="one">%d sessione</item>
+        <item quantity="many">%d di sessioni</item>
         <item quantity="other">%d sessioni</item>
     </plurals>
 </resources>

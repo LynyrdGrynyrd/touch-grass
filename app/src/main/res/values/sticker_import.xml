@@ -7,7 +7,7 @@
     <string name="sticker_import_same_name">Same label, different sticker links</string>
     <string name="sticker_import_limits">Break limits differ</string>
     <string name="sticker_import_toggle">Tap to toggle differs</string>
-    <string name="sticker_import_all">Review all %1$d modes</string>
+    <string name="sticker_import_all">Review all modes · %1$d</string>
     <string name="sticker_import_keep">Keep my current stickers</string>
     <string name="sticker_import_local_note">Both import options will keep this phone’s sticker links, break limits and tap behavior for the modes listed here.</string>
     <string name="sticker_import_file_note">Both options will use the file’s sticker rules. You may need your old sticker again.</string>

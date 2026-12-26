@@ -73,9 +73,27 @@ class MeadowWidgetTest {
         assertTrue(day.byteCount < 256 * 1024)
         assertFalse(day.sameAs(art(MeadowStatus.OFF, 3)))
         assertFalse(day.sameAs(art(MeadowStatus.ON, 4)))
-        assertTrue(art(MeadowStatus.OFF, 12).sameAs(art(MeadowStatus.OFF, 134)))
+        assertFalse(art(MeadowStatus.OFF, 12).sameAs(art(MeadowStatus.OFF, 134)))
+        assertTrue(art(MeadowStatus.OFF, 100).sameAs(art(MeadowStatus.OFF, 134)))
+        assertTrue(render(MeadowStatus.OFF, 365).contentDescription.contains("Northern lights"))
+        assertTrue(render(MeadowStatus.ON, 365).contentDescription.contains("A rainbow"))
         val count = render(MeadowStatus.ON, 134).findViewById<TextView>(R.id.meadow_count)
         assertEquals("12 flowers", count.text.toString())
+    }
+
+    @Test fun launcherTracksDiscoveriesWithoutRefreshingForEverySession() {
+        val id = shadowOf(manager).createWidgets(MeadowWidget::class.java, R.layout.meadow_widget, 1).first()
+        val log = StatsRepository.getInstance(app)
+        fun advance(times: Int): View {
+            repeat(times) { log.recordPuckCompletion() }
+            shadowOf(Looper.getMainLooper()).idle()
+            return shadowOf(manager).getViewFor(id)
+        }
+        val first = advance(13)
+        assertTrue(first.contentDescription.contains("Spotted mushrooms"))
+        val image = first.findViewById<ImageView>(R.id.meadow_art).drawable
+        assertSame(image, advance(11).findViewById<ImageView>(R.id.meadow_art).drawable)
+        assertTrue(advance(1).contentDescription.contains("A winding creek"))
     }
 
     @Test fun oneAccessibleTapTargetOpensTheAppWithoutChangingFocus() {

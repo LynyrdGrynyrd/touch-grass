@@ -18,11 +18,18 @@ private enum class Flower(val petals: Int, val color: Color, val center: Color) 
     BUTTERCUP(5, Color(0xFFFFDA67), Color(0xFFDC762D))
 }
 
-private data class Plant(val x: Float, val height: Float, val tilt: Float, val flower: Flower)
+private data class Plant(
+    val x: Float,
+    val height: Float,
+    val tilt: Float,
+    val flower: Flower,
+    val moveFor: MeadowMilestone? = null,
+    val foregroundHeight: Float = height
+)
 
 // Alternate sides of the clearing so each new flower has room, even at phone width.
 private val meadow = listOf(
-    Plant(65f, 58f, 9f, Flower.DAISY),
+    Plant(65f, 58f, 9f, Flower.DAISY, moveFor = MeadowMilestone.BRIDGE, foregroundHeight = 42f),
     Plant(293f, 53f, -8f, Flower.POPPY),
     Plant(38f, 44f, -6f, Flower.BUTTERCUP),
     Plant(324f, 65f, 7f, Flower.DAISY),
@@ -33,12 +40,12 @@ private val meadow = listOf(
     Plant(53f, 71f, -6f, Flower.CORNFLOWER),
     Plant(343f, 42f, -10f, Flower.BUTTERCUP),
     Plant(85f, 32f, -8f, Flower.POPPY),
-    Plant(282f, 72f, -9f, Flower.DAISY)
+    Plant(282f, 72f, -9f, Flower.DAISY, moveFor = MeadowMilestone.FOX, foregroundHeight = 24f)
 )
 
 // Clamp only the drawing. The underlying session total continues to accumulate.
 internal fun meadowGrowth(completedSessions: Int): Float =
-    completedSessions.coerceIn(0, meadow.size).toFloat()
+    completedSessions.coerceIn(0, MeadowMilestone.SKY.sessions).toFloat()
 
 private val stem by lazy {
     Path().apply {
@@ -61,11 +68,15 @@ internal fun DrawScope.drawWildflowers(growth: Float, light: Float, angle: Float
     for ((index, plant) in meadow.withIndex()) {
         val progress = (growth - index).coerceAtMost(1f)
         if (progress <= -1f) break
-        val height = plant.height * (.5f + .5f * progress)
+        // The two daisies settle toward the near edge of the clearing as the
+        // fox and bridge arrive. Leave room for the fox to lower its chin at dusk.
+        val settled = plant.moveFor?.reveal(growth) ?: 0f
+        val drop = plant.height - plant.foregroundHeight
+        val height = (plant.height - drop * settled) * (.5f + .5f * progress)
         val opening = ((progress - .35f) / .65f).coerceIn(0f, 1f)
         val breeze = 5.6f * sin(angle * .5f) * sin(2f * angle - plant.x * .019f)
         translate(left = plant.x, top = 164f) {
-            rotate(plant.tilt + breeze, Offset.Zero) {
+            rotate(plant.tilt * (1f - settled) + breeze, Offset.Zero) {
                 scale(scaleX = height / 60f, scaleY = height / 60f, pivot = Offset.Zero) {
                     drawPath(stem, green)
                 }

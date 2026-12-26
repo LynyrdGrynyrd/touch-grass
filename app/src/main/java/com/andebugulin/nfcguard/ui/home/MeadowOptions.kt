@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -39,12 +42,26 @@ internal val LocalMeadowPreferences = staticCompositionLocalOf<MeadowPreferences
 
 /** Preview light and flowers are local to this screen. Only season and motion are preferences. */
 @Composable
-internal fun MeadowOptions(preferences: MeadowPreferences, onBack: () -> Unit) {
+internal fun MeadowOptions(
+    preferences: MeadowPreferences,
+    previewSessions: Int = 0,
+    onBack: () -> Unit
+) {
+    var milestone by rememberSaveable {
+        mutableStateOf(MeadowMilestone.latest(previewSessions) ?: MeadowMilestone.BLOOM)
+    }
+    val stages = MeadowMilestone.entries
+    fun step(offset: Int) {
+        milestone = stages[(milestone.ordinal + offset + stages.size) % stages.size]
+    }
     var day by rememberSaveable { mutableStateOf(true) }
     val names = stringArrayResource(R.array.meadow_names)
     val season = preferences.effectiveSeason
-    val description = stringResource(if (day) R.string.meadow_day_description else R.string.meadow_night_description,
+    val background = stringResource(if (day) R.string.meadow_day_description else R.string.meadow_night_description,
         names[season.ordinal])
+    val title = stringResource(milestone.label(day))
+    val description = if (milestone == MeadowMilestone.BLOOM) background
+        else stringResource(R.string.meadow_preview_art, background, title)
     val icons = listOf(Icons.Default.LocalFlorist, Icons.Default.WbSunny, Icons.Default.Eco, Icons.Default.AcUnit)
     Box(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.TopCenter) {
@@ -56,7 +73,33 @@ internal fun MeadowOptions(preferences: MeadowPreferences, onBack: () -> Unit) {
                 Surface(shape = RoundedCornerShape(24.dp), color = Panel) {
                     Column {
                         Box(Modifier.semantics { contentDescription = description }) {
-                            PuckLandscape(day, 12, season, preferences.motion, playOnEntry = true)
+                            // Each scene gets its own entrance. Wrapping back to bloom must
+                            // not play the growth animation in reverse through every milestone.
+                            key(milestone) {
+                                PuckLandscape(day, milestone.sessions, season, preferences.motion, playOnEntry = true)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { step(-1) }, modifier = Modifier.testTag("meadow:previous")) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    stringResource(R.string.meadow_preview_previous), tint = Lime)
+                            }
+                            Column(Modifier.weight(1f).semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(pluralStringResource(R.plurals.meadow_preview_count,
+                                    milestone.sessions, milestone.sessions), color = Fog,
+                                    fontSize = 14.sp, lineHeight = 19.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                Text(title, color = Cream, fontSize = 18.sp, lineHeight = 23.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                            IconButton(onClick = { step(1) }, modifier = Modifier.testTag("meadow:next")) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    stringResource(R.string.meadow_preview_next), tint = Lime)
+                            }
                         }
                         TextButton(onClick = { day = !day }, modifier = Modifier.fillMaxWidth()
                             .heightIn(min = 52.dp).testTag("meadow:light")) {
@@ -67,6 +110,10 @@ internal fun MeadowOptions(preferences: MeadowPreferences, onBack: () -> Unit) {
                         }
                     }
                 }
+                val progress = if (previewSessions > 0)
+                    pluralStringResource(R.plurals.meadow_progress_total, previewSessions, previewSessions)
+                else stringResource(R.string.meadow_progress_hint)
+                Text(progress, color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(stringResource(R.string.meadow_pick), color = Cream, fontWeight = FontWeight.Bold,
                         fontSize = 21.sp, modifier = Modifier.semantics { heading() })

@@ -28,6 +28,17 @@ class TapBannerTest {
         compose.onNodeWithText("A new flower in your meadow").assertDoesNotExist()
     }
 
+    @Test fun onlyTheMilestoneCompletionAnnouncesANewVisitor() {
+        val sessions = androidx.compose.runtime.mutableIntStateOf(50)
+        compose.setContent {
+            MinimalistTheme { TapBanner(TapNotice(1, TapStage.ENDED, "Study"), sessions.intValue) {} }
+        }
+        compose.onNodeWithText("A little fox has moved in").assertIsDisplayed()
+        compose.runOnIdle { sessions.intValue++ }
+        compose.onNodeWithText("A little fox has moved in").assertDoesNotExist()
+        compose.onNodeWithText("A new flower in your meadow").assertDoesNotExist()
+    }
+
     @Test fun missingAccessTakesTheUserToTheChecklist() {
         var opened = 0
         compose.setContent {

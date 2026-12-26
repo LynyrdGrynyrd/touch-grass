@@ -29,6 +29,10 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.andebugulin.nfcguard.R
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -67,7 +71,13 @@ internal fun PuckLandscape(
         remember(context, lifecycle, daylight, completedSessions, season) {
             !context.getSystemService(PowerManager::class.java).isPowerSaveMode
         }
-    val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f)
+    val milestone = MeadowMilestone.latest(completedSessions)
+    val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f).then(
+        if (!playOnEntry && milestone != null) {
+            val description = stringResource(R.string.meadow_art, stringResource(milestone.label(daylight)))
+            Modifier.semantics { contentDescription = description }
+        } else Modifier
+    )
     if (!moving) {
         Canvas(modifier) { drawPuckLandscape(daylight, completedSessions, season) }
         return
@@ -102,7 +112,7 @@ internal fun DrawScope.drawPuckLandscape(
     drawMeadowFrame(season, if (daylight) 1f else 0f, meadowGrowth(completedSessions), 0f)
 }
 
-/** Deterministic artwork on a 360 × 164 grid. Light and phase are fractions, growth is 0–12. */
+/** Deterministic artwork on a 360 × 164 grid. Light and phase are fractions, growth is the session count. */
 internal fun DrawScope.drawMeadowFrame(season: MeadowSeason, light: Float, growth: Float, phase: Float) {
     val time = if (phase > 0f && phase < 1f) phase else 0f
     val angle = time * TURN
@@ -111,13 +121,17 @@ internal fun DrawScope.drawMeadowFrame(season: MeadowSeason, light: Float, growt
     scale(size.width / 360f, pivot = Offset.Zero) {
         clipRect(0f, 0f, 360f, 164f) {
             drawSky(light, colors, angle)
+            drawCelebrationSky(growth, light, angle)
             if (season == MeadowSeason.WINTER) drawPeaks(colors, light)
             drawMeadow(light, colors, season)
+            drawCreek(growth, light, angle)
+            drawFox(growth, light, angle)
             drawWeather(season, light, time)
             drawPuck(light, wind, time)
             drawGrass(light, colors, wind)
             drawWildflowers(growth, light, angle)
-            drawVisitors(season, light, angle)
+            drawMushrooms(growth, light, wind)
+            drawVisitors(season, light, angle, growth)
         }
     }
 }

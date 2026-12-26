@@ -27,7 +27,8 @@ import com.andebugulin.nfcguard.ui.MainActivity
 import com.andebugulin.nfcguard.ui.puck.MeadowSeason
 import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
 import com.andebugulin.nfcguard.ui.puck.expectedRules
-import com.andebugulin.nfcguard.ui.puck.meadowGrowth
+import com.andebugulin.nfcguard.ui.puck.MeadowMilestone
+import com.andebugulin.nfcguard.ui.puck.meadowScene
 import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Only these two values reach the launcher. App names, stickers and mode names stay private. */
-private data class MeadowFrame(val status: MeadowStatus, val flowers: Int)
+private data class MeadowFrame(val status: MeadowStatus, val scene: Int)
 
 internal enum class MeadowStatus { ON, OFF, CHECK, ACCESS }
 
@@ -69,16 +70,16 @@ class MeadowWidget : AppWidgetProvider() {
             val current = state.value
             val status = meadowStatus(current, BlockerService.enforcement.value, BlockerService.idle.value,
                 current.activeModes.isNotEmpty() && Permissions.allEssentialGranted(app))
-            return MeadowFrame(status, meadowGrowth(log.value.completedPuckSessions).toInt())
+            return MeadowFrame(status, meadowScene(log.value.completedPuckSessions))
         }
 
         var displayed = frame()
-        manager.updateAppWidget(ids, meadowViews(app, displayed.status, displayed.flowers))
+        manager.updateAppWidget(ids, meadowViews(app, displayed.status, displayed.scene))
         if (observer?.isActive == true) return
 
         observer = CoroutineScope(Dispatchers.Main).launch {
-            val flowers = log.map { meadowGrowth(it.completedPuckSessions) }.distinctUntilChanged()
-            combine(state, BlockerService.enforcement, BlockerService.idle, flowers) { _, _, _, _ ->
+            val scenes = log.map { meadowScene(it.completedPuckSessions) }.distinctUntilChanged()
+            combine(state, BlockerService.enforcement, BlockerService.idle, scenes) { _, _, _, _ ->
                 // Always read the latest snapshot when several signals arrive together.
                 frame()
             }.collect { next ->
@@ -87,7 +88,7 @@ class MeadowWidget : AppWidgetProvider() {
                     runCatching {
                         val active = manager.getAppWidgetIds(ComponentName(app, MeadowWidget::class.java))
                         if (active.isNotEmpty()) {
-                            manager.updateAppWidget(active, meadowViews(app, next.status, next.flowers))
+                            manager.updateAppWidget(active, meadowViews(app, next.status, next.scene))
                             displayed = next
                         }
                     }
@@ -123,7 +124,8 @@ class MeadowWidget : AppWidgetProvider() {
 }
 
 internal fun meadowViews(context: Context, status: MeadowStatus, sessions: Int): RemoteViews {
-    val flowers = meadowGrowth(sessions).toInt()
+    val flowers = sessions.coerceIn(0, MeadowMilestone.BLOOM.sessions)
+    val milestone = MeadowMilestone.latest(sessions)
     val title = context.getString(when (status) {
         MeadowStatus.ON -> R.string.meadow_widget_on
         MeadowStatus.OFF -> R.string.meadow_widget_off
@@ -143,22 +145,25 @@ internal fun meadowViews(context: Context, status: MeadowStatus, sessions: Int):
         setTextViewText(R.id.meadow_status, title)
         setTextColor(R.id.meadow_status, tint.toArgb())
         setTextViewText(R.id.meadow_count, count)
-        setImageViewBitmap(R.id.meadow_art, meadowBitmap(status == MeadowStatus.ON, flowers, context.meadowSeason()))
-        setContentDescription(R.id.meadow_widget, context.getString(R.string.meadow_widget_announce,
-            if (status == MeadowStatus.ACCESS) context.getString(R.string.tap_access) else title, count))
+        setImageViewBitmap(R.id.meadow_art, meadowBitmap(status == MeadowStatus.ON, sessions, context.meadowSeason()))
+        val summary = if (status == MeadowStatus.ACCESS) context.getString(R.string.tap_access) else title
+        setContentDescription(R.id.meadow_widget, if (milestone == null || milestone == MeadowMilestone.BLOOM)
+            context.getString(R.string.meadow_widget_announce, summary, count)
+        else context.getString(R.string.meadow_announce_discovery, summary, count,
+            context.getString(milestone.label(status == MeadowStatus.ON))))
         setOnClickPendingIntent(R.id.meadow_widget, PendingIntent.getActivity(
             context, R.id.meadow_widget, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
     }
 }
 
 /** A single 231 KiB frame at the illustration's native aspect ratio, shared by every size. */
-private fun meadowBitmap(day: Boolean, flowers: Int, season: MeadowSeason): Bitmap {
+private fun meadowBitmap(day: Boolean, sessions: Int, season: MeadowSeason): Bitmap {
     val bitmap = createBitmap(360, 164)
     val canvas = Canvas(bitmap)
     canvas.clipPath(Path().apply { addRoundRect(0f, 0f, 360f, 164f, 32f, 32f, Path.Direction.CW) })
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas),
         Size(360f, 164f)) {
-        drawPuckLandscape(day, flowers, season)
+        drawPuckLandscape(day, sessions, season)
     }
     return bitmap
 }

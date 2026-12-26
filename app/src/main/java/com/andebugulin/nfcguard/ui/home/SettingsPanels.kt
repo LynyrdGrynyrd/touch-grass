@@ -191,7 +191,7 @@ internal fun MeadowSettings(state: AppState) {
             onDismissRequest = { editing = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
-            MeadowOptions(meadow) { editing = false }
+            MeadowOptions(meadow, previewSessions = log.completedPuckSessions) { editing = false }
         }
     }
     MeadowPanel(meadowStatus(state, applied, idle, permitted), log.completedPuckSessions, canPin) {

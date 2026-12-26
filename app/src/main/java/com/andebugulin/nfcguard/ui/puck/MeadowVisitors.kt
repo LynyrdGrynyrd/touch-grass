@@ -78,7 +78,7 @@ private fun DrawScope.butterfly(x: Float, y: Float, width: Float, flap: Float, t
     }
 }
 
-private fun DrawScope.butterflies(season: MeadowSeason, light: Float, angle: Float) {
+private fun DrawScope.butterflies(season: MeadowSeason, light: Float, angle: Float, growth: Float) {
     val accent = when (season) {
         MeadowSeason.SPRING -> Color(0xFF70E6FA)
         MeadowSeason.SUMMER -> Color(0xFFFFAC38)
@@ -89,23 +89,26 @@ private fun DrawScope.butterflies(season: MeadowSeason, light: Float, angle: Flo
     val rise = (1f - cos(angle)) * .5f
     val arc = 11f * sin(angle) - 18f * sin(2f * angle)
     butterfly(
-        89f + arc, 82f - 44f * rise - 7f * sin(3f * angle),
+        89f + arc, 82f - 44f * rise - 7f * sin(3f * angle) -
+            20f * MeadowMilestone.BRIDGE.reveal(growth) * (1f - rise),
         light, angle * 14f + .8f, -18f + 36f * sin(2f * angle), accent
     )
     butterfly(
-        309f - 15f * sin(angle), 70f - 31f * rise + 5f * sin(3f * angle),
+        309f - 15f * sin(angle), 70f - 31f * rise + 5f * sin(3f * angle) -
+            15f * MeadowMilestone.FOX.reveal(growth) * (1f - rise),
         .70f * light, angle * 17f + 1.4f, 24f - 30f * sin(angle), pearl
     )
 }
 
-private fun DrawScope.fireflies(dark: Float, angle: Float) {
+private fun DrawScope.fireflies(dark: Float, angle: Float, growth: Float) {
     repeat(10) { i ->
         val offset = i * 2.4f
         val drift = angle + offset
         val glow = .6f + .4f * cos(2 * angle + offset)
         val x = 23f + (i * 43) % 72 + 12f * sin(drift)
         val y = 61f + (i * 31) % 60 + 9f * cos(drift) + 4f * sin(drift * 3)
-        val center = Offset(if (i % 2 == 0) x else 360f - x, y)
+        val clearance = 22f * MeadowMilestone.FOX.reveal(growth)
+        val center = Offset(if (i % 2 == 0) x else 360f - x + clearance * (x / 100f), y)
         val radius = if (i % 3 == 0) 2.3f else 1.5f
         val alpha = glow * dark
         drawCircle(lantern, radius * 5.5f, center, alpha * .07f)
@@ -115,7 +118,7 @@ private fun DrawScope.fireflies(dark: Float, angle: Float) {
     }
 }
 
-internal fun DrawScope.drawVisitors(season: MeadowSeason, light: Float, angle: Float) {
-    if (light < 1f) fireflies(1f - light, angle)
-    if (light > 0f) butterflies(season, light, angle)
+internal fun DrawScope.drawVisitors(season: MeadowSeason, light: Float, angle: Float, growth: Float) {
+    if (light < 1f) fireflies(1f - light, angle, growth)
+    if (light > 0f) butterflies(season, light, angle, growth)
 }

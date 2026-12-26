@@ -25,6 +25,34 @@ import org.robolectric.annotation.GraphicsMode
 class MeadowOptionsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun discoveriesAreReversiblePreviewsAndRestoredLocally() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = MeadowPreferences(app)
+        val stats = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app)
+        val before = stats.log.value
+        val restore = StateRestorationTester(compose)
+        restore.setContent {
+            MinimalistTheme { MeadowOptions(preferences, previewSessions = 53) {} }
+        }
+        fun tap(name: String) = compose.onNodeWithTag("meadow:$name").performScrollTo().performClick()
+        compose.onNodeWithText("A curious fox").assertExists()
+        tap("light")
+        compose.onNodeWithText("A sleepy fox").assertExists()
+        tap("next")
+        compose.onNodeWithText("Lantern bridge").assertExists()
+        tap("next")
+        restore.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Northern lights").assertExists()
+        tap("light")
+        compose.onNodeWithText("A rainbow").assertExists()
+        tap("next")
+        compose.onNodeWithText("Full bloom").assertExists()
+        tap("previous")
+        compose.onNodeWithText("Preview · 365 sessions").assertExists()
+        compose.onNodeWithText("53 puck sessions completed.", substring = true).assertExists()
+        assertEquals(before, stats.log.value)
+    }
+
     @Test fun largeTextOffersAllSeasonsAndKeepsPreviewSeparateFromSavedSettings() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val preferences = MeadowPreferences(app)

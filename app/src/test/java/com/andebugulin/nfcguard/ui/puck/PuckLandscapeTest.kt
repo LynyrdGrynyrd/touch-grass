@@ -78,7 +78,29 @@ class PuckLandscapeTest {
                 assertFalse("Session $sessions", previous.sameAs(next))
                 previous = next
             }
-            assertTrue(previous.sameAs(frame(day, Int.MAX_VALUE)))
+            assertFalse(previous.sameAs(frame(day, 13)))
+            assertTrue(frame(day, 365).sameAs(frame(day, Int.MAX_VALUE)))
+        }
+    }
+
+    @Test fun everyDiscoveryChangesBothRestingScenesExactlyAtItsThreshold() {
+        val milestones = listOf(12, 13, 25, 50, 100, 365)
+        assertEquals(milestones, MeadowMilestone.entries.map { it.sessions })
+        assertEquals(0, meadowScene(-1))
+        assertEquals(365, meadowScene(Int.MAX_VALUE))
+        for (day in listOf(false, true)) {
+            for (count in milestones) {
+                val dayOrNight = frame(day, count)
+                assertFalse("Discovery $count must appear", frame(day, count - 1).sameAs(dayOrNight))
+                assertTrue(dayOrNight.sameAs(frame(day, count, phase = 0f)))
+                assertTrue(dayOrNight.sameAs(frame(day, count, phase = 1f)))
+                assertFalse(dayOrNight.sameAs(frame(day, count, phase = .64f)))
+                assertEquals(count, meadowScene(count))
+                if (count >= 13) {
+                    assertTrue(dayOrNight.sameAs(frame(day, count + 1)))
+                    assertEquals(count, meadowScene(count + 1))
+                }
+            }
         }
     }
 

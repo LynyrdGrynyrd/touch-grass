@@ -3,15 +3,24 @@
 The [Android checks workflow](.github/workflows/android.yml) runs the following checks on pull requests, pushes to main and manual dispatch. Open the workflow run to download the test and lint reports. The instrumentation APK is compiled here. Run it separately on a test device.
 
 ```sh
+bash scripts/test-device-preflight.sh
 ./gradlew --continue :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew -PtouchGrassUnsigned :app:assembleRelease
+scripts/check-release.sh
 ```
+
+Set `ANDROID_HOME` to the Android SDK directory before running the packaging check. See the [release checklist](docs/release.md) for signing and in-place updates.
 
 ## Physical smoke test
 
 - Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
 - Select one nonessential test app. Pair a bare sticker and verify the app still opens. Lift the phone for a second, tap to block, check the app, lift and tap to unblock. Repeat from the unlocked launcher.
+- While focus is on, check that the selected apps match your choice. Verify the counter advances after one minute. Check **Today** after a blocked attempt and confirm the count agrees with Stats.
+- Let the screen time out while the blocker is visible. Unlock and repeat the app check. Turn off the mode and confirm the timer vanishes. Restart the app with the mode on and check the start time is preserved.
 - On a separate scheduled mode, take a temporary NFC break longer than the remaining schedule. Check the app remains accessible after both deadlines.
 - Export a backup, preview it through Import config and cancel. Confirm the mode and tag counts and check that no session changed.
+- If the phone supports split screen, change usage access in Settings beside Touch Grass, then return focus to the app. Verify the missing permission link appears after revocation and disappears after restoration.
+- Add the widget at its smallest size. With TalkBack enabled, check the previous and next arrows, duration and gear. Confirm the duration prompt goes away when that mode is active.
 - Check widget state and repeat the tap cycle after a same-signer update. Record the phone model, Android version and observed behavior without app lists or tag IDs.
 
 ## Running tests locally
@@ -35,27 +44,55 @@ Intent … androidx.activity.ComponentActivity"*. Release unit tests would re-ru
 identical sources for no extra signal — minification does not apply to unit
 tests — so the variant is disabled rather than worked around.
 
-### Instrumented suite (real device)
+## Instrumented suite (real device)
 
-Use a dedicated test device with a matching APK signer. The commands below install test builds and temporarily change device settings. They are not an update procedure for an existing personal beta install; do not uninstall a differently signed beta just to run these tests. A simulated NFC entry-point test does not prove a physical sticker works.
+**Use a dedicated test phone. The end-to-end tests replace the app’s modes, tags, schedules and preferences.** Keep the personal beta and its data on a separate phone. A configuration export cannot restore statistics or a running session.
 
-Do **not** use `./gradlew :app:connectedDebugAndroidTest`: it reinstalls the
-APK on every run, and a reinstall wipes the appops grants and the accessibility
-setting the suite depends on. Install once, then drive the runner directly:
+### Read-only preflight
+
+If the debug app and test runner are already installed, run the following check. Set `ANDROID_SERIAL` first if multiple devices are connected.
+
+```bash
+bash scripts/device-preflight.sh
+```
+
+This checks Android API 26+, the exact app and runner, NFC hardware, usage access, overlay permission, battery exemption and accessibility settings. It never launches the app, changes device settings or runs tests. A nonzero exit identifies a missing prerequisite or a setting ADB could not confirm. The check cannot verify the APK signer, whether both APKs came from the same build, real NFC dispatch or enforcement. Run `bash scripts/test-device-preflight.sh` to test the checker offline with simulated ADB responses.
+
+### Installing and testing on a dedicated phone
+
+Build both APKs together. A reinstall can reset grants, so use the instrumentation runner directly after setup. `./gradlew :app:connectedDebugAndroidTest` reinstalls the app for each run.
 
 ```bash
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+bash scripts/device-preflight.sh --installed
+```
+
+The `--installed` check stops after verifying the SDK, app and runner. Set the app language to English for the screen text assertions. Keep the phone unlocked and awake, and enable NFC.
+
+**The existing grant helper changes device settings.** It grants special app access, battery exemption, accessibility and notification permissions and changes the device-wide hidden API policy for [simulated NFC](#simulating-an-nfc-tap). Record the original policy and settings before using it. To test physical tags only, use the app’s normal permission setup and the [manual smoke test](#physical-smoke-test) instead.
+
+```bash
+adb shell settings get global hidden_api_policy
 bash scripts/grant-test-permissions.sh
+```
+
+The helper runs the preflight again at the end. Once it passes, run the environment checks separately.
+
+```bash
+adb shell am instrument -w -e class com.andebugulin.nfcguard.EnvironmentTest \
+  org.touchgrass.nfcguard.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Continue to the full suite if the environment checks report `OK`. The full run resets your configuration even if a later test fails.
+
+```bash
 adb shell am instrument -w \
   org.touchgrass.nfcguard.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-`scripts/grant-test-permissions.sh` also sets `hidden_api_policy=1`, which the
-simulated NFC taps need (see [Simulating an NFC tap](#simulating-an-nfc-tap)).
-Restore the device default afterwards with
-`adb shell settings delete global hidden_api_policy`.
+After testing or an interrupted setup, restore the original device settings. If the policy originally read `null`, restore the default with `adb shell settings delete global hidden_api_policy`. If a value was already set, restore that exact value.
 
 On Xiaomi/HyperOS `-t` matters (`adb install -r -t`); without it some builds
 reject the test APK. Older HyperOS releases gate "Install via USB" behind a
@@ -289,11 +326,13 @@ living in a composable. Extracting it into `:domain` would make the app's most
 safety-critical rules testable in milliseconds. That is a production refactor,
 not a test change, so it has not been done here.
 
-**Testing note:** `GuardianViewModel.init` starts an endless 5-second polling
-loop on `viewModelScope`. `runTest` hangs on it, because its cleanup runs
-`advanceUntilIdle` against virtual time that never drains. Use a plain
-`@Test` with `UnconfinedTestDispatcher`, and cancel the ViewModel in
-`@After`.
+### Monitoring and Home
+
+`FocusMonitoringTest` uses a virtual clock to check that the worker sleeps while idle, wakes on a signal, handles edits to timers and follows overnight schedules. `BlockerServiceScreenGateTest` checks screen and lock state. For a battery comparison, use the same device, screen brightness, Android build, permissions and test duration for both versions. Compare idle, active with screen off, and active with screen on separately. Record the duration and Android battery usage for each run. JVM tests alone cannot quantify battery savings.
+
+`PuckDashboardTest` covers the Home actions, a narrow screen with enlarged text, allow lists, permission repair and an invalid puck. `PuckStatusTest` covers NFC availability. The split-screen test changes usage access while another window has focus. These tests run in Robolectric. Verify tag dispatch with a real sticker.
+
+`BlockerServiceLifecycleTest` exercises foreground startup on Android API 26, 29, 33 and 34. The older Robolectric profiles need an explicit grant for AndroidX’s app-specific receiver permission. The [APK check](scripts/check-release.sh) verifies that the merged release manifest defines and requests this permission.
 
 ## Instrumented suite (historical inventory)
 
@@ -309,6 +348,7 @@ entry point, and the device-behaviour suites that answer what the JVM cannot.
 | `TagLinkingEndToEndTest` | 8 | the three screens that write `Mode.nfcTagIds` — the mode editor, the tag card's LINK MODES, and a schedule's TAGS shortcut |
 | `DeviceBehaviourTest` | 8 | live `UsageStatsManager` detection, real accessibility binding, the #13 gate against real `PowerManager`/`KeyguardManager`, real SharedPreferences persistence |
 | `EnvironmentTest` | 7 | preflight — every grant the suite needs, each failure naming its own `adb` fix |
+| `NfcToggleEndToEndTest` | 1 | Simulated tap on cold launch and a second tap to stop |
 | `NfcTapEndToEndTest` | 6 | simulated taps: register, unlock, wrong tag, cold start |
 | `AppNavigationEndToEndTest` | 5 | navigation, Back semantics, first-run onboarding, create/activate persistence |
 | `OnboardingEndToEndTest` | 3 | Permission rows, recreation during setup and persistence after completion |
@@ -535,9 +575,10 @@ do not assume Chrome is installed and stay in step with critical-app filtering.
 
 ### Device-behaviour notes
 
-- **Never `runBlocking` inside `runOnMainSync`** when driving `OverlayEnforcer`.
-  Its show/hide animations post completion callbacks to the main looper, which
-  a blocked main thread can never drain — instant deadlock.
+- **Keep the main thread free while testing overlays.** The instrumentation
+  thread dispatches the overlay call to Main. UI Automator then waits for
+  the Touch Grass button to appear and disappear in the real window. A normal
+  return from `block()` alone can hide an Android window permission failure.
 - **Starting `BlockerService` from an instrumentation context kills the app**,
   as above. There is deliberately no instrumented test that starts the service;
   its Intent contract is asserted by `StateSyncerTest` instead.

@@ -6,16 +6,18 @@
 
 Touch Grass is an open-source, local-first Android focus app. Pair an ordinary NFC sticker or a DIY puck, pick distracting apps, tap to start a focus session, and tap the same puck again to stop it. No proprietary NFC hardware, subscription, account, or service required.
 
-![Touch Grass status cards showing pairing, idle and active focus for a sample study mode](assets/puck-states.png)
+![Touch Grass Home before pairing, with focus off, and during an active study session](assets/puck-states.png)
+
+*Home screens rendered from the Android UI with sample app counts and activity.*
 
 This is an independent modified version of [nfcGuard](https://github.com/Andebugulin/nfcGuard), based on [v1.3.4](https://github.com/Andebugulin/nfcGuard/releases/tag/v1.3.4) at commit `8305f5e9187617a24357cc798b30293c00823170`. Thank you to Andrei Gulin and the original contributors. The [original MIT license](LICENSE) and [upstream README](UPSTREAM.md) are retained. Touch Grass is not affiliated with nfcGuard or Brick.
 
 ## What it does
 
 - Pair a registered NFC tag to an unscheduled focus mode and toggle it with the same tag.
-- Choose which apps to block; keep essential apps available.
-- Use the focus status screen, schedules, statistics, tag management, optional widget and recovery tools.
-- Keep configuration local; export it intentionally for backup. The app does not include an Internet permission.
+- Choose which apps to block and keep essential apps available.
+- See the active puck, elapsed time and today’s blocked attempts on Home.
+- Keep your configuration on the device and export a private backup. Touch Grass has no Internet permission.
 
 ## Try your first focus session
 
@@ -27,7 +29,19 @@ You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test 
 4. At **Try the tap**, lift the phone away for at least a second, then tap again. Open your selected app and check that it is blocked. Lift and tap once more, then check that the app opens normally.
 5. Repeat from the unlocked Android home screen. If the tag works only inside Touch Grass, check which app Android opens for that tag.
 
-Use **All controls** for schedules, tags, statistics, settings and **Recover access**. A toggle mode needs one dedicated registered tag, unlimited unlock and no schedule. Regular modes can still use temporary unlocks.
+## Read your Home screen
+
+- **Focus is on** appears once the blocker reports the current rules and required permissions are available. **Focus requested** means the app is still waiting for confirmation. Tap **Review missing permissions** if it appears.
+- The timer shows elapsed time since you activated the mode, including time the screen was off. Sessions started before this update may have no timer until the next tap cycle. If several pucks are active, Home shows the most recently started one with a known start time.
+- Tap the app count to see what this mode blocks or allows. Another mode can still block apps when you turn this one off.
+- Tap **Today** for statistics across all modes. The seven bars run from six days ago to today. Empty days have a short, dim mark.
+- Use **All controls** for schedules, tags, settings, and **Recover access**. A toggle mode needs one dedicated registered tag, unlimited unlock and no schedule. Regular modes can still use temporary unlocks.
+
+Foreground app checks pause while the screen is off or no modes are active. Android alarms still handle scheduled work. The blocking overlay respects the screen timeout.
+
+## Use the Android widget
+
+Add Touch Grass from your launcher’s widget picker. Move between modes with the arrows. When a mode is available, tap its duration to cycle through the options and choose **Activate**. The gear opens Touch Grass. Screen readers can announce the arrows and duration control. The smallest widget has room for two lines of status text at the default font size.
 
 ## Back up your setup
 
@@ -38,7 +52,7 @@ In **All controls → Settings → Export config**, save a JSON or YAML file som
 
 ## Status and limitations
 
-Experimental Android beta based on the v5 personal test build (`1.3.4-touchgrass.5`). The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and a check for Internet permission in the packaged app on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental Android beta based on the v5 personal test build (`1.3.4-touchgrass.5`). The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

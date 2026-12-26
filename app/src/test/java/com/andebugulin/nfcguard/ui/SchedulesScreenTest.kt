@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -160,5 +161,41 @@ class SchedulesScreenTest {
         compose.onNodeWithText("No automatic end").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(TestTags.Schedules.delete("s1")).performScrollTo().performClick()
         compose.onNodeWithText("DELETE SCHEDULE?").assertIsDisplayed()
+    }
+
+    @Test fun `review a skipped start in the week then undo it before it runs`() {
+        vm.importConfig(ConfigManager.ExportData(1, listOf(mode()), listOf(schedule()), emptyList()))
+        show()
+        fun tap(tag: String) = compose.onNodeWithTag(tag).performScrollTo().performClick()
+        tap("schedule:next:s1")
+        compose.onNodeWithTag("schedule:confirmStart").performClick()
+        compose.onNodeWithText("Restore start").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(vm.appState.value.skippedScheduleStarts["s1"].orEmpty().size == 1)
+            assertTrue(vm.appState.value.activeModes.isEmpty())
+        }
+        tap("schedule:week")
+        compose.onNodeWithText("Times follow your phone’s clock", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Start skipped", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("schedule:next:s1")
+        compose.onNodeWithTag("schedule:confirmStart").performClick()
+        compose.onNodeWithText("Skip next start").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertTrue(vm.appState.value.skippedScheduleStarts.isEmpty()) }
+    }
+
+    @Test fun `a linked running mode requires a challenge and cancelling keeps the start`() {
+        vm.importConfig(ConfigManager.ExportData(1, listOf(mode()), listOf(schedule()), emptyList()))
+        vm.setSafeRegimeEnabled(true)
+        vm.activateMode("m1")
+        show()
+        compose.onNodeWithTag("schedule:next:s1").performScrollTo().performClick()
+        compose.onNodeWithTag("schedule:confirmStart").performClick()
+        compose.onNodeWithText("Change a start linked to active or paused focus", substring = true).assertExists()
+        compose.onNodeWithTag(TestTags.Challenge.GIVE_UP).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(vm.appState.value.skippedScheduleStarts.isEmpty())
+            assertTrue("m1" in vm.appState.value.activeModes)
+        }
     }
 }

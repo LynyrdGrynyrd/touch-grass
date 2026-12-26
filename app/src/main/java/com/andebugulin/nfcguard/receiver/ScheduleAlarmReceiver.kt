@@ -5,6 +5,7 @@ import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.NfcUnlockLogic
 import com.andebugulin.nfcguard.ScheduleClock
+import com.andebugulin.nfcguard.ScheduleClock.isOvernight
 import com.andebugulin.nfcguard.ScheduleTransitions
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
@@ -16,6 +17,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import kotlinx.coroutines.runBlocking
+import java.util.TimeZone
 
 class ScheduleAlarmReceiver : BroadcastReceiver() {
 
@@ -51,7 +53,8 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 val scheduleId = intent.getStringExtra(EXTRA_SCHEDULE_ID) ?: return
                 val day = intent.getIntExtra(EXTRA_DAY, -1)
                 if (day != -1) {
-                    activateSpecificSchedule(context, scheduleId, day)
+                    val startDay = intent.getLongExtra(EXTRA_START_DAY, Long.MIN_VALUE)
+                    activateSpecificSchedule(context, scheduleId, day, startDay.takeUnless { it == Long.MIN_VALUE })
                     scheduleAlarmForSchedule(context, scheduleId, day, isStart = true)
                 }
             }
@@ -59,7 +62,14 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 val scheduleId = intent.getStringExtra(EXTRA_SCHEDULE_ID) ?: return
                 val day = intent.getIntExtra(EXTRA_DAY, -1)
                 if (day != -1) {
-                    deactivateSpecificSchedule(context, scheduleId)
+                    val startDay = if (intent.hasExtra(EXTRA_START_DAY)) {
+                        intent.getLongExtra(EXTRA_START_DAY, Long.MIN_VALUE)
+                    } else {
+                        // Alarms scheduled before this update carry only the starting weekday.
+                        val today = java.time.LocalDate.now()
+                        today.toEpochDay() - Math.floorMod(today.dayOfWeek.value - day, 7)
+                    }
+                    deactivateSpecificSchedule(context, scheduleId, startDay)
                     scheduleAlarmForSchedule(context, scheduleId, day, isStart = false)
                 }
             }
@@ -72,7 +82,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun activateSpecificSchedule(context: Context, scheduleId: String, day: Int) {
+    private fun activateSpecificSchedule(context: Context, scheduleId: String, day: Int, startDay: Long?) {
         AppLogger.log("ALARM", "Activating schedule $scheduleId for day $day")
         val repo = AppStateRepository.getInstance(context)
 
@@ -80,7 +90,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             val result = runBlocking {
                 repo.updateWith { state ->
                     val r = ScheduleTransitions.applyScheduleActivation(
-                        state, scheduleId, System.currentTimeMillis()
+                        state, scheduleId, System.currentTimeMillis(), startDay, alarmWeekday = day
                     )
                     r.newState to r
                 }
@@ -88,6 +98,9 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             when (result) {
                 is ScheduleTransitions.ScheduleActivationResult.ScheduleNotFound -> {
                     AppLogger.log("ALARM", "ERROR: Schedule not found: $scheduleId")
+                }
+                is ScheduleTransitions.ScheduleActivationResult.Skipped -> {
+                    AppLogger.log("ALARM", "One scheduled start was skipped")
                 }
                 is ScheduleTransitions.ScheduleActivationResult.Applied -> {
                     result.conflictSkippedModeIds.forEach { skipped ->
@@ -104,14 +117,14 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun deactivateSpecificSchedule(context: Context, scheduleId: String) {
+    private fun deactivateSpecificSchedule(context: Context, scheduleId: String, startDay: Long) {
         AppLogger.log("ALARM", "Deactivating schedule $scheduleId")
         val repo = AppStateRepository.getInstance(context)
 
         try {
             val result = runBlocking {
                 repo.updateWith { state ->
-                    val r = ScheduleTransitions.applyScheduleDeactivation(state, scheduleId)
+                    val r = ScheduleTransitions.applyScheduleDeactivation(state, scheduleId, startDay)
                     r.newState to r
                 }
             }
@@ -139,6 +152,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         private const val ACTION_TIMED_REACTIVATE_MODE = "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE"
         private const val EXTRA_SCHEDULE_ID = "schedule_id"
         private const val EXTRA_DAY = "day"
+        private const val EXTRA_START_DAY = "start_day"
 
         private const val ACTION_CHECK_SCHEDULE = "com.andebugulin.nfcguard.CHECK_SCHEDULE"
         private const val WATCHDOG_INTERVAL_MS = 15L * 60 * 1000  // 15 minutes
@@ -251,6 +265,9 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                     action = if (isStart) ACTION_ACTIVATE_SCHEDULE else ACTION_DEACTIVATE_SCHEDULE
                     putExtra(EXTRA_SCHEDULE_ID, scheduleId)
                     putExtra(EXTRA_DAY, day)
+                    val date = ScheduleClock.localDate(triggerAt, TimeZone.getDefault())
+                    val start = if (!isStart && dayTime.isOvernight) date.minusDays(1) else date
+                    putExtra(EXTRA_START_DAY, start.toEpochDay())
                 }
 
                 val requestCode = (scheduleId.hashCode() + day + if (isStart) 0 else 10000)

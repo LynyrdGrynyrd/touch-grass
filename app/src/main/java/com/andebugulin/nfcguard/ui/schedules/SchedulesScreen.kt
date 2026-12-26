@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import java.util.TimeZone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -63,6 +65,10 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.launch
 
+private data class ReviewedStart(
+    val state: AppState, val schedule: Schedule, val at: Long, val skip: Boolean
+)
+
 enum class ScheduleState {
     NONE,        // Not in schedule time OR schedule ended
     ACTIVE,      // Schedule activated modes (currently running)
@@ -102,6 +108,13 @@ fun SchedulesScreen(
     val now by visibleClock(listOf(0L))
     val moment = remember(now) { ScheduleClock.momentOf(now) }
     val available = appState.modes.filterNot { it.tapToToggle }
+    var showWeek by rememberSaveable { mutableStateOf(false) }
+    var requested by remember { mutableStateOf<ReviewedStart?>(null) }
+    if (showWeek) {
+        BackHandler { showWeek = false }
+        WeekAheadScreen(appState, now) { showWeek = false }
+        return
+    }
     var creating by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var taggingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -189,6 +202,9 @@ fun SchedulesScreen(
                             )
                         }
                     }
+                    if (appState.schedules.any { it.linkedModeIds.isNotEmpty() }) {
+                        item { WeekAheadLink(appState, now) { showWeek = true } }
+                    }
                     items(appState.schedules.size, key = { appState.schedules[it].id }) { index ->
                         val schedule = appState.schedules[index]
                         val state = scheduleStateAt(schedule, appState, moment)
@@ -199,6 +215,8 @@ fun SchedulesScreen(
                             scheduleState = state,
                             isInTimeRange = ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay),
                             now = now,
+                            skipped = appState.skippedScheduleStarts[schedule.id].orEmpty(),
+                            onNext = { time, skip -> requested = ReviewedStart(appState, schedule, time, skip) },
                             onActivate = {
                                 val result = viewModel.activateScheduleManually(schedule.id)
                                 if (result == ActivationResult.BLOCK_MODE_CONFLICT) {
@@ -223,6 +241,34 @@ fun SchedulesScreen(
         }
     }
 
+    requested?.let { request ->
+        val schedule = request.schedule
+        val skip = request.skip
+        GuardianDialog(
+            title = stringResource(if (skip) R.string.plan_skip_title else R.string.plan_restore_title),
+            kind = DialogKind.Edit,
+            message = stringResource(if (skip) R.string.plan_skip_message else R.string.plan_restore_message,
+                schedule.name, startDescription(request.at)),
+            confirmLabel = stringResource(if (skip) R.string.plan_skip else R.string.plan_undo),
+            confirmModifier = Modifier.testTag("schedule:confirmStart"),
+            onConfirm = {
+                requested = null
+                val guarded = schedule.id in appState.activeSchedules || schedule.hasActiveLinks(appState) ||
+                    schedule.linkedModeIds.any { it in appState.timedModeReactivations }
+                guard(guarded, R.string.plan_protect) {
+                    viewModel.changeNextStart(request.state, schedule, request.at, skip,
+                        passedChallenge = guarded && safeRegimeEnabled) { saved ->
+                        if (!saved) scope.launch {
+                            snackbarHostState.showSnackbar(context.getString(R.string.plan_stale))
+                        }
+                    }
+                }
+            },
+            dismissLabel = stringResource(R.string.home_cancel),
+            onDismiss = { requested = null }
+        )
+    }
+
     appState.schedules.find { it.id == taggingId }?.let { schedule ->
         ScheduleTagsDialog(schedule, appState.modes, appState.nfcTags,
             onDismiss = { taggingId = null },
@@ -240,6 +286,8 @@ fun SchedulesScreen(
         }
         ScheduleEditorDialog(
             existingSchedule = editing,
+            planState = appState,
+            now = now,
             modes = available,
             activeModeIds = appState.activeModes,
             safeRegimeEnabled = safeRegimeEnabled,
@@ -330,7 +378,9 @@ fun ScheduleCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onLinkTags: (() -> Unit)? = null,
-    now: Long? = null
+    now: Long? = null,
+    skipped: Set<Long> = emptySet(),
+    onNext: ((Long, Boolean) -> Unit)? = null
 ) {
     val active = scheduleState == ScheduleState.ACTIVE
     val linked = schedule.linkedModeIds.mapNotNull { id -> modes.find { it.id == id } }
@@ -375,11 +425,26 @@ fun ScheduleCard(
                 Text(stringResource(R.string.schedule_no_end), fontSize = 14.sp, color = Fog)
             }
             if (now != null && linked.isNotEmpty()) {
-                transitionLabel(schedule, active, now)?.let { label ->
+                transitionLabel(schedule, active, now, skipped)?.let { label ->
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Schedule, null, Modifier.size(17.dp), tint = Lime)
                         Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Lime)
+                    }
+                }
+                val next = schedule.nextStart(now)
+                if (onNext != null && next != null) {
+                    val skip = ScheduleClock.localDate(next, TimeZone.getDefault()).toEpochDay() !in skipped
+                    if (!skip) Text(stringResource(R.string.plan_skipped, startDescription(next)),
+                        color = Amber, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.padding(top = 6.dp))
+                    TextButton(onClick = { onNext(next, skip) },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("schedule:next:" + schedule.id)) {
+                        Icon(if (skip) Icons.Default.SkipNext else Icons.Default.Restore,
+                            null, tint = Lime, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (skip) R.string.plan_skip else R.string.plan_undo), color = Lime)
                     }
                 }
             }

@@ -141,7 +141,9 @@ data class AppState(
      */
     val scheduleLastStartedAt: Map<String, Long> = emptyMap(),
     /** Start of each currently active puck mode. Absent on sessions started before this field existed. */
-    val puckStartedAt: Map<String, Long> = emptyMap()
+    val puckStartedAt: Map<String, Long> = emptyMap(),
+    /** Local start dates (epoch days) to skip once, keyed by schedule ID. Never included in a config export. */
+    val skippedScheduleStarts: Map<String, Set<Long>> = emptyMap()
 )
 
 /** Pending NFC unlock awaiting user duration choice. Not persisted; UI-only. */

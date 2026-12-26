@@ -5,6 +5,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.Schedule
+import com.andebugulin.nfcguard.SchedulePlan
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.ScheduleClock.endMinuteOfDay
 import com.andebugulin.nfcguard.ScheduleClock.startMinuteOfDay
@@ -24,7 +25,7 @@ internal fun Schedule.dayGroups() = timeSlot.dayTimes.sortedBy { it.day }.groupB
 )
 
 internal fun Schedule.nextStart(now: Long, zone: TimeZone = TimeZone.getDefault()): Long? =
-    timeSlot.dayTimes.minOfOrNull { ScheduleClock.nextTrigger(it, end = false, nowMillis = now, timeZone = zone) }
+    SchedulePlan.nextStart(this, now, zone)
 
 @Composable
 internal fun daysLabel(days: List<Int>): String {
@@ -47,13 +48,15 @@ internal fun timeLabel(range: TimeRange): String {
 }
 
 @Composable
-internal fun transitionLabel(schedule: Schedule, active: Boolean, now: Long): String? {
+internal fun transitionLabel(
+    schedule: Schedule, active: Boolean, now: Long, skipped: Set<Long> = emptySet()
+): String? {
     if (active && !schedule.hasEndTime) return null
     val moment = ScheduleClock.momentOf(now)
     val current = ScheduleClock.occurrenceAt(schedule, moment.day, moment.minuteOfDay)
     val next = if (active && current != null) {
         ScheduleClock.nextTrigger(current.slot, end = true, nowMillis = now)
-    } else schedule.nextStart(now) ?: return null
+    } else SchedulePlan.nextStart(schedule, now, skipping = skipped) ?: return null
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val then = Instant.ofEpochMilli(next).atZone(zone)

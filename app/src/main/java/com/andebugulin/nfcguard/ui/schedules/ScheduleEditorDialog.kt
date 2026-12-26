@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.SchedulePlan
 import com.andebugulin.nfcguard.DayTime
 import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.R
@@ -64,6 +66,8 @@ fun ScheduleEditorDialog(
     activeModeIds: Set<String> = emptySet(),
     safeRegimeEnabled: Boolean = false,
     existingNames: List<String> = emptyList(),
+    planState: AppState? = null,
+    now: Long = System.currentTimeMillis(),
     onDismiss: () -> Unit,
     onSave: (String, TimeSlot, List<String>, Boolean) -> Unit
 ) {
@@ -151,6 +155,18 @@ fun ScheduleEditorDialog(
                                 }
                             }
                         }
+                    }
+                    if (planState != null && times.isNotEmpty() && !invalid && links.isNotEmpty()) {
+                        val draft = Schedule(id ?: "", name, TimeSlot(times), links, hasEnd)
+                        val clashes = remember(planState, now, draft.timeSlot, links, hasEnd) {
+                            val preview = planState.copy(
+                                schedules = planState.schedules.filterNot { it.id == id } + draft
+                            )
+                            val week = SchedulePlan.week(preview, now)
+                            val proposed = week.filter { it.schedule.id == draft.id }
+                            week.filter { other -> proposed.any { it.overlaps(other) } }
+                        }
+                        OverlapNotice(draft, clashes, planState)
                     }
                     EditorHeading(actionLabel(R.string.sched_linked_modes))
                     if (safeRegimeEnabled && links.any { it in activeModeIds }) {

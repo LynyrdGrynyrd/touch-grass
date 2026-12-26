@@ -37,8 +37,8 @@ class FocusRitualTest {
         assertEquals(state.activeModes, saved.activeModes)
         assertTrue(saved.activeSchedules.isEmpty())
         assertTrue(ScheduleClock.isRunning(schedule, 4, 3 * 60))
-        assertTrue(ScheduleTransitions.missedScheduleStarts(saved, 4, 3 * 60, morning + 60 * 60_000L).isEmpty())
-        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(saved, 4, 22 * 60, thursday + 22 * 60 * 60_000L))
+        assertTrue(ScheduleTransitions.missedScheduleStarts(saved, 4, 3 * 60, morning + 60 * 60_000L, utc).isEmpty())
+        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(saved, 4, 22 * 60, thursday + 22 * 60 * 60_000L, utc))
     }
 
     @Test fun editedHoursAndDaysAreSavedAndAFutureAlarmCanStartNormally() {
@@ -47,7 +47,7 @@ class FocusRitualTest {
         assertEquals(listOf(DayTime(2, 9, 35, 12, 5), DayTime(4, 9, 35, 12, 5)),
             saved.schedules.single().timeSlot.dayTimes)
         assertTrue(saved.scheduleLastStartedAt.isEmpty())
-        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(saved, 4, 600, thursday + 600 * 60_000L))
+        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(saved, 4, 600, thursday + 600 * 60_000L, utc))
     }
 
     @Test fun invalidDraftNeverCreatesHalfAPair() {

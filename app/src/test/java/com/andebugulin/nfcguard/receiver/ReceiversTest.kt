@@ -261,4 +261,19 @@ class ReceiversTest {
 
         assertNotNull(lastStartedService())
     }
+
+    @Test fun `a restart then a late skipped alarm leaves focus unchanged`() {
+        val date = java.time.LocalDate.now()
+        val scheduled = schedule(day = date.dayOfWeek.value)
+        val state = AppState(modes = listOf(mode()), schedules = listOf(scheduled),
+            skippedScheduleStarts = mapOf(scheduled.id to setOf(date.toEpochDay())))
+        seed(state)
+        resetAppStateRepository()
+        send("com.andebugulin.nfcguard.ACTIVATE_SCHEDULE") {
+            putExtra("schedule_id", scheduled.id)
+            putExtra("day", date.dayOfWeek.value)
+            putExtra("start_day", date.toEpochDay())
+        }
+        assertEquals(state, AppStateRepository.getInstance(app).current)
+    }
 }

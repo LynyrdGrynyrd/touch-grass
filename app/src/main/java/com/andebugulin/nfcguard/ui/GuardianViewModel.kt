@@ -21,6 +21,7 @@ import com.andebugulin.nfcguard.PuckSetupLogic
 import com.andebugulin.nfcguard.FocusRitual
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.ScheduleClock
+import com.andebugulin.nfcguard.SchedulePlan
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.TimeSlot
@@ -281,30 +282,50 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 linkedModeIds = linkedModeIds,
                 hasEndTime = hasEndTime
             )
-            mutateConfig { it.copy(schedules = it.schedules + newSchedule) }
+            mutateConfig { SchedulePlan.withSchedules(it, it.schedules + newSchedule, System.currentTimeMillis()) }
         }
     }
 
     fun updateSchedule(id: String, name: String, timeSlot: TimeSlot, linkedModeIds: List<String>, hasEndTime: Boolean) {
         viewModelScope.launch {
             mutateConfig { state ->
-                state.copy(
-                    schedules = state.schedules.map { schedule ->
-                        if (schedule.id == id) schedule.copy(
-                            name = name,
-                            timeSlot = timeSlot,
-                            linkedModeIds = linkedModeIds,
-                            hasEndTime = hasEndTime
-                        ) else schedule
-                    }
-                )
+                val schedules = state.schedules.map { schedule ->
+                    if (schedule.id == id) schedule.copy(
+                        name = name,
+                        timeSlot = timeSlot,
+                        linkedModeIds = linkedModeIds,
+                        hasEndTime = hasEndTime
+                    ) else schedule
+                }
+                SchedulePlan.withSchedules(state, schedules, System.currentTimeMillis())
             }
+        }
+    }
+
+    internal fun changeNextStart(
+        reviewed: AppState, schedule: Schedule, start: Long, skip: Boolean,
+        passedChallenge: Boolean, onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val saved = repo.updateWith { current ->
+                val protectedStart = schedule.id in current.activeSchedules ||
+                    schedule.linkedModeIds.any { it in current.activeModes || it in current.timedModeReactivations }
+                val stale = current.activeModes != reviewed.activeModes ||
+                    current.activeSchedules != reviewed.activeSchedules ||
+                    current.modes != reviewed.modes || current.skippedScheduleStarts != reviewed.skippedScheduleStarts
+                if (stale || (protectedStart && _safeRegimeEnabled.value && !passedChallenge))
+                    return@updateWith current to false
+                val next = SchedulePlan.changeNextStart(current, schedule, start, skip, System.currentTimeMillis())
+                (next ?: current) to (next != null)
+            }
+            onResult(saved)
         }
     }
 
     fun deleteSchedule(id: String) {
         viewModelScope.launch {
-            mutate { it.copy(schedules = it.schedules.filter { s -> s.id != id }) }
+            mutate { it.copy(schedules = it.schedules.filter { s -> s.id != id },
+                skippedScheduleStarts = it.skippedScheduleStarts - id) }
         }
     }
 
@@ -621,7 +642,8 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     val mergedTags = state.nfcTags.map { existing -> importTagMap[existing.id] ?: existing } +
                         data.nfcTags.filter { it.id !in existingTagIds }
 
-                    state.copy(modes = mergedModes, schedules = mergedSchedules, nfcTags = mergedTags)
+                    SchedulePlan.withSchedules(state.copy(modes = mergedModes, nfcTags = mergedTags),
+                        mergedSchedules, System.currentTimeMillis(), importing = true)
                 } else {
                     // Replace: overwrite all config, reset runtime state.
                     AppState(modes = data.modes, schedules = data.schedules, nfcTags = data.nfcTags)

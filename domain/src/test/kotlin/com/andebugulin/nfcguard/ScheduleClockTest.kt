@@ -106,7 +106,7 @@ class ScheduleClockTest {
     }
 
     @Test fun momentOf_mapsWeekdayAndMinute() {
-        assertEquals(ScheduleClock.Moment(SUN, 13 * 60 + 5), ScheduleClock.momentOf(at(2026, 10, 11, 13, 5), utc))
+        assertEquals(ScheduleClock.Moment(SUN, 13 * 60 + 5, java.time.LocalDate.of(2026, 10, 11).toEpochDay()), ScheduleClock.momentOf(at(2026, 10, 11, 13, 5), utc))
     }
 
     // ─── missed transitions ─────────────────────────────────────────────────
@@ -114,7 +114,7 @@ class ScheduleClockTest {
     @Test fun missedStart_coversTheMorningHalfOfAnOvernightSchedule() {
         val state = AppState(schedules = listOf(schedule(slot(MON, 22, 7))))
         val now = at(2026, 10, 6, 3)
-        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(state, TUE, 3 * 60, now))
+        assertEquals(listOf("s"), ScheduleTransitions.missedScheduleStarts(state, TUE, 3 * 60, now, utc))
     }
 
     @Test fun missedStart_overnightAlreadyStartedLastNight_isNotMissed() {
@@ -123,7 +123,7 @@ class ScheduleClockTest {
             scheduleLastStartedAt = mapOf("s" to at(2026, 10, 5, 22))
         )
         val now = at(2026, 10, 6, 3)
-        assertTrue(ScheduleTransitions.missedScheduleStarts(state, TUE, 3 * 60, now).isEmpty())
+        assertTrue(ScheduleTransitions.missedScheduleStarts(state, TUE, 3 * 60, now, utc).isEmpty())
     }
 
     private fun activeSince(startedAt: Long, vararg slots: DayTime) = AppState(

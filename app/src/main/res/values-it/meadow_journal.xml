@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">Sul nuovo telefono inserisci il codice del vecchio telefono. Si trasferisce solo il numero di sessioni. Mantieni il totale più alto.</string>
     <string name="meadow_your_code">Codice di questo prato</string>
     <string name="meadow_other_code">Codice da un altro telefono</string>
+    <string name="meadow_digits_only">Usa solo cifre e spazi.</string>
+    <string name="meadow_code_length">Inserisci tutte le cifre del codice (da 6 a 12), compresi gli zeri iniziali.</string>
+    <string name="meadow_edit_code">Modifica codice</string>
     <string name="meadow_invalid">Controlla tutte le cifre, inclusi gli zeri iniziali.</string>
     <string name="meadow_review">Anteprima del prato</string>
     <string name="meadow_local_count">Su questo telefono · %d</string>

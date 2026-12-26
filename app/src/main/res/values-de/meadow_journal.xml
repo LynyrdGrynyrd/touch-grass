@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">Gib auf dem neuen Handy den Code vom alten Handy ein. Nur die Anzahl der Sitzungen wird übertragen. Der höhere Wert bleibt erhalten.</string>
     <string name="meadow_your_code">Code dieser Wiese</string>
     <string name="meadow_other_code">Code eines anderen Handys</string>
+    <string name="meadow_digits_only">Verwende nur Ziffern und Leerzeichen.</string>
+    <string name="meadow_code_length">Gib alle 6 bis 12 Ziffern ein, auch führende Nullen.</string>
+    <string name="meadow_edit_code">Code bearbeiten</string>
     <string name="meadow_invalid">Prüfe alle Ziffern, auch führende Nullen.</string>
     <string name="meadow_review">Vorschau der Wiese</string>
     <string name="meadow_local_count">Auf diesem Handy · %d</string>

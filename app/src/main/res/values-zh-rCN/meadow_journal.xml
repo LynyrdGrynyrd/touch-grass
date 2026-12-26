@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">在新手机上输入旧手机的代码。仅迁移专注次数，保留两者中较大的数值。</string>
     <string name="meadow_your_code">这片草地的代码</string>
     <string name="meadow_other_code">另一部手机的代码</string>
+    <string name="meadow_digits_only">只能输入数字和空格。</string>
+    <string name="meadow_code_length">请输入完整的 6 至 12 位数字，包括开头的零。</string>
+    <string name="meadow_edit_code">修改代码</string>
     <string name="meadow_invalid">请核对所有数字，包括开头的零。</string>
     <string name="meadow_review">预览草地</string>
     <string name="meadow_local_count">本机次数 · %d</string>

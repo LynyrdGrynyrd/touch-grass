@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">새 휴대전화에 이전 휴대전화의 코드를 입력하세요. 세션 수만 옮겨지며 두 값 중 더 큰 값이 유지됩니다.</string>
     <string name="meadow_your_code">이 초원의 코드</string>
     <string name="meadow_other_code">다른 휴대전화의 코드</string>
+    <string name="meadow_digits_only">숫자와 공백만 입력하세요.</string>
+    <string name="meadow_code_length">맨 앞의 0을 포함해 6~12자리 숫자를 모두 입력하세요.</string>
+    <string name="meadow_edit_code">코드 수정</string>
     <string name="meadow_invalid">맨 앞의 0을 포함하여 모든 숫자를 확인하세요.</string>
     <string name="meadow_review">초원 미리 보기</string>
     <string name="meadow_local_count">이 휴대전화 · %d</string>

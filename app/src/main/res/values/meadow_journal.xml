@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">On the new phone, enter the code from your old phone. Only your session count travels. You keep the higher total.</string>
     <string name="meadow_your_code">Code for this meadow</string>
     <string name="meadow_other_code">Code from another phone</string>
+    <string name="meadow_digits_only">Use digits and spaces only.</string>
+    <string name="meadow_code_length">Enter all 6 to 12 digits, including leading zeros.</string>
+    <string name="meadow_edit_code">Edit code</string>
     <string name="meadow_invalid">Check every digit, including any zeros at the start.</string>
     <string name="meadow_review">Preview meadow</string>
     <string name="meadow_local_count">On this phone · %d</string>

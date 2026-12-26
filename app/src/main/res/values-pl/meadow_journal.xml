@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">Na nowym telefonie wpisz kod ze starego telefonu. Przeniesiesz tylko liczbę sesji. Zachowasz wyższy wynik.</string>
     <string name="meadow_your_code">Kod tej łąki</string>
     <string name="meadow_other_code">Kod z innego telefonu</string>
+    <string name="meadow_digits_only">Użyj tylko cyfr i spacji.</string>
+    <string name="meadow_code_length">Wpisz wszystkie cyfry kodu (od 6 do 12), w tym zera na początku.</string>
+    <string name="meadow_edit_code">Edytuj kod</string>
     <string name="meadow_invalid">Sprawdź wszystkie cyfry, w tym zera na początku.</string>
     <string name="meadow_review">Podgląd łąki</string>
     <string name="meadow_local_count">Na tym telefonie · %d</string>

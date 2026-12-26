@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">新しいスマートフォンで、以前の端末のコードを入力します。引き継ぐのはセッション回数だけです。回数は多い方が残ります。</string>
     <string name="meadow_your_code">この草原のコード</string>
     <string name="meadow_other_code">他の端末のコード</string>
+    <string name="meadow_digits_only">数字とスペースのみ使用できます。</string>
+    <string name="meadow_code_length">先頭のゼロも含めて、6～12桁の数字をすべて入力してください。</string>
+    <string name="meadow_edit_code">コードを編集</string>
     <string name="meadow_invalid">先頭のゼロも含めて、すべての桁を確認してください。</string>
     <string name="meadow_review">草原をプレビュー</string>
     <string name="meadow_local_count">この端末の回数 · %d</string>

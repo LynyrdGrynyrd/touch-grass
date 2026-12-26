@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">Yeni telefonda eski telefonun kodunu gir. Yalnızca oturum sayısı taşınır. İki toplamdan yüksek olanı korunur.</string>
     <string name="meadow_your_code">Bu çayırın kodu</string>
     <string name="meadow_other_code">Başka bir telefonun kodu</string>
+    <string name="meadow_digits_only">Yalnızca rakam ve boşluk kullan.</string>
+    <string name="meadow_code_length">Baştaki sıfırlar dahil 6 ila 12 haneli kodun tamamını gir.</string>
+    <string name="meadow_edit_code">Kodu düzenle</string>
     <string name="meadow_invalid">Baştaki sıfırlar dahil tüm rakamları kontrol et.</string>
     <string name="meadow_review">Çayırı önizle</string>
     <string name="meadow_local_count">Bu telefonda · %d</string>

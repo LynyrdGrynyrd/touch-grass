@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">Voer op je nieuwe telefoon de code van je oude telefoon in. Alleen het aantal sessies verhuist mee. Je behoudt het hoogste totaal.</string>
     <string name="meadow_your_code">Code voor deze weide</string>
     <string name="meadow_other_code">Code van een andere telefoon</string>
+    <string name="meadow_digits_only">Gebruik alleen cijfers en spaties.</string>
+    <string name="meadow_code_length">Voer alle 6 tot 12 cijfers in, ook de nullen aan het begin.</string>
+    <string name="meadow_edit_code">Code bewerken</string>
     <string name="meadow_invalid">Controleer alle cijfers, ook de nullen aan het begin.</string>
     <string name="meadow_review">Weide bekijken</string>
     <string name="meadow_local_count">Op deze telefoon · %d</string>

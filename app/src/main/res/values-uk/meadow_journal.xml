@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">На новому телефоні введіть код зі старого телефона. Переноситься лише кількість сеансів. Збережеться більше значення.</string>
     <string name="meadow_your_code">Код цієї луки</string>
     <string name="meadow_other_code">Код з іншого телефона</string>
+    <string name="meadow_digits_only">Використовуйте лише цифри та пробіли.</string>
+    <string name="meadow_code_length">Введіть усі цифри коду (від 6 до 12), включно з нулями на початку.</string>
+    <string name="meadow_edit_code">Змінити код</string>
     <string name="meadow_invalid">Перевірте всі цифри, зокрема нулі на початку.</string>
     <string name="meadow_review">Переглянути луку</string>
     <string name="meadow_local_count">На цьому телефоні · %d</string>

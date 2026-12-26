@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">No celular novo, digite o código do aparelho antigo. Só o número de sessões é transferido. Você fica com o maior total.</string>
     <string name="meadow_your_code">Código deste prado</string>
     <string name="meadow_other_code">Código de outro celular</string>
+    <string name="meadow_digits_only">Use apenas dígitos e espaços.</string>
+    <string name="meadow_code_length">Digite todos os dígitos do código (de 6 a 12), inclusive os zeros no início.</string>
+    <string name="meadow_edit_code">Editar código</string>
     <string name="meadow_invalid">Confira todos os dígitos, inclusive os zeros no início.</string>
     <string name="meadow_review">Ver o prado</string>
     <string name="meadow_local_count">Neste celular · %d</string>

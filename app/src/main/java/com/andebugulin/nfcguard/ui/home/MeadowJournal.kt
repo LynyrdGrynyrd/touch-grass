@@ -1,8 +1,12 @@
 package com.andebugulin.nfcguard.ui.home
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -15,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -42,18 +48,36 @@ import com.andebugulin.nfcguard.ui.puck.*
 
 /** One number plus two check digits to catch transcription errors. No identity or history. */
 internal object MeadowCode {
+    const val MAX_INPUT = 20
+
+    sealed interface Reading
+    data class Valid(val count: Int) : Reading
+    enum class Problem(@StringRes val message: Int) : Reading {
+        CHARACTERS(R.string.meadow_digits_only),
+        LENGTH(R.string.meadow_code_length),
+        MISMATCH(R.string.meadow_invalid)
+    }
+
     fun encode(count: Int): String {
         require(count > 0)
         val check = 98 - count * 100L % 97
         return count.toString().padStart(4, '0') + check.toString().padStart(2, '0')
     }
 
-    fun decode(value: String): Int? {
-        if (value.length > 20) return null
-        val digits = value.replace(" ", "")
-        if (digits.length !in 6..12 || digits.any { it !in '0'..'9' }) return null
-        val count = digits.dropLast(2).toIntOrNull() ?: return null
-        return count.takeIf { it > 0 && encode(it) == digits }
+    fun decode(value: String): Int? = (read(value) as? Valid)?.count
+
+    fun read(value: String): Reading {
+        if (value.length > MAX_INPUT) return Problem.LENGTH
+        // Keep the typed text and cursor intact. Normalize only for comparison.
+        val digits = buildString {
+            for (char in value) {
+                if (char.isWhitespace()) continue
+                append(char.digitToIntOrNull() ?: return Problem.CHARACTERS)
+            }
+        }
+        if (digits.length !in 6..12) return Problem.LENGTH
+        val count = digits.dropLast(2).toIntOrNull() ?: return Problem.MISMATCH
+        return if (count > 0 && encode(count) == digits) Valid(count) else Problem.MISMATCH
     }
 }
 
@@ -68,15 +92,16 @@ internal fun MeadowJournal(
     val stats = StatsRepository.getInstance(LocalContext.current)
     var page by rememberSaveable { mutableStateOf(JournalPage.JOURNAL) }
     var input by rememberSaveable { mutableStateOf("") }
-    val candidate = MeadowCode.decode(input)
+    val candidate = if (page == JournalPage.REVIEW) MeadowCode.decode(input) else null
+    fun finishTransfer() {
+        input = ""
+        page = JournalPage.JOURNAL
+    }
     fun back() {
         when (page) {
             JournalPage.JOURNAL -> onBack()
             JournalPage.REVIEW -> page = JournalPage.TRANSFER
-            else -> {
-                input = ""
-                page = JournalPage.JOURNAL
-            }
+            else -> finishTransfer()
         }
     }
     BackHandler { back() }
@@ -105,25 +130,33 @@ internal fun MeadowJournal(
                             page = JournalPage.REVIEW
                         }
                         JournalPage.REVIEW -> if (candidate != null) {
+                            val preserved = candidate <= count
+                            if (preserved) Text(stringResource(R.string.meadow_preserved), color = Lime,
+                                fontSize = 16.sp, lineHeight = 22.sp,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             LandscapeCard(candidate, preferences)
                             Text(stringResource(R.string.meadow_local_count, count),
                                 color = Fog, fontSize = 16.sp)
-                            if (candidate > count) {
+                            if (preserved) {
+                                PuckButton(stringResource(R.string.tg_done), ::finishTransfer,
+                                    Modifier.testTag("meadow:done"))
+                            } else {
                                 PuckButton(stringResource(R.string.meadow_restore), {
                                     stats.restoreMeadowProgress(candidate)
                                     page = JournalPage.SAVED
                                 }, Modifier.testTag("meadow:restore"))
-                            } else Text(stringResource(R.string.meadow_preserved), color = Lime)
+                            }
                             TextButton(::back, Modifier.fillMaxWidth().heightIn(min = 52.dp)
                                 .testTag("meadow:cancel")) {
-                                Text(stringResource(R.string.home_cancel), color = Cream)
+                                Text(stringResource(if (preserved) R.string.meadow_edit_code
+                                    else R.string.home_cancel), color = Cream)
                             }
                         }
                         JournalPage.SAVED -> {
                             LandscapeCard(count, preferences)
                             Text(stringResource(R.string.meadow_saved), color = Lime, fontSize = 19.sp,
                                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                            PuckButton(stringResource(R.string.home_done), ::back,
+                            PuckButton(stringResource(R.string.tg_done), ::back,
                                 Modifier.testTag("meadow:done"))
                         }
                     }
@@ -198,14 +231,24 @@ private fun Discovery(session: Int, icon: ImageVector, title: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Transfer(count: Int, input: String, change: (String) -> Unit, preview: () -> Unit) {
-    var invalid by rememberSaveable { mutableStateOf(false) }
+    var problem by rememberSaveable { mutableStateOf<MeadowCode.Problem?>(null) }
+    val field = remember { FocusRequester() }
+    val errorArea = remember { BringIntoViewRequester() }
     val focus = LocalFocusManager.current
     fun check() {
-        focus.clearFocus()
-        invalid = MeadowCode.decode(input) == null
-        if (!invalid) preview()
+        when (val reading = MeadowCode.read(input)) {
+            is MeadowCode.Problem -> {
+                problem = reading
+                field.requestFocus()
+            }
+            is MeadowCode.Valid -> {
+                focus.clearFocus()
+                preview()
+            }
+        }
     }
     Text(stringResource(R.string.meadow_transfer_help), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
     if (count > 0) {
@@ -225,18 +268,27 @@ private fun Transfer(count: Int, input: String, change: (String) -> Unit, previe
     Text(stringResource(R.string.meadow_other_code), color = Cream, fontWeight = FontWeight.Bold,
         fontSize = 18.sp, lineHeight = 24.sp)
     val label = stringResource(R.string.meadow_other_code)
+    val message = problem?.let { stringResource(it.message) }
     OutlinedTextField(value = input, onValueChange = {
         // Retain one extra character so a long paste can never become a valid prefix.
-        change(it.take(21))
-        invalid = false
+        change(it.take(MeadowCode.MAX_INPUT + 1))
+        problem = null
     }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().testTag("meadow:code")
-        .semantics { contentDescription = label }, isError = invalid, singleLine = true,
+        .focusRequester(field).semantics {
+            contentDescription = label
+            if (message != null) error(message)
+        }, isError = message != null, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { check() }),
         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Cream, unfocusedTextColor = Cream,
             errorTextColor = Cream, cursorColor = Lime, focusedBorderColor = Lime, unfocusedBorderColor = Fog))
-    if (invalid) Text(stringResource(R.string.meadow_invalid), color = Amber,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (message != null) {
+        Text(message, color = Amber, fontSize = 16.sp, lineHeight = 22.sp,
+            modifier = Modifier.bringIntoViewRequester(errorArea).semantics {
+                liveRegion = LiveRegionMode.Polite
+            })
+        LaunchedEffect(message) { errorArea.bringIntoView() }
+    }
     PuckButton(stringResource(R.string.meadow_review), ::check, Modifier.testTag("meadow:review"),
         enabled = input.isNotBlank())
 }

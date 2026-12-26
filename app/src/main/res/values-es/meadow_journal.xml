@@ -8,6 +8,9 @@
     <string name="meadow_transfer_help">En el teléfono nuevo, introduce el código del anterior. Solo se transfiere el número de sesiones. Se conserva el total más alto.</string>
     <string name="meadow_your_code">Código de esta pradera</string>
     <string name="meadow_other_code">Código de otro teléfono</string>
+    <string name="meadow_digits_only">Usa solo cifras y espacios.</string>
+    <string name="meadow_code_length">Introduce las 6 a 12 cifras del código, incluidos los ceros iniciales.</string>
+    <string name="meadow_edit_code">Editar código</string>
     <string name="meadow_invalid">Comprueba todas las cifras, incluidos los ceros iniciales.</string>
     <string name="meadow_review">Ver la pradera</string>
     <string name="meadow_local_count">En este teléfono · %d</string>

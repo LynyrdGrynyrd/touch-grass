@@ -487,7 +487,10 @@
     <string name="tg_tap_to_focus" translatable="false">Tap your puck to focus.</string>
     <string name="tg_no_puck_hint" translatable="false">Choose apps, then pair an NFC sticker to start and stop focus with a tap.</string>
     <string name="tg_permissions_hint" translatable="false">Review missing permissions</string>
-    <string name="tg_other_blocks" translatable="false">Another mode is active. Some apps may stay blocked when your puck mode is off.</string>
+    <string name="tg_active_modes" translatable="false">Active modes</string>
+    <string name="tg_also_active" translatable="false">Also active</string>
+    <string name="tg_puck_off" translatable="false">Puck mode is off</string>
+    <string name="tg_puck_stopped_others" translatable="false">Puck mode ended. Other modes are still active.</string>
     <string name="tg_review_hint" translatable="false">Use one paired tag, no time limit, and no schedule on your puck mode.</string>
     <string name="tg_review_puck" translatable="false">Review puck mode</string>
     <string name="tg_setup_puck" translatable="false">Set up my puck</string>

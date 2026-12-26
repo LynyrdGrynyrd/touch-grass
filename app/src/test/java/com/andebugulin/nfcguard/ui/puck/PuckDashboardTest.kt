@@ -41,7 +41,11 @@ class PuckDashboardTest {
     private val today = LocalDate.of(2026, 2, 1)
     private val actions = mutableListOf<String>()
 
-    private fun show(mode: Mode? = selected, ready: Boolean = true, scale: Float = 1f, needsReview: Boolean = false) {
+    private fun show(
+        mode: Mode? = selected, ready: Boolean = true, scale: Float = 1f, needsReview: Boolean = false,
+        nfc: NfcAvailability = NfcAvailability.READY, isOn: Boolean = mode != null,
+        otherModes: List<String> = emptyList()
+    ) {
         val log = StatsLog(mapOf(
             today.toString() to DayStats(mapOf("one" to 2, "two" to 1)),
             today.minusDays(6).toString() to DayStats(mapOf("one" to 4)),
@@ -51,8 +55,8 @@ class PuckDashboardTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
                 MinimalistTheme {
                     PuckDashboard(
-                        mode = mode, isOn = mode != null, otherActive = false, needsReview = needsReview,
-                        elapsedMinutes = 72L, readiness = Readiness(ready, ready), nfc = NfcAvailability.READY,
+                        mode = mode, isOn = isOn, otherModes = otherModes, needsReview = needsReview,
+                        elapsedMinutes = 72L, readiness = Readiness(ready, ready), nfc = nfc,
                         log = log, today = today, onSetup = { actions.add("setup") }, onModes = { actions.add("modes") },
                         onStats = { actions.add("stats") }, onSettings = { actions.add("settings") },
                         onControls = { actions.add("controls") }
@@ -117,6 +121,22 @@ class PuckDashboardTest {
         compose.onNodeWithTag("tg_setup").assertDoesNotExist()
         compose.onNodeWithText("Review puck mode").performScrollTo().performClick()
         assertEquals(listOf("modes"), actions)
+    }
+
+    @Test fun aPhoneWithoutNfcStillOffersModesAndSkipsPairing() {
+        show(mode = null, nfc = NfcAvailability.UNAVAILABLE)
+        compose.onNodeWithText("NFC unavailable").assertIsDisplayed()
+        compose.onNodeWithTag("tg_setup").assertDoesNotExist()
+        compose.onNodeWithTag(TestTags.Home.NAV_MODES).performScrollTo().performClick()
+        assertEquals(listOf("modes"), actions)
+    }
+
+    @Test fun anActiveScheduleIsNamedWhenThePuckIsOff() {
+        show(isOn = false, otherModes = listOf("Wind down"))
+        compose.onNodeWithText("Puck mode is off").assertIsDisplayed()
+        compose.onNodeWithText("Focus is off").assertDoesNotExist()
+        compose.onNodeWithText("Wind down").performScrollTo().performClick()
+        assertEquals(listOf("controls"), actions)
     }
 
     @Test fun allowListPreviewDescribesJustThisMode() {

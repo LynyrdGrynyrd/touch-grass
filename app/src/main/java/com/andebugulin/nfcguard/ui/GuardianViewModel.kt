@@ -383,7 +383,8 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     NfcToggleLogic.Outcome.BLOCKED -> R.string.tg_focus_requested
                     NfcToggleLogic.Outcome.UNBLOCKED -> {
                         stats.recordNfcUnlock()
-                        R.string.touch_grass_unblocked
+                        if (repo.current.activeModes.isEmpty()) R.string.touch_grass_unblocked
+                        else R.string.tg_puck_stopped_others
                     }
                     else -> R.string.touch_grass_unavailable
                 }

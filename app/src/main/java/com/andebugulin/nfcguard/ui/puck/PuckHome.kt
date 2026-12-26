@@ -87,7 +87,7 @@ internal fun PuckHome(
     val now by visibleClock(listOfNotNull(started))
     PuckDashboard(
         mode = mode, isOn = mode?.id in state.activeModes,
-        otherActive = state.activeModes.any { it != mode?.id },
+        otherModes = state.modes.filter { it.id != mode?.id && it.id in state.activeModes }.map { it.name },
         needsReview = mode == null && state.modes.any { it.tapToToggle },
         elapsedMinutes = started?.takeIf { it <= now }?.let { (now - it) / 60_000L },
         readiness = rememberReadiness(state), nfc = rememberNfcAvailability(),
@@ -100,7 +100,7 @@ internal fun PuckHome(
 internal fun PuckDashboard(
     mode: Mode?,
     isOn: Boolean,
-    otherActive: Boolean,
+    otherModes: List<String>,
     needsReview: Boolean,
     elapsedMinutes: Long?,
     readiness: Readiness,
@@ -135,7 +135,7 @@ internal fun PuckDashboard(
                 }
             }
             PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring,
-                elapsedMinutes = elapsedMinutes, needsReview = needsReview)
+                elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty())
             if (!readiness.permissions) {
                 Surface(
                     onClick = onSettings,
@@ -150,13 +150,29 @@ internal fun PuckDashboard(
                     }
                 }
             }
-            if (otherActive) {
-                Text(stringResource(R.string.tg_other_blocks), color = Fog, style = MaterialTheme.typography.bodyMedium)
+            if (otherModes.isNotEmpty()) {
+                Surface(onClick = onControls, modifier = Modifier.fillMaxWidth(),
+                    color = Panel, shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val label = when {
+                                !readiness.monitoring -> R.string.tg_focus_requested
+                                isOn -> R.string.tg_also_active
+                                else -> R.string.tg_active_modes
+                            }
+                            Text(stringResource(label), color = if (readiness.monitoring) Lime else Amber,
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(otherModes.joinToString(", "), color = Cream, fontWeight = FontWeight.Bold)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.tg_controls), tint = Lime)
+                    }
+                }
             }
-            if (mode == null && !needsReview) {
+            if (mode == null && !needsReview && nfc != NfcAvailability.UNAVAILABLE) {
                 PuckButton(stringResource(R.string.tg_setup_puck), onSetup, modifier = Modifier.testTag("tg_setup"))
             }
-            if (mode != null || otherActive || log.days.isNotEmpty()) {
+            if (mode != null || otherModes.isNotEmpty() || log.days.isNotEmpty()) {
                 TodaySummary(log, today, onStats)
             }
             val action = when {
@@ -182,7 +198,8 @@ internal fun PuckStatus(
     pairing: Boolean = false,
     enforcing: Boolean = false,
     elapsedMinutes: Long? = null,
-    needsReview: Boolean = false
+    needsReview: Boolean = false,
+    otherActive: Boolean = false
 ) {
     val context = LocalContext.current
     val active = isOn && enforcing
@@ -199,6 +216,7 @@ internal fun PuckStatus(
         mode == null -> R.string.tg_not_paired
         active -> R.string.tg_focus_on
         isOn -> R.string.tg_focus_requested
+        otherActive -> R.string.tg_puck_off
         else -> R.string.tg_focus_off
     }
     val hint = when {

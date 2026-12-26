@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Andere stickerregels</string>
+    <string name="sticker_import_any">Elke sticker</string>
+    <string name="sticker_import_missing">Onbekende sticker</string>
+    <string name="sticker_import_here">Op deze telefoon · %1$s</string>
+    <string name="sticker_import_file">In dit bestand · %1$s</string>
+    <string name="sticker_import_same_name">Zelfde naam, andere stickers</string>
+    <string name="sticker_import_limits">Andere pauzelimieten</string>
+    <string name="sticker_import_toggle">Andere tikactie</string>
+    <string name="sticker_import_all">Alle modi tonen · %1$d</string>
+    <string name="sticker_import_keep">Mijn huidige stickers houden</string>
+    <string name="sticker_import_local_note">Beide opties behouden de stickers, pauzelimieten en tikacties van deze telefoon voor de getoonde modi.</string>
+    <string name="sticker_import_file_note">Beide opties gebruiken de regels uit het bestand. Misschien heb je je oude sticker weer nodig.</string>
+    <string name="replace_title">Sticker vervangen</string>
+    <string name="replace_done">%1$s is klaar</string>
+    <string name="replace_done_note">De nieuwe sticker houdt dezelfde naam en regels. Test hem hier of kies Klaar. Wacht na het sluiten een seconde voor je weer tikt.</string>
+    <string name="replace_test">Mijn nieuwe sticker testen</string>
+    <string name="replace_test_tap">Probeer een tik</string>
+    <string name="replace_test_note">Houd je telefoon een seconde weg en tik één keer op de nieuwe sticker. Je kunt altijd Klaar kiezen.</string>
+    <string name="replace_test_offline">De sticker is opgeslagen. Sluit nu af of test hem als NFC beschikbaar is.</string>
+    <string name="replace_test_other">Dit is een andere sticker</string>
+    <string name="replace_test_passed">%1$s herkend</string>
+    <string name="replace_test_passed_note">De sticker komt overeen met de opgeslagen sticker. Focus en weide zijn ongewijzigd. Kies Klaar en houd je telefoon een seconde weg voor je weer tikt.</string>
+    <string name="replace_back">Klaar</string>
+    <string name="replace_early">Nog te dichtbij. Houd je telefoon een seconde weg.</string>
+    <string name="replace_unreadable">Geen leesbare ID</string>
+    <string name="replace_original">Dit is de oude sticker</string>
+    <string name="replace_safe">Tikken verandert hier niets aan focus of je weide.</string>
+</resources>

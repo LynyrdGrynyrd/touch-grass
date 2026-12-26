@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Andere Stickerregeln</string>
+    <string name="sticker_import_any">Beliebiger Sticker</string>
+    <string name="sticker_import_missing">Unbekannter Sticker</string>
+    <string name="sticker_import_here">Auf diesem Gerät · %1$s</string>
+    <string name="sticker_import_file">In der Datei · %1$s</string>
+    <string name="sticker_import_same_name">Gleicher Name, andere Sticker</string>
+    <string name="sticker_import_limits">Andere Pausenlimits</string>
+    <string name="sticker_import_toggle">Anderes Umschaltverhalten</string>
+    <string name="sticker_import_all">Alle anzeigen · %1$d</string>
+    <string name="sticker_import_keep">Meine aktuellen Sticker behalten</string>
+    <string name="sticker_import_local_note">Beide Optionen behalten die Sticker, Pausenlimits und das Tippverhalten der aufgeführten Modi auf diesem Gerät bei.</string>
+    <string name="sticker_import_file_note">Beide Optionen übernehmen die Stickerregeln der Datei. Vielleicht brauchst du wieder den alten Sticker.</string>
+    <string name="replace_title">Sticker ersetzen</string>
+    <string name="replace_done">%1$s ist bereit</string>
+    <string name="replace_done_note">Der neue Sticker behält Namen und Regeln. Teste ihn hier oder wähle „Fertig“. Warte danach eine Sekunde, bevor du ihn wieder antippst.</string>
+    <string name="replace_test">Neuen Sticker testen</string>
+    <string name="replace_test_tap">Einmal zur Probe antippen</string>
+    <string name="replace_test_note">Halte das Telefon eine Sekunde lang weg und tippe den neuen Sticker einmal an. Du kannst jederzeit „Fertig“ wählen.</string>
+    <string name="replace_test_offline">Der neue Sticker ist gespeichert. Du kannst jetzt abschließen oder ihn testen, sobald NFC verfügbar ist.</string>
+    <string name="replace_test_other">Das ist ein anderer Sticker</string>
+    <string name="replace_test_passed">%1$s erkannt</string>
+    <string name="replace_test_passed_note">Der Sticker stimmt mit dem gespeicherten überein. Fokus und Wiese bleiben gleich. Wähle „Fertig“ und halte das Telefon vor dem nächsten Tippen eine Sekunde lang weg.</string>
+    <string name="replace_back">Fertig</string>
+    <string name="replace_early">Noch zu nah. Halte das Telefon eine Sekunde lang weg.</string>
+    <string name="replace_unreadable">Keine lesbare ID</string>
+    <string name="replace_original">Das ist der alte Sticker</string>
+    <string name="replace_safe">Ein Test ändert weder den Fokus noch deine Wiese.</string>
+</resources>

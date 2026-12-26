@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Regras diferentes</string>
+    <string name="sticker_import_any">Qualquer adesivo</string>
+    <string name="sticker_import_missing">Adesivo desconhecido</string>
+    <string name="sticker_import_here">Neste celular · %1$s</string>
+    <string name="sticker_import_file">Neste arquivo · %1$s</string>
+    <string name="sticker_import_same_name">Mesmo nome, adesivos diferentes</string>
+    <string name="sticker_import_limits">Limites de pausa diferentes</string>
+    <string name="sticker_import_toggle">Ação de toque diferente</string>
+    <string name="sticker_import_all">Ver todos os modos · %1$d</string>
+    <string name="sticker_import_keep">Manter meus adesivos atuais</string>
+    <string name="sticker_import_local_note">As duas opções mantêm os adesivos, limites de pausa e ações de toque deste celular para os modos listados.</string>
+    <string name="sticker_import_file_note">As duas opções usam as regras do arquivo. Talvez você precise do adesivo antigo de novo.</string>
+    <string name="replace_title">Trocar adesivo</string>
+    <string name="replace_done">Tudo pronto · %1$s</string>
+    <string name="replace_done_note">O novo adesivo mantém o nome e as regras. Teste aqui ou toque em Concluir. Ao sair, aguarde um segundo antes do próximo toque.</string>
+    <string name="replace_test">Testar meu novo adesivo</string>
+    <string name="replace_test_tap">Faça um teste</string>
+    <string name="replace_test_note">Afaste o celular por um segundo e toque no novo adesivo uma vez. Você pode escolher Concluir a qualquer momento.</string>
+    <string name="replace_test_offline">O adesivo foi salvo. Conclua agora ou teste quando o NFC estiver disponível.</string>
+    <string name="replace_test_other">Este é outro adesivo</string>
+    <string name="replace_test_passed">Adesivo reconhecido · %1$s</string>
+    <string name="replace_test_passed_note">É o adesivo salvo. O foco e o prado continuam iguais. Escolha Concluir e afaste o celular por um segundo antes de tocar de novo.</string>
+    <string name="replace_back">Concluir</string>
+    <string name="replace_early">Ainda está perto demais. Afaste o celular por um segundo.</string>
+    <string name="replace_unreadable">ID ilegível</string>
+    <string name="replace_original">Este é o adesivo antigo</string>
+    <string name="replace_safe">Aqui, os toques não mudam o foco nem o prado.</string>
+</resources>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Правила міток різняться</string>
+    <string name="sticker_import_any">Будь-яка мітка</string>
+    <string name="sticker_import_missing">Невідома мітка</string>
+    <string name="sticker_import_here">На телефоні · %1$s</string>
+    <string name="sticker_import_file">У файлі · %1$s</string>
+    <string name="sticker_import_same_name">Однакова назва, різні мітки</string>
+    <string name="sticker_import_limits">Різні обмеження перерв</string>
+    <string name="sticker_import_toggle">Різні дії при дотику</string>
+    <string name="sticker_import_all">Усі режими · %1$d</string>
+    <string name="sticker_import_keep">Зберегти поточні мітки</string>
+    <string name="sticker_import_local_note">Обидва варіанти збережуть мітки, обмеження перерв і дії при дотику з цього телефона для вказаних режимів.</string>
+    <string name="sticker_import_file_note">Обидва варіанти застосують правила з файлу. Може знову знадобитися стара мітка.</string>
+    <string name="replace_title">Замінити мітку</string>
+    <string name="replace_done">Усе готово · %1$s</string>
+    <string name="replace_done_note">Назву й правила збережено. Спробуйте тут або натисніть «Готово». Після виходу зачекайте секунду перед наступним дотиком.</string>
+    <string name="replace_test">Перевірити нову мітку</string>
+    <string name="replace_test_tap">Пробний дотик</string>
+    <string name="replace_test_note">Відведіть телефон на секунду й один раз торкніться ним нової мітки. Можна натиснути «Готово» будь-коли.</string>
+    <string name="replace_test_offline">Нову мітку збережено. Завершіть зараз або перевірте її, коли NFC стане доступним.</string>
+    <string name="replace_test_other">Це інша мітка</string>
+    <string name="replace_test_passed">Мітку розпізнано · %1$s</string>
+    <string name="replace_test_passed_note">Мітка збігається зі збереженою. Сеанс і лука залишилися без змін. Натисніть «Готово» і відведіть телефон на секунду перед наступним дотиком.</string>
+    <string name="replace_back">Готово</string>
+    <string name="replace_early">Ще надто близько. Відведіть телефон на секунду.</string>
+    <string name="replace_unreadable">Не вдалося прочитати ідентифікатор</string>
+    <string name="replace_original">Це стара мітка</string>
+    <string name="replace_safe">Тут дотики не змінюють сеанс чи луку.</string>
+</resources>

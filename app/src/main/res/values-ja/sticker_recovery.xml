@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">ステッカーのルールが異なります</string>
+    <string name="sticker_import_any">すべてのステッカー</string>
+    <string name="sticker_import_missing">不明なステッカー</string>
+    <string name="sticker_import_here">この端末 · %1$s</string>
+    <string name="sticker_import_file">ファイル内 · %1$s</string>
+    <string name="sticker_import_same_name">名前は同じですが、別のステッカーです</string>
+    <string name="sticker_import_limits">休憩の上限が異なります</string>
+    <string name="sticker_import_toggle">タッチ時の動作が異なります</string>
+    <string name="sticker_import_all">全モードを表示（%1$d 件）</string>
+    <string name="sticker_import_keep">現在のステッカーを維持</string>
+    <string name="sticker_import_local_note">どちらの方法でも、表示中のモードではこの端末のステッカー、休憩の上限、タッチ時の動作を維持します。</string>
+    <string name="sticker_import_file_note">どちらの方法でもファイル内のルールを使います。以前のステッカーが必要になる場合があります。</string>
+    <string name="replace_title">ステッカーを交換</string>
+    <string name="replace_done">%1$s の準備ができました</string>
+    <string name="replace_done_note">名前とルールはそのままです。ここで試すか「完了」を選び、画面を閉じてから1秒待って次のタッチをしてください。</string>
+    <string name="replace_test">新しいステッカーをテスト</string>
+    <string name="replace_test_tap">試しにタッチ</string>
+    <string name="replace_test_note">端末を1秒間離してから、新しいステッカーに1回タッチします。いつでも「完了」を選べます。</string>
+    <string name="replace_test_offline">新しいステッカーを保存しました。今すぐ終了するか、NFC が利用できるときに試してください。</string>
+    <string name="replace_test_other">別のステッカーです</string>
+    <string name="replace_test_passed">%1$s を認識しました</string>
+    <string name="replace_test_passed_note">保存したステッカーと一致しました。集中と草原は変わりません。「完了」を選び、端末を1秒離してから次のタッチをしてください。</string>
+    <string name="replace_back">完了</string>
+    <string name="replace_early">まだ近すぎます。端末を1秒間離してください。</string>
+    <string name="replace_unreadable">ID を読み取れません</string>
+    <string name="replace_original">以前のステッカーです</string>
+    <string name="replace_safe">ここでタッチしても集中や草原は変わりません。</string>
+</resources>

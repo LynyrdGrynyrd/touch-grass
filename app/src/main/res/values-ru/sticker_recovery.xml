@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Правила меток отличаются</string>
+    <string name="sticker_import_any">Любая метка</string>
+    <string name="sticker_import_missing">Неизвестная метка</string>
+    <string name="sticker_import_here">На телефоне · %1$s</string>
+    <string name="sticker_import_file">В файле · %1$s</string>
+    <string name="sticker_import_same_name">Название совпадает, метки разные</string>
+    <string name="sticker_import_limits">Разные ограничения перерывов</string>
+    <string name="sticker_import_toggle">Разные действия при касании</string>
+    <string name="sticker_import_all">Все режимы · %1$d</string>
+    <string name="sticker_import_keep">Сохранить текущие метки</string>
+    <string name="sticker_import_local_note">Оба варианта сохранят метки, ограничения перерывов и действия при касании с этого телефона для указанных режимов.</string>
+    <string name="sticker_import_file_note">Оба варианта применят правила из файла. Может снова понадобиться старая метка.</string>
+    <string name="replace_title">Заменить метку</string>
+    <string name="replace_done">Всё готово · %1$s</string>
+    <string name="replace_done_note">Название и правила сохранены. Проверьте метку или нажмите «Готово». После выхода подождите секунду перед следующим касанием.</string>
+    <string name="replace_test">Проверить новую метку</string>
+    <string name="replace_test_tap">Пробное касание</string>
+    <string name="replace_test_note">Уберите телефон на секунду и один раз коснитесь им новой метки. Можно нажать «Готово» в любой момент.</string>
+    <string name="replace_test_offline">Метка сохранена. Завершите сейчас или проверьте её, когда NFC станет доступен.</string>
+    <string name="replace_test_other">Это другая метка</string>
+    <string name="replace_test_passed">Метка распознана · %1$s</string>
+    <string name="replace_test_passed_note">Метка совпадает с сохранённой. Сеанс и луг остались без изменений. Нажмите «Готово» и уберите телефон на секунду перед следующим касанием.</string>
+    <string name="replace_back">Готово</string>
+    <string name="replace_early">Слишком близко. Отведите телефон на секунду.</string>
+    <string name="replace_unreadable">Не удалось прочитать идентификатор</string>
+    <string name="replace_original">Это старая метка</string>
+    <string name="replace_safe">Касания на этом экране не влияют на сеанс и луг.</string>
+</resources>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Etiket kuralları farklı</string>
+    <string name="sticker_import_any">Herhangi bir etiket</string>
+    <string name="sticker_import_missing">Bilinmeyen etiket</string>
+    <string name="sticker_import_here">Bu telefonda · %1$s</string>
+    <string name="sticker_import_file">Bu dosyada · %1$s</string>
+    <string name="sticker_import_same_name">Ad aynı, bağlı etiketler farklı</string>
+    <string name="sticker_import_limits">Mola sınırları farklı</string>
+    <string name="sticker_import_toggle">Dokunma işlemi farklı</string>
+    <string name="sticker_import_all">Tüm modları göster · %1$d</string>
+    <string name="sticker_import_keep">Mevcut etiketlerimi koru</string>
+    <string name="sticker_import_local_note">Her iki seçenek de listelenen modlar için bu telefondaki etiketleri, mola sınırlarını ve dokunma işlemlerini korur.</string>
+    <string name="sticker_import_file_note">Her iki seçenek de dosyadaki kuralları kullanır. Eski etikete yeniden ihtiyacın olabilir.</string>
+    <string name="replace_title">Etiketi değiştir</string>
+    <string name="replace_done">%1$s hazır</string>
+    <string name="replace_done_note">Yeni etiket aynı adı ve kuralları kullanır. Burada dene veya Bitti’yi seç. Çıktıktan sonra tekrar dokunmadan önce bir saniye bekle.</string>
+    <string name="replace_test">Yeni etiketimi dene</string>
+    <string name="replace_test_tap">Bir kez dene</string>
+    <string name="replace_test_note">Telefonu bir saniye uzaklaştırıp yeni etikete bir kez dokundur. İstediğin an Bitti’yi seçebilirsin.</string>
+    <string name="replace_test_offline">Yeni etiket kaydedildi. Şimdi bitirebilir veya NFC kullanılabilir olduğunda deneyebilirsin.</string>
+    <string name="replace_test_other">Bu farklı bir etiket</string>
+    <string name="replace_test_passed">%1$s tanındı</string>
+    <string name="replace_test_passed_note">Etiket kaydettiğin etiketle eşleşti. Odak ve çayır değişmedi. Bitti’yi seç, sonra tekrar dokunmadan önce telefonu bir saniye uzaklaştır.</string>
+    <string name="replace_back">Bitti</string>
+    <string name="replace_early">Hâlâ çok yakın. Telefonu bir saniye uzaklaştır.</string>
+    <string name="replace_unreadable">Kimlik okunamadı</string>
+    <string name="replace_original">Bu eski etiket</string>
+    <string name="replace_safe">Buradaki dokunuşlar odağı veya çayırını değiştirmez.</string>
+</resources>

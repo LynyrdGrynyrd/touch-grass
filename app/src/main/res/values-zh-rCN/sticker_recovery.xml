@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">贴纸规则不同</string>
+    <string name="sticker_import_any">任意贴纸</string>
+    <string name="sticker_import_missing">未知贴纸</string>
+    <string name="sticker_import_here">本机 · %1$s</string>
+    <string name="sticker_import_file">文件 · %1$s</string>
+    <string name="sticker_import_same_name">名称相同，但关联的贴纸不同</string>
+    <string name="sticker_import_limits">休息时限不同</string>
+    <string name="sticker_import_toggle">轻触操作不同</string>
+    <string name="sticker_import_all">查看全部模式 · %1$d</string>
+    <string name="sticker_import_keep">保留我当前的贴纸</string>
+    <string name="sticker_import_local_note">两种导入方式都会为所列模式保留本机的贴纸、休息时限和轻触操作。</string>
+    <string name="sticker_import_file_note">两种导入方式都会采用文件中的贴纸规则。你可能需要重新使用旧贴纸。</string>
+    <string name="replace_title">更换贴纸</string>
+    <string name="replace_done">%1$s 已就绪</string>
+    <string name="replace_done_note">新贴纸的名称和规则不变。可在此测试，也可点按“完成”。退出后等一秒再轻触。</string>
+    <string name="replace_test">测试我的新贴纸</string>
+    <string name="replace_test_tap">试着轻触一次</string>
+    <string name="replace_test_note">将手机移开一整秒，再轻触新贴纸一次。你可以随时点按“完成”。</string>
+    <string name="replace_test_offline">新贴纸已保存。你可以现在结束，也可以在 NFC 可用时再测试。</string>
+    <string name="replace_test_other">这是另一张贴纸</string>
+    <string name="replace_test_passed">已识别 %1$s</string>
+    <string name="replace_test_passed_note">贴纸与已保存的贴纸一致。专注状态和草地都未改变。点按“完成”，将手机移开一秒后再轻触。</string>
+    <string name="replace_back">完成</string>
+    <string name="replace_early">仍然太近。请将手机移开一整秒。</string>
+    <string name="replace_unreadable">无法读取标识符</string>
+    <string name="replace_original">这是旧贴纸</string>
+    <string name="replace_safe">在此处轻触不会改变专注状态或草地。</string>
+</resources>

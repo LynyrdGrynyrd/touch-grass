@@ -347,7 +347,7 @@ private fun <T> ExpandableApps(tag: String, apps: List<T>, content: @Composable 
     if (apps.size > TOP_APP_LIMIT) {
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().testTag(tag)) {
             Text(if (expanded) stringResource(R.string.stats_show_fewer)
-                else stringResource(R.string.stats_show_all, apps.size))
+                else pluralStringResource(R.plurals.stats_show_all, apps.size, apps.size))
         }
     }
 }

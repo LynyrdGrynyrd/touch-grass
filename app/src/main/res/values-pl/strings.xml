@@ -9,7 +9,6 @@
     <string name="home_accessibility_off_overlay_mode_active">Ułatwienia dostępu WYŁ. - działa tryb nakładki. Włącz ułatwienia dostępu, aby wymuszać zamykanie</string>
     <string name="home_accessibility_on_force_close_avoids">Ułatwienia dostępu WŁ. - wymuszone zamykanie unika konfliktów nakładki na Samsung/Pixel</string>
     <string name="home_active">AKTYWNY</string>
-    <string name="home_active_now">AKTYWNE TERAZ</string>
     <string name="home_allowed_apps">DOZWOLONE APLIKACJE</string>
     <string name="home_anti_bypass_protection">OCHRONA PRZED OBEJŚCIEM</string>
     <string name="home_apply">ZASTOSUJ</string>
@@ -19,7 +18,6 @@
     <string name="home_blocked_apps_are_force_closed">Zablokowane aplikacje są natychmiast zamykane</string>
     <string name="home_blocked_apps_show_a_full">Zablokowane aplikacje są zasłaniane pełnoekranową nakładką</string>
     <string name="home_blocking_method">METODA BLOKOWANIA</string>
-    <string name="home_by_schedule">WEDŁUG HARMONOGRAMU</string>
     <string name="home_cancel">ANULUJ</string>
     <string name="home_challenge_duration">CZAS TESTU</string>
     <string name="home_close">ZAMKNIJ</string>
@@ -108,8 +106,6 @@
     <string name="info_view">POKAŻ</string>
     <string name="modes_a_mode_with_this_name">Tryb o tej nazwie już istnieje</string>
     <string name="modes_activate">WŁĄCZ</string>
-    <string name="modes_activated_by_schedule">WŁĄCZONY PRZEZ HARMONOGRAM</string>
-    <string name="modes_all_apps">WSZYSTKIE APLIKACJE</string>
     <string name="modes_allow_only">TYLKO ZEZWÓL</string>
     <string name="modes_any_other_nfc_tag">DOWOLNY INNY TAG NFC</string>
     <string name="modes_block">BLOKUJ</string>
@@ -125,8 +121,6 @@
     <string name="modes_how_long_should_it_stay">NA JAK DŁUGO ODBLOKOWAĆ?</string>
     <string name="modes_how_should_this_mode_end">JAK MA SIĘ ZAKOŃCZYĆ TEN TRYB?</string>
     <string name="modes_linked_schedules_affected">DOTKNIĘTE HARMONOGRAMY:</string>
-    <string name="modes_loading">ŁADOWANIE...</string>
-    <string name="modes_manual_u00b7_nfc_to_unlock">RĘCZNIE · NFC, ABY ODBLOKOWAĆ</string>
     <string name="modes_max_unlock">MAKS. ODBLOKOWANIE</string>
     <string name="modes_minutes">MINUTY</string>
     <string name="modes_mode_name">NAZWA TRYBU</string>
@@ -137,9 +131,7 @@
     <string name="modes_mode_will_deactivate_when_a">Tryb wyłączy się, gdy skończy się powiązany harmonogram lub gdy przyłożysz tag NFC</string>
     <string name="modes_mode_will_stay_active_for">Tryb pozostanie aktywny przez ten czas, nawet jeśli harmonogram skończy się wcześniej</string>
     <string name="modes_new_mode">NOWY TRYB</string>
-    <string name="modes_new_mode_2">+ NOWY TRYB</string>
     <string name="modes_nfc_tag_lock">BLOKADA TAGIEM NFC</string>
-    <string name="modes_no_modes">BRAK TRYBÓW</string>
     <string name="modes_no_permanent_unlock">BEZ STAŁEGO ODBLOKOWANIA</string>
     <string name="modes_optional">OPCJONALNIE</string>
     <string name="modes_paused">WSTRZYMANY</string>
@@ -148,7 +140,6 @@
     <string name="modes_register_new_tag">ZAREJESTRUJ NOWY TAG</string>
     <string name="modes_save">ZAPISZ</string>
     <string name="modes_save_anyway">ZAPISZ MIMO TO</string>
-    <string name="modes_search_apps">SZUKAJ APLIKACJI...</string>
     <string name="modes_select_at_least_one_app">Wybierz co najmniej jedną aplikację, aby zapisać ten tryb</string>
     <string name="modes_select_modes_to_unlock">WYBIERZ TRYBY DO ODBLOKOWANIA</string>
     <string name="modes_temporary_break">CHWILOWA PRZERWA</string>
@@ -373,7 +364,6 @@
     </plurals>
     <string name="home_timed_label">%1$s · ZOSTAŁO %2$s · DO %3$s</string>
     <string name="home_by_schedule_until">WEDŁUG HARMONOGRAMU · DO %s</string>
-    <string name="home_reenables_in">WŁĄCZY SIĘ ZA %s</string>
     <plurals name="modes_app_count">
         <item quantity="one">%d aplikacja</item>
         <item quantity="few">%d aplikacje</item>
@@ -386,9 +376,6 @@
         <item quantity="many">• %1$s (pozostaje %2$d trybów)</item>
         <item quantity="other">• %1$s (pozostaje %2$d trybu)</item>
     </plurals>
-    <string name="modes_card_summary">APLIKACJE: %1$d · %2$s</string>
-    <string name="modes_linked_to">POWIĄZANY Z: %s</string>
-    <string name="modes_paused_reenables_in">WSTRZYMANY · WŁĄCZY SIĘ ZA %s</string>
     <string name="modes_paused_permanently">WSTRZYMANY · NA STAŁE</string>
     <string name="modes_activate_named">WŁĄCZ %s</string>
     <string name="modes_equals_duration">= %s</string>
@@ -398,7 +385,6 @@
     <string name="modes_unlocks_limited_max">Odblokowuje na ograniczony czas (maks. %s)</string>
     <string name="modes_will_reenable_in">WŁĄCZY SIĘ PONOWNIE ZA %s</string>
     <string name="modes_will_reenable_in_capped">WŁĄCZY SIĘ PONOWNIE ZA %s (OGRANICZONE LIMITEM TAGU)</string>
-    <string name="editor_selected_count">WYBRANE (%d)</string>
     <plurals name="editor_used_by_other_modes">
         <item quantity="one">UŻYWANA W %d INNYM TRYBIE</item>
         <item quantity="few">UŻYWANA W %d INNYCH TRYBACH</item>

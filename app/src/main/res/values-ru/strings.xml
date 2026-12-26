@@ -9,7 +9,6 @@
     <string name="home_accessibility_off_overlay_mode_active">Спец. возможности ВЫКЛ - работает режим наложения. Включите спец. возможности для принудительного закрытия</string>
     <string name="home_accessibility_on_force_close_avoids">Спец. возможности ВКЛ - принудительное закрытие избегает конфликтов наложения на Samsung/Pixel</string>
     <string name="home_active">АКТИВЕН</string>
-    <string name="home_active_now">СЕЙЧАС АКТИВНО</string>
     <string name="home_allowed_apps">РАЗРЕШЁННЫЕ ПРИЛОЖЕНИЯ</string>
     <string name="home_anti_bypass_protection">ЗАЩИТА ОТ ОБХОДА</string>
     <string name="home_apply">ПРИМЕНИТЬ</string>
@@ -19,7 +18,6 @@
     <string name="home_blocked_apps_are_force_closed">Заблокированные приложения мгновенно закрываются</string>
     <string name="home_blocked_apps_show_a_full">Заблокированные приложения закрываются полноэкранным наложением</string>
     <string name="home_blocking_method">СПОСОБ БЛОКИРОВКИ</string>
-    <string name="home_by_schedule">ПО РАСПИСАНИЮ</string>
     <string name="home_cancel">ОТМЕНА</string>
     <string name="home_challenge_duration">ДЛИТЕЛЬНОСТЬ ПРОВЕРКИ</string>
     <string name="home_close">ЗАКРЫТЬ</string>
@@ -108,8 +106,6 @@
     <string name="info_view">ОТКРЫТЬ</string>
     <string name="modes_a_mode_with_this_name">Режим с таким названием уже есть</string>
     <string name="modes_activate">ВКЛЮЧИТЬ</string>
-    <string name="modes_activated_by_schedule">ВКЛЮЧЁН РАСПИСАНИЕМ</string>
-    <string name="modes_all_apps">ВСЕ ПРИЛОЖЕНИЯ</string>
     <string name="modes_allow_only">ТОЛЬКО РАЗРЕШЁННЫЕ</string>
     <string name="modes_any_other_nfc_tag">ЛЮБАЯ ДРУГАЯ NFC-МЕТКА</string>
     <string name="modes_block">БЛОКИРОВАТЬ</string>
@@ -125,8 +121,6 @@
     <string name="modes_how_long_should_it_stay">НА СКОЛЬКО РАЗБЛОКИРОВАТЬ?</string>
     <string name="modes_how_should_this_mode_end">КАК ЗАВЕРШИТЬ ЭТОТ РЕЖИМ?</string>
     <string name="modes_linked_schedules_affected">ЗАТРОНУТЫЕ РАСПИСАНИЯ:</string>
-    <string name="modes_loading">ЗАГРУЗКА...</string>
-    <string name="modes_manual_u00b7_nfc_to_unlock">ВРУЧНУЮ · NFC ДЛЯ РАЗБЛОКИРОВКИ</string>
     <string name="modes_max_unlock">МАКС. РАЗБЛОКИРОВКА</string>
     <string name="modes_minutes">МИНУТЫ</string>
     <string name="modes_mode_name">НАЗВАНИЕ РЕЖИМА</string>
@@ -137,9 +131,7 @@
     <string name="modes_mode_will_deactivate_when_a">Режим выключится, когда закончится связанное расписание или вы приложите NFC-метку</string>
     <string name="modes_mode_will_stay_active_for">Режим будет активен всё это время, даже если расписание закончится раньше</string>
     <string name="modes_new_mode">НОВЫЙ РЕЖИМ</string>
-    <string name="modes_new_mode_2">+ НОВЫЙ РЕЖИМ</string>
     <string name="modes_nfc_tag_lock">ЗАМОК NFC-МЕТКОЙ</string>
-    <string name="modes_no_modes">НЕТ РЕЖИМОВ</string>
     <string name="modes_no_permanent_unlock">БЕЗ ПОСТОЯННОЙ РАЗБЛОКИРОВКИ</string>
     <string name="modes_optional">НЕОБЯЗАТЕЛЬНО</string>
     <string name="modes_paused">ПРИОСТАНОВЛЕН</string>
@@ -148,7 +140,6 @@
     <string name="modes_register_new_tag">ЗАРЕГИСТРИРОВАТЬ МЕТКУ</string>
     <string name="modes_save">СОХРАНИТЬ</string>
     <string name="modes_save_anyway">ВСЁ РАВНО СОХРАНИТЬ</string>
-    <string name="modes_search_apps">ПОИСК ПРИЛОЖЕНИЙ...</string>
     <string name="modes_select_at_least_one_app">Выберите хотя бы одно приложение, чтобы сохранить режим</string>
     <string name="modes_select_modes_to_unlock">ВЫБЕРИТЕ РЕЖИМЫ ДЛЯ РАЗБЛОКИРОВКИ</string>
     <string name="modes_temporary_break">ВРЕМЕННЫЙ ПЕРЕРЫВ</string>
@@ -373,7 +364,6 @@
     </plurals>
     <string name="home_timed_label">%1$s · ОСТАЛОСЬ %2$s · ДО %3$s</string>
     <string name="home_by_schedule_until">ПО РАСПИСАНИЮ · ДО %s</string>
-    <string name="home_reenables_in">ВКЛЮЧИТСЯ ЧЕРЕЗ %s</string>
     <plurals name="modes_app_count">
         <item quantity="one">%d приложение</item>
         <item quantity="few">%d приложения</item>
@@ -386,9 +376,6 @@
         <item quantity="many">• %1$s (остаётся %2$d режимов)</item>
         <item quantity="other">• %1$s (остаётся %2$d режима)</item>
     </plurals>
-    <string name="modes_card_summary">ПРИЛОЖЕНИЙ: %1$d · %2$s</string>
-    <string name="modes_linked_to">ПРИВЯЗАН К: %s</string>
-    <string name="modes_paused_reenables_in">ПРИОСТАНОВЛЕН · ВКЛЮЧИТСЯ ЧЕРЕЗ %s</string>
     <string name="modes_paused_permanently">ПРИОСТАНОВЛЕН · НАВСЕГДА</string>
     <string name="modes_activate_named">ВКЛЮЧИТЬ %s</string>
     <string name="modes_equals_duration">= %s</string>
@@ -398,7 +385,6 @@
     <string name="modes_unlocks_limited_max">Разблокирует на ограниченное время (макс. %s)</string>
     <string name="modes_will_reenable_in">ВКЛЮЧИТСЯ СНОВА ЧЕРЕЗ %s</string>
     <string name="modes_will_reenable_in_capped">ВКЛЮЧИТСЯ СНОВА ЧЕРЕЗ %s (ОГРАНИЧЕНО ЛИМИТОМ МЕТКИ)</string>
-    <string name="editor_selected_count">ВЫБРАНО (%d)</string>
     <plurals name="editor_used_by_other_modes">
         <item quantity="one">ИСПОЛЬЗУЕТСЯ ЕЩЁ В %d РЕЖИМЕ</item>
         <item quantity="few">ИСПОЛЬЗУЕТСЯ ЕЩЁ В %d РЕЖИМАХ</item>

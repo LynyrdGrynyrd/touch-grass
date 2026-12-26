@@ -33,7 +33,7 @@ import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
 import kotlin.math.roundToInt
 
 /** Both actions navigate away from the blocked app. Only the service dismisses this window. */
-internal class BlockerPanel(context: Context, private val onTouch: () -> Unit) : FrameLayout(context) {
+internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
 
     init {

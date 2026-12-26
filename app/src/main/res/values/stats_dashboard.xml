@@ -23,6 +23,9 @@
         <item quantity="one">%d recovery</item>
         <item quantity="other">%d recoveries</item>
     </plurals>
-    <string name="stats_show_all" translatable="false">Show all %d apps</string>
+    <plurals name="stats_show_all" translatable="false">
+        <item quantity="one">Show %d app</item>
+        <item quantity="other">Show all %d apps</item>
+    </plurals>
     <string name="stats_show_fewer" translatable="false">Show fewer apps</string>
 </resources>

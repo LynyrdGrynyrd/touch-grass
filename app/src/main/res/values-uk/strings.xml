@@ -9,7 +9,6 @@
     <string name="home_accessibility_off_overlay_mode_active">Спец. можливості ВИМК - працює режим накладання. Увімкніть спец. можливості для примусового закриття</string>
     <string name="home_accessibility_on_force_close_avoids">Спец. можливості УВІМК - примусове закриття уникає конфліктів накладання на Samsung/Pixel</string>
     <string name="home_active">АКТИВНИЙ</string>
-    <string name="home_active_now">ЗАРАЗ АКТИВНО</string>
     <string name="home_allowed_apps">ДОЗВОЛЕНІ ЗАСТОСУНКИ</string>
     <string name="home_anti_bypass_protection">ЗАХИСТ ВІД ОБХОДУ</string>
     <string name="home_apply">ЗАСТОСУВАТИ</string>
@@ -19,7 +18,6 @@
     <string name="home_blocked_apps_are_force_closed">Заблоковані застосунки миттєво закриваються</string>
     <string name="home_blocked_apps_show_a_full">Заблоковані застосунки закриваються повноекранним накладанням</string>
     <string name="home_blocking_method">СПОСІБ БЛОКУВАННЯ</string>
-    <string name="home_by_schedule">ЗА РОЗКЛАДОМ</string>
     <string name="home_cancel">СКАСУВАТИ</string>
     <string name="home_challenge_duration">ТРИВАЛІСТЬ ПЕРЕВІРКИ</string>
     <string name="home_close">ЗАКРИТИ</string>
@@ -108,8 +106,6 @@
     <string name="info_view">ВІДКРИТИ</string>
     <string name="modes_a_mode_with_this_name">Режим із такою назвою вже існує</string>
     <string name="modes_activate">УВІМКНУТИ</string>
-    <string name="modes_activated_by_schedule">УВІМКНЕНО РОЗКЛАДОМ</string>
-    <string name="modes_all_apps">УСІ ЗАСТОСУНКИ</string>
     <string name="modes_allow_only">ЛИШЕ ДОЗВОЛЕНІ</string>
     <string name="modes_any_other_nfc_tag">БУДЬ-ЯКА ІНША NFC-МІТКА</string>
     <string name="modes_block">БЛОКУВАТИ</string>
@@ -125,8 +121,6 @@
     <string name="modes_how_long_should_it_stay">НА СКІЛЬКИ РОЗБЛОКУВАТИ?</string>
     <string name="modes_how_should_this_mode_end">ЯК ЗАВЕРШИТИ ЦЕЙ РЕЖИМ?</string>
     <string name="modes_linked_schedules_affected">ЗАЧЕПЛЕНІ РОЗКЛАДИ:</string>
-    <string name="modes_loading">ЗАВАНТАЖЕННЯ...</string>
-    <string name="modes_manual_u00b7_nfc_to_unlock">ВРУЧНУ · NFC ДЛЯ РОЗБЛОКУВАННЯ</string>
     <string name="modes_max_unlock">МАКС. РОЗБЛОКУВАННЯ</string>
     <string name="modes_minutes">ХВИЛИНИ</string>
     <string name="modes_mode_name">НАЗВА РЕЖИМУ</string>
@@ -137,9 +131,7 @@
     <string name="modes_mode_will_deactivate_when_a">Режим вимкнеться, коли завершиться пов\'язаний розклад або ви прикладете NFC-мітку</string>
     <string name="modes_mode_will_stay_active_for">Режим буде активним увесь цей час, навіть якщо розклад завершиться раніше</string>
     <string name="modes_new_mode">НОВИЙ РЕЖИМ</string>
-    <string name="modes_new_mode_2">+ НОВИЙ РЕЖИМ</string>
     <string name="modes_nfc_tag_lock">ЗАМОК NFC-МІТКОЮ</string>
-    <string name="modes_no_modes">НЕМАЄ РЕЖИМІВ</string>
     <string name="modes_no_permanent_unlock">БЕЗ ПОСТІЙНОГО РОЗБЛОКУВАННЯ</string>
     <string name="modes_optional">НЕОБОВ\'ЯЗКОВО</string>
     <string name="modes_paused">ПРИЗУПИНЕНО</string>
@@ -148,7 +140,6 @@
     <string name="modes_register_new_tag">ЗАРЕЄСТРУВАТИ МІТКУ</string>
     <string name="modes_save">ЗБЕРЕГТИ</string>
     <string name="modes_save_anyway">УСЕ ОДНО ЗБЕРЕГТИ</string>
-    <string name="modes_search_apps">ПОШУК ЗАСТОСУНКІВ...</string>
     <string name="modes_select_at_least_one_app">Оберіть хоча б один застосунок, щоб зберегти режим</string>
     <string name="modes_select_modes_to_unlock">ОБЕРІТЬ РЕЖИМИ ДЛЯ РОЗБЛОКУВАННЯ</string>
     <string name="modes_temporary_break">ТИМЧАСОВА ПЕРЕРВА</string>
@@ -373,7 +364,6 @@
     </plurals>
     <string name="home_timed_label">%1$s · ЗАЛИШИЛОСЯ %2$s · ДО %3$s</string>
     <string name="home_by_schedule_until">ЗА РОЗКЛАДОМ · ДО %s</string>
-    <string name="home_reenables_in">УВІМКНЕТЬСЯ ЧЕРЕЗ %s</string>
     <plurals name="modes_app_count">
         <item quantity="one">%d застосунок</item>
         <item quantity="few">%d застосунки</item>
@@ -386,9 +376,6 @@
         <item quantity="many">• %1$s (залишається %2$d режимів)</item>
         <item quantity="other">• %1$s (залишається %2$d режиму)</item>
     </plurals>
-    <string name="modes_card_summary">ЗАСТОСУНКІВ: %1$d · %2$s</string>
-    <string name="modes_linked_to">ПРИВ\'ЯЗАНО ДО: %s</string>
-    <string name="modes_paused_reenables_in">ПРИЗУПИНЕНО · УВІМКНЕТЬСЯ ЧЕРЕЗ %s</string>
     <string name="modes_paused_permanently">ПРИЗУПИНЕНО · НАЗАВЖДИ</string>
     <string name="modes_activate_named">УВІМКНУТИ %s</string>
     <string name="modes_equals_duration">= %s</string>
@@ -398,7 +385,6 @@
     <string name="modes_unlocks_limited_max">Розблоковує на обмежений час (макс. %s)</string>
     <string name="modes_will_reenable_in">ЗНОВУ УВІМКНЕТЬСЯ ЧЕРЕЗ %s</string>
     <string name="modes_will_reenable_in_capped">ЗНОВУ УВІМКНЕТЬСЯ ЧЕРЕЗ %s (ОБМЕЖЕНО ЛІМІТОМ МІТКИ)</string>
-    <string name="editor_selected_count">ВИБРАНО (%d)</string>
     <plurals name="editor_used_by_other_modes">
         <item quantity="one">ВИКОРИСТОВУЄТЬСЯ ЩЕ В %d РЕЖИМІ</item>
         <item quantity="few">ВИКОРИСТОВУЄТЬСЯ ЩЕ В %d РЕЖИМАХ</item>

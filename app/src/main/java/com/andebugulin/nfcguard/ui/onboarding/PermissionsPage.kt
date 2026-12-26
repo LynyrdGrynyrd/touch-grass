@@ -162,7 +162,7 @@ fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false
         }
 
         if (!accessibilityRequired || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            SectionDivider(stringResource(R.string.modes_optional))
+            SectionDivider(stringResource(R.string.modes_optional), Modifier.padding(top = 12.dp))
         }
         if (!accessibilityRequired) {
             AccessibilityRow(false, accessibility) { showAccessibilityConsent = true }
@@ -182,7 +182,7 @@ fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false
         // Not a permission Android will tell us about, so it can never show
         // GRANTED. A heading that says so is the honest alternative to a row
         // that looks permanently un-granted.
-        SectionDivider(stringResource(R.string.onb_system_settings))
+        SectionDivider(stringResource(R.string.onb_system_settings), Modifier.padding(top = 12.dp))
         if (autostart != null && autostartGranted == null) {
             AutostartRow(null) { context.launch(autostart) }
         }
@@ -256,7 +256,7 @@ private fun PermissionProgress(ready: Int, total: Int) {
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
         AdaptiveRow(
             minMainWidth = 138.dp,
-            main = { SectionDivider(stringResource(R.string.home_permissions), Modifier) },
+            main = { SectionDivider(stringResource(R.string.home_permissions)) },
             trailing = {
                 Text(stringResource(R.string.tg_welcome_progress, ready, total),
                     color = GrassPalette.Lime, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -376,7 +376,7 @@ private fun PermissionRow(
 }
 
 @Composable
-private fun SectionDivider(label: String, modifier: Modifier = Modifier.padding(top = 12.dp)) {
+private fun SectionDivider(label: String, modifier: Modifier = Modifier) {
     Text(label, fontSize = 14.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
         color = GrassPalette.Cream, modifier = modifier.semantics { heading() })
 }

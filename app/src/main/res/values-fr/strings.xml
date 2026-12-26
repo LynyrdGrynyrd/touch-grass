@@ -9,7 +9,6 @@
     <string name="home_accessibility_off_overlay_mode_active">Accessibilité DÉSACTIVÉE - mode superposition actif. Activez l\'accessibilité pour la fermeture forcée</string>
     <string name="home_accessibility_on_force_close_avoids">Accessibilité ACTIVÉE - la fermeture forcée évite les conflits de superposition sur Samsung/Pixel</string>
     <string name="home_active">ACTIF</string>
-    <string name="home_active_now">ACTIF MAINTENANT</string>
     <string name="home_allowed_apps">APPLIS AUTORISÉES</string>
     <string name="home_anti_bypass_protection">PROTECTION ANTI-CONTOURNEMENT</string>
     <string name="home_apply">APPLIQUER</string>
@@ -19,7 +18,6 @@
     <string name="home_blocked_apps_are_force_closed">Les applis bloquées sont fermées instantanément</string>
     <string name="home_blocked_apps_show_a_full">Les applis bloquées sont masquées par un écran plein</string>
     <string name="home_blocking_method">MÉTHODE DE BLOCAGE</string>
-    <string name="home_by_schedule">PAR PLANNING</string>
     <string name="home_cancel">ANNULER</string>
     <string name="home_challenge_duration">DURÉE DU TEST</string>
     <string name="home_close">FERMER</string>
@@ -108,8 +106,6 @@
     <string name="info_view">VOIR</string>
     <string name="modes_a_mode_with_this_name">Un mode porte déjà ce nom</string>
     <string name="modes_activate">ACTIVER</string>
-    <string name="modes_activated_by_schedule">ACTIVÉ PAR PLANNING</string>
-    <string name="modes_all_apps">TOUTES LES APPLIS</string>
     <string name="modes_allow_only">AUTORISER SEULEMENT</string>
     <string name="modes_any_other_nfc_tag">TOUT AUTRE TAG NFC</string>
     <string name="modes_block">BLOQUER</string>
@@ -125,8 +121,6 @@
     <string name="modes_how_long_should_it_stay">COMBIEN DE TEMPS DÉVERROUILLER ?</string>
     <string name="modes_how_should_this_mode_end">COMMENT CE MODE DOIT-IL SE TERMINER ?</string>
     <string name="modes_linked_schedules_affected">PLANNINGS LIÉS CONCERNÉS :</string>
-    <string name="modes_loading">CHARGEMENT...</string>
-    <string name="modes_manual_u00b7_nfc_to_unlock">MANUEL · NFC POUR DÉVERROUILLER</string>
     <string name="modes_max_unlock">DÉVERROUILLAGE MAX</string>
     <string name="modes_minutes">MINUTES</string>
     <string name="modes_mode_name">NOM DU MODE</string>
@@ -137,9 +131,7 @@
     <string name="modes_mode_will_deactivate_when_a">Le mode se désactivera à la fin d\'un planning lié, ou quand vous approcherez un tag NFC</string>
     <string name="modes_mode_will_stay_active_for">Le mode restera actif pendant cette durée même si un planning se termine plus tôt</string>
     <string name="modes_new_mode">NOUVEAU MODE</string>
-    <string name="modes_new_mode_2">+ NOUVEAU MODE</string>
     <string name="modes_nfc_tag_lock">VERROU PAR TAG NFC</string>
-    <string name="modes_no_modes">AUCUN MODE</string>
     <string name="modes_no_permanent_unlock">PAS DE DÉVERROUILLAGE PERMANENT</string>
     <string name="modes_optional">FACULTATIF</string>
     <string name="modes_paused">EN PAUSE</string>
@@ -148,7 +140,6 @@
     <string name="modes_register_new_tag">ENREGISTRER UN TAG</string>
     <string name="modes_save">ENREGISTRER</string>
     <string name="modes_save_anyway">ENREGISTRER QUAND MÊME</string>
-    <string name="modes_search_apps">RECHERCHER DES APPLIS...</string>
     <string name="modes_select_at_least_one_app">Choisissez au moins une appli pour enregistrer ce mode</string>
     <string name="modes_select_modes_to_unlock">CHOISISSEZ LES MODES À DÉVERROUILLER</string>
     <string name="modes_temporary_break">PAUSE TEMPORAIRE</string>
@@ -361,7 +352,6 @@
     </plurals>
     <string name="home_timed_label">%1$s · ENCORE %2$s · JUSQU\'À %3$s</string>
     <string name="home_by_schedule_until">PAR PLANNING · JUSQU\'À %s</string>
-    <string name="home_reenables_in">SE RÉACTIVE DANS %s</string>
     <plurals name="modes_app_count">
         <item quantity="one">%d appli</item>
         <item quantity="many">%d applis</item>
@@ -372,9 +362,6 @@
         <item quantity="many">• %1$s (%2$d modes restants)</item>
         <item quantity="other">• %1$s (%2$d modes restants)</item>
     </plurals>
-    <string name="modes_card_summary">%1$d APPLIS · %2$s</string>
-    <string name="modes_linked_to">LIÉ À : %s</string>
-    <string name="modes_paused_reenables_in">EN PAUSE · SE RÉACTIVE DANS %s</string>
     <string name="modes_paused_permanently">EN PAUSE · DÉFINITIVEMENT</string>
     <string name="modes_activate_named">ACTIVER %s</string>
     <string name="modes_equals_duration">= %s</string>
@@ -384,7 +371,6 @@
     <string name="modes_unlocks_limited_max">Déverrouille pour une durée limitée (max %s)</string>
     <string name="modes_will_reenable_in">SE RÉACTIVERA DANS %s</string>
     <string name="modes_will_reenable_in_capped">SE RÉACTIVERA DANS %s (LIMITÉ PAR LE TAG)</string>
-    <string name="editor_selected_count">SÉLECTIONNÉES (%d)</string>
     <plurals name="editor_used_by_other_modes">
         <item quantity="one">UTILISÉE PAR %d AUTRE MODE</item>
         <item quantity="many">UTILISÉE PAR %d AUTRES MODES</item>

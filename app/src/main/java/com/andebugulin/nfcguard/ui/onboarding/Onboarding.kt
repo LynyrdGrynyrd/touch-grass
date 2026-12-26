@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,10 +94,10 @@ fun needsOnboarding(context: Context): Boolean {
 }
 
 private fun markComplete(context: Context) {
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        .putBoolean(KEY_SEEN_ONBOARDING, true)
-        .putBoolean(KEY_SETUP_COMPLETE, true)
-        .apply()
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+        putBoolean(KEY_SEEN_ONBOARDING, true)
+        putBoolean(KEY_SETUP_COMPLETE, true)
+    }
 }
 
 /**

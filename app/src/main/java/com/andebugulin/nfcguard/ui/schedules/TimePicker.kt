@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +48,8 @@ fun ModernTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit
 ) {
-    var hour by rememberSaveable { mutableStateOf(initialHour) }
-    var minute by rememberSaveable { mutableStateOf(initialMinute) }
+    var hour by rememberSaveable { mutableIntStateOf(initialHour) }
+    var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
     var selectingHour by rememberSaveable { mutableStateOf(true) }
 
     fun step(delta: Int) {
@@ -103,7 +104,7 @@ fun ModernTimePickerDialog(
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
-                            String.format("%02d", hour),
+                            String.format(Locale.getDefault(Locale.Category.FORMAT), "%02d", hour),
                             fontSize = digitSize,
                             fontWeight = FontWeight.Bold,
                             color = if (selectingHour) Night else Cream,
@@ -121,7 +122,7 @@ fun ModernTimePickerDialog(
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
-                            String.format("%02d", minute),
+                            String.format(Locale.getDefault(Locale.Category.FORMAT), "%02d", minute),
                             fontSize = digitSize,
                             fontWeight = FontWeight.Bold,
                             color = if (!selectingHour) Night else Cream,

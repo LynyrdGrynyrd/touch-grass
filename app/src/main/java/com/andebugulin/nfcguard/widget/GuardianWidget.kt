@@ -17,6 +17,8 @@ import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.edit
+import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
 class GuardianWidget : AppWidgetProvider() {
@@ -51,12 +53,12 @@ class GuardianWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-        for (id in appWidgetIds) {
-            editor.remove("mode_index_$id")
-            editor.remove("duration_$id")
+        prefs.edit {
+            for (id in appWidgetIds) {
+                remove("mode_index_$id")
+                remove("duration_$id")
+            }
         }
-        editor.apply()
     }
 
     // ======================== Render ========================
@@ -193,14 +195,14 @@ class GuardianWidget : AppWidgetProvider() {
         val wPrefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
         val current = wPrefs.getInt("mode_index_$widgetId", 0)
         val next = (current + direction).mod(modes.size)
-        wPrefs.edit().putInt("mode_index_$widgetId", next).apply()
+        wPrefs.edit { putInt("mode_index_$widgetId", next) }
         refreshOne(context, widgetId)
     }
 
     private fun cycleDuration(context: Context, widgetId: Int) {
         val wPrefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
         val current = wPrefs.getInt("duration_$widgetId", 0)
-        wPrefs.edit().putInt("duration_$widgetId", (current + 1) % DURATIONS.size).apply()
+        wPrefs.edit { putInt("duration_$widgetId", (current + 1) % DURATIONS.size) }
         refreshOne(context, widgetId)
     }
 
@@ -293,10 +295,12 @@ class GuardianWidget : AppWidgetProvider() {
             } catch (_: Exception) { /* widget not placed, ignore */ }
         }
 
-        /** Format epoch millis as "HH:MM" in device local time */
+        /** Format epoch millis as "HH:mm:ss" in device local time. */
         private fun formatTime(epochMillis: Long): String {
             val cal = java.util.Calendar.getInstance().apply { timeInMillis = epochMillis }
-            return String.format("%02d:%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND))
+            return String.format(Locale.getDefault(Locale.Category.FORMAT), "%02d:%02d:%02d",
+                cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE),
+                cal.get(java.util.Calendar.SECOND))
         }
     }
 }

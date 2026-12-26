@@ -6,6 +6,7 @@ import com.andebugulin.nfcguard.sync.StateSyncer
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,7 +68,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
         }
         val next = if (candidate.puckStartedAt == starts) candidate else candidate.copy(puckStartedAt = starts)
         _state.value = next
-        prefs.edit().putString(APP_STATE_KEY, json.encodeToString(next)).apply()
+        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(next)) }
         StateSyncer.sync(appContext, oldState = previous, newState = next)
         return next
     }
@@ -120,7 +121,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
                 else m.copy(nfcTagId = null, nfcTagIds = m.effectiveNfcTagIds)
             }
         )
-        prefs.edit().putString(APP_STATE_KEY, json.encodeToString(migrated)).apply()
+        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(migrated)) }
         AppLogger.log("REPO", "Migrated $legacyCount mode(s) from legacy nfcTagId field")
         return migrated
     }

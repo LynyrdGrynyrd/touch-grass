@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.core.net.toUri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -148,7 +149,7 @@ fun InfoScreen(
                         modifier = Modifier.clickable(role = Role.Button) {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://github.com/LynyrdGrynyrd/touch-grass")
+                                "https://github.com/LynyrdGrynyrd/touch-grass".toUri()
                             )
                             context.startActivity(intent)
                         }

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import com.andebugulin.nfcguard.ui.components.FitText
 import com.andebugulin.nfcguard.ui.components.GuardianType
 import androidx.compose.ui.platform.testTag
+import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -259,7 +260,7 @@ fun SafeRegimeChallengeBody(
                     val minutes = totalSecondsLeft / 60
                     val seconds = totalSecondsLeft % 60
                     FitText(
-                        String.format("%d:%02d", minutes, seconds),
+                        String.format(Locale.getDefault(Locale.Category.FORMAT), "%d:%02d", minutes, seconds),
                         style = GuardianType.Countdown.copy(letterSpacing = 0.sp),
                         maxLines = 1,
                         color = if (inCheckPhase) GuardianTheme.WarningAccent else GuardianTheme.TextPrimary

@@ -115,7 +115,7 @@ fun ActivationOptionsDialog(
     onDismiss: () -> Unit,
     onActivate: (timedUntilMillis: Long?) -> Unit
 ) {
-    var selectedOption by remember { mutableStateOf(0) } // 0 = until schedule/tag, 1 = timed
+    var selectedOption by remember { mutableIntStateOf(0) } // 0 = until schedule/tag, 1 = timed
     var timedHours by remember { mutableStateOf("0") }
     var timedMinutes by remember { mutableStateOf("30") }
 
@@ -371,7 +371,7 @@ fun UnlockDurationDialog(
     }
 
     val initialOption = if (effectiveLimit != null) 1 else 0
-    var selectedOption by remember(effectiveLimit) { mutableStateOf(initialOption) }
+    var selectedOption by remember(effectiveLimit) { mutableIntStateOf(initialOption) }
 
     val defaultMins = if (effectiveLimit != null) minOf(5L, effectiveLimit) else 5L
     var timedHours by remember { mutableStateOf((defaultMins / 60).toString()) }

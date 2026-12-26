@@ -13,9 +13,13 @@ Set `ANDROID_HOME` to the Android SDK directory before running the packaging che
 
 ## Physical smoke test
 
+- On first launch, open **Quick tour** and return to setup. Check an explanation with TalkBack, grant one permission and confirm the progress count changes. Finish setup from **All controls → Settings & Permissions**.
 - Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
 - Select one nonessential test app. Pair a bare sticker and verify the app still opens. Lift the phone for a second, tap to block, check the app, lift and tap to unblock. Repeat from the unlocked launcher.
 - While focus is on, check that the selected apps match your choice. Verify the counter advances after one minute. Check **Today** after a blocked attempt and confirm the count agrees with Stats.
+- In overlay mode, choose **Go to home screen**. Reopen the blocked app and choose **Open Touch Grass**. Both buttons should leave the mode on. Repeat on a short screen with large text and confirm both buttons are reachable by scrolling.
+- In **Stats**, tap today and check the app breakdown. Switch to last week and back. Confirm the same weekday is selected and future dates cannot be selected.
+- Open an inactive mode in **Modes**, search for an app and select it. Check **Selected** after rotating the phone. Save, then check the app count and preview. Confirm an active mode cannot be edited.
 - Let the screen time out while the blocker is visible. Unlock and repeat the app check. Turn off the mode and confirm the timer vanishes. Restart the app with the mode on and check the start time is preserved.
 - On a separate scheduled mode, take a temporary NFC break longer than the remaining schedule. Check the app remains accessible after both deadlines.
 - Export a backup, preview it through Import config and cancel. Confirm the mode and tag counts and check that no session changed.

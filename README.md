@@ -6,9 +6,9 @@
 
 Touch Grass is an open-source, local-first Android focus app. Pair an ordinary NFC sticker or a DIY puck, pick distracting apps, tap to start a focus session, and tap the same puck again to stop it. No proprietary NFC hardware, subscription, account, or service required.
 
-![Touch Grass Home before pairing, with focus off, and during an active study session](assets/puck-states.png)
+![Touch Grass setup, focus modes and interactive weekly statistics](assets/touch-grass-flow.png)
 
-*Home screens rendered from the Android UI with sample app counts and activity.*
+*Android screens rendered with sample data. [See Home before and after pairing.](assets/puck-states.png)*
 
 This is an independent modified version of [nfcGuard](https://github.com/Andebugulin/nfcGuard), based on [v1.3.4](https://github.com/Andebugulin/nfcGuard/releases/tag/v1.3.4) at commit `8305f5e9187617a24357cc798b30293c00823170`. Thank you to Andrei Gulin and the original contributors. The [original MIT license](LICENSE) and [upstream README](UPSTREAM.md) are retained. Touch Grass is not affiliated with nfcGuard or Brick.
 
@@ -23,13 +23,17 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 
 You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test the bare sticker before mounting it. Metal and magnets can interfere with scanning.
 
-1. [Build and install the debug APK](#build-from-source). Open Touch Grass and review the permissions it requests. Grant usage access, overlay and the other permissions marked as required on your device.
-2. Choose **Set up my puck**. Pick one nonessential app you can easily test. Keep your launcher, phone and messaging apps available.
+1. [Build and install the debug APK](#build-from-source). Open Touch Grass. **Quick tour** explains how the puck works. Check the permission count and use the info buttons to see why each permission is needed. You can explore first and finish setup later in **All controls → Settings & Permissions**.
+2. Grant the required permissions and choose **Set up my puck**. Pick one nonessential app you can easily test. Keep your launcher, phone and messaging apps available.
 3. Choose **Continue to pairing**. If NFC is off, use **Open NFC settings**, enable NFC and return. Hold the sticker against the back of your unlocked phone. Pairing leaves focus off.
 4. At **Try the tap**, lift the phone away for at least a second, then tap again. Open your selected app and check that it is blocked. Lift and tap once more, then check that the app opens normally.
 5. Repeat from the unlocked Android home screen. If the tag works only inside Touch Grass, check which app Android opens for that tag.
 
 ## Read your Home screen
+
+![Home during a study session, All controls and the blocking overlay](assets/touch-grass-focus.png)
+
+*Android screens rendered with a sample study session.*
 
 - **Focus is on** appears once the blocker reports the current rules and required permissions are available. **Focus requested** means the app is still waiting for confirmation. Tap **Review missing permissions** if it appears.
 - The timer shows elapsed time since you activated the mode, including time the screen was off. Sessions started before this update may have no timer until the next tap cycle. If several pucks are active, Home shows the most recently started one with a known start time.
@@ -37,7 +41,15 @@ You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test 
 - Tap **Today** for statistics across all modes. The seven bars run from six days ago to today. Empty days have a short, dim mark.
 - Use **All controls** for schedules, tags, settings, and **Recover access**. A toggle mode needs one dedicated registered tag, unlimited unlock and no schedule. Regular modes can still use temporary unlocks.
 
+When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on. With accessibility force-close enabled, Android returns you to the launcher directly.
+
 Foreground app checks pause while the screen is off or no modes are active. Android alarms still handle scheduled work. The blocking overlay respects the screen timeout.
+
+## Review modes and activity
+
+- In **Modes**, tap the app count to see what a mode blocks or allows. To change an inactive mode, tap its pencil and use **Selected** to review your choices. You can remove entries marked **Unavailable on this phone**.
+- In **Stats**, tap a day to see which apps you tried to open, along with tag unlocks and recoveries. Tap **Last week** to see the same weekday. Comparisons use the same days of both weeks, so on Friday you’re comparing Monday through Friday.
+- Choose **Show all** to expand the lists for a single day or the week. Activity stays on the phone.
 
 ## Use the Android widget
 
@@ -45,7 +57,7 @@ Add Touch Grass from your launcher’s widget picker. Move between modes with th
 
 ## Back up your setup
 
-In **All controls → Settings → Export config**, save a JSON or YAML file somewhere private. It contains app and tag identifiers. Check that **Import config** shows the expected counts, then cancel the dialog to leave your setup untouched. Do this before switching signing keys or uninstalling.
+In **All controls → Settings & Permissions → Export config**, save a JSON or YAML file somewhere private. It contains app and tag identifiers. Check that **Import config** shows the expected counts, then cancel the dialog to leave your setup untouched. Do this before switching signing keys or uninstalling.
 
 - **Merge** adds new items and updates items with matching IDs.
 - **Replace** overwrites your modes, tags and schedules and clears the current session. Backups do not include running timers or statistics.

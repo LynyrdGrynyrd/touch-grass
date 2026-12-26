@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.andebugulin.nfcguard.widget.MeadowWidget
@@ -45,13 +46,13 @@ internal class MeadowPreferences(
 
     fun selectSeason(selection: MeadowSeason?) {
         if (selection == season) return
-        prefs.edit().putString(SEASON, selection?.name).apply()
+        prefs.edit { putString(SEASON, selection?.name) }
         refresh()
     }
 
     fun setMotionEnabled(enabled: Boolean) {
         if (motion == enabled) return
-        prefs.edit().putBoolean(MOTION, enabled).apply()
+        prefs.edit { putBoolean(MOTION, enabled) }
         motion = enabled
     }
 

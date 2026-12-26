@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -319,6 +321,7 @@ private fun PermissionRow(
     var expanded by rememberSaveable(name) { mutableStateOf(false) }
     val explanation = if (expanded) stringResource(R.string.tg_permission_hide)
         else stringResource(R.string.tg_permission_details, name)
+    val details = stringResource(if (expanded) R.string.tg_details_shown else R.string.tg_details_hidden)
     val largeText = LocalDensity.current.fontScale > 1.2f
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("permission:$name"),
@@ -329,7 +332,8 @@ private fun PermissionRow(
                 minMainWidth = if (largeText) 300.dp else 184.dp, spacing = 8.dp,
                 main = {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clickable(onClickLabel = explanation) { expanded = !expanded },
+                        .clickable(role = Role.Button, onClickLabel = explanation) { expanded = !expanded }
+                        .semantics { stateDescription = details },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Icon(icon, null, Modifier.size(20.dp), tint = GrassPalette.Lime)

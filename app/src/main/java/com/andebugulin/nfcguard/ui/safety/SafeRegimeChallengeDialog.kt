@@ -6,6 +6,8 @@ import com.andebugulin.nfcguard.ui.GuardianTheme
 import com.andebugulin.nfcguard.ui.TestTags
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -14,6 +16,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.andebugulin.nfcguard.ui.components.FitText
+import com.andebugulin.nfcguard.ui.components.GuardianType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -153,82 +163,140 @@ fun SafeRegimeChallengeBody(
         color = GuardianTheme.ButtonSecondary
     ) {
         Column(
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Default.Shield,
-                    contentDescription = null,
-                    tint = GuardianTheme.Warning,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    stringResource(R.string.home_safe_regime),
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp,
-                    fontSize = 18.sp,
-                    color = GuardianTheme.TextPrimary
-                )
+            // Give the response and exit controls first claim on the available height.
+            // The preview already lives inside the tour's scrolling page.
+            val details = if (cancelLabel == null) Modifier else {
+                val scroll = key(failed) { rememberScrollState() }
+                Modifier.weight(1f, fill = false).verticalScroll(scroll)
             }
-
-            // Action description
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = GuardianTheme.WarningBackground
+            Column(
+                modifier = details.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    actionDescription,
-                    fontSize = 11.sp,
-                    color = GuardianTheme.Warning,
-                    letterSpacing = 0.5.sp,
-                    modifier = Modifier.padding(12.dp),
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            if (failed) {
-                // FAILED STATE
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = GuardianTheme.ErrorDark
+                // Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Icon(
+                        Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = GuardianTheme.Warning,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        stringResource(R.string.home_safe_regime),
+                        modifier = Modifier.semantics { heading() },
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp,
+                        fontSize = 18.sp,
+                        color = GuardianTheme.TextPrimary
+                    )
+                }
+
+                if (failed) {
+                    // Announce the result above any long list of modes in the action description.
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = GuardianTheme.ErrorDark
                     ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = null,
-                            tint = GuardianTheme.ErrorText,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Text(
-                            stringResource(R.string.safety_challenge_failed),
-                            modifier = Modifier.testTag(TestTags.Challenge.FAILED),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            color = GuardianTheme.ErrorText,
-                            letterSpacing = 2.sp
-                        )
-                        Text(
-                            stringResource(R.string.safety_you_didnt_press_in_time),
-                            fontSize = 11.sp,
-                            color = GuardianTheme.ErrorText,
-                            letterSpacing = 0.5.sp,
-                            textAlign = TextAlign.Center
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                tint = GuardianTheme.ErrorText,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                stringResource(R.string.safety_challenge_failed),
+                                modifier = Modifier.testTag(TestTags.Challenge.FAILED).semantics {
+                                    if (cancelLabel != null) liveRegion = LiveRegionMode.Assertive
+                                },
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Black,
+                                color = GuardianTheme.ErrorText,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                stringResource(R.string.safety_you_didnt_press_in_time),
+                                fontSize = 11.sp,
+                                color = GuardianTheme.ErrorText,
+                                letterSpacing = 0.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 
+                // Action description
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = GuardianTheme.WarningBackground
+                ) {
+                    Text(
+                        actionDescription,
+                        fontSize = 11.sp,
+                        color = GuardianTheme.Warning,
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.padding(12.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                if (!failed) {
+                    // Big countdown
+                    val minutes = totalSecondsLeft / 60
+                    val seconds = totalSecondsLeft % 60
+                    FitText(
+                        String.format("%d:%02d", minutes, seconds),
+                        style = GuardianType.Countdown.copy(letterSpacing = 0.sp),
+                        maxLines = 1,
+                        color = if (inCheckPhase) GuardianTheme.WarningAccent else GuardianTheme.TextPrimary
+                    )
+
+                    // Progress
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = GuardianTheme.BackgroundSurface
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    1f - (totalSecondsLeft.toFloat() / totalDurationSeconds)
+                                },
+                                modifier = Modifier.fillMaxWidth().height(4.dp),
+                                color = GuardianTheme.ButtonPrimary,
+                                trackColor = GuardianTheme.ButtonDisabledContainer
+                            )
+                            Text(
+                                stringResource(R.string.safety_checks_passed, checksPassed),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = GuardianTheme.TextSecondary,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (failed) {
                 Button(
                     onClick = onFailedAction,
                     colors = ButtonDefaults.buttonColors(
@@ -236,72 +304,34 @@ fun SafeRegimeChallengeBody(
                         contentColor = GuardianTheme.TextPrimary
                     ),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 ) {
-                    Text(failedActionLabel, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(failedActionLabel, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                 }
             } else {
-                // ACTIVE CHALLENGE STATE
-
-                // Big countdown
-                val minutes = totalSecondsLeft / 60
-                val seconds = totalSecondsLeft % 60
-                Text(
-                    String.format("%d:%02d", minutes, seconds),
-                    fontSize = 56.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (inCheckPhase) GuardianTheme.WarningAccent else GuardianTheme.TextPrimary
-                )
-
-                // Progress
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = GuardianTheme.BackgroundSurface
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LinearProgressIndicator(
-                            progress = {
-                                1f - (totalSecondsLeft.toFloat() / totalDurationSeconds)
-                            },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = GuardianTheme.ButtonPrimary,
-                            trackColor = GuardianTheme.ButtonDisabledContainer
-                        )
-                        Text(
-                            stringResource(R.string.safety_checks_passed, checksPassed),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = GuardianTheme.TextSecondary,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-
                 // Check phase or wait phase
                 if (inCheckPhase) {
+                    // Focus once when the control appears. The ticking text is outside
+                    // the live region so it cannot interrupt the prompt every second.
+                    val respond = remember { FocusRequester() }
+                    if (cancelLabel != null) {
+                        LaunchedEffect(Unit) { respond.requestFocus() }
+                    }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = Color(0xFF332200)
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 stringResource(R.string.safety_press_now, cycleSecondsLeft),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Black,
-                                color = GuardianTheme.WarningAccent,
-                                letterSpacing = 2.sp
+                                fontSize = 14.sp, fontWeight = FontWeight.Black,
+                                textAlign = TextAlign.Center, color = GuardianTheme.WarningAccent
                             )
-
                             Button(
                                 onClick = onPress,
                                 colors = ButtonDefaults.buttonColors(
@@ -309,21 +339,19 @@ fun SafeRegimeChallengeBody(
                                     contentColor = Color.Black
                                 ),
                                 shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth().height(56.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    .focusRequester(respond)
                                     .testTag(TestTags.Challenge.PRESS)
+                                    .semantics {
+                                        if (cancelLabel != null) liveRegion = LiveRegionMode.Assertive
+                                    }
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.TouchApp, null, modifier = Modifier.size(24.dp))
-                                    Text(
-                                        stringResource(R.string.safety_im_here),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 2.sp
-                                    )
-                                }
+                                Text(
+                                    stringResource(R.string.safety_im_here),
+                                    fontSize = 16.sp, fontWeight = FontWeight.Black,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
@@ -358,12 +386,12 @@ fun SafeRegimeChallengeBody(
                 if (cancelLabel != null) {
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.testTag(TestTags.Challenge.GIVE_UP),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.Challenge.GIVE_UP),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = GuardianTheme.TextSecondary
                         )
                     ) {
-                        Text(cancelLabel, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Text(cancelLabel, textAlign = TextAlign.Center, fontSize = 14.sp)
                     }
                 }
             }

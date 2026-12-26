@@ -1,0 +1,4 @@
+<resources>
+    <string name="tg_details_shown" translatable="false">Details shown</string>
+    <string name="tg_details_hidden" translatable="false">Details hidden</string>
+</resources>

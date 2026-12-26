@@ -22,8 +22,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.TextStyle
-import com.andebugulin.nfcguard.ui.components.FitText
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.andebugulin.nfcguard.ui.components.ButtonKind
+import com.andebugulin.nfcguard.ui.components.GuardianButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +38,7 @@ import kotlinx.coroutines.launch
 import com.andebugulin.nfcguard.ui.components.ScreenHeader
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.vector.ImageVector
-import com.andebugulin.nfcguard.ui.components.InfoDisclosure
+import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.GuardianType
 
 
@@ -139,7 +145,7 @@ fun InfoScreen(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = GuardianTheme.BackgroundSurface,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier.clickable(role = Role.Button) {
                             val intent = android.content.Intent(
                                 android.content.Intent.ACTION_VIEW,
                                 android.net.Uri.parse("https://github.com/LynyrdGrynyrd/touch-grass")
@@ -147,58 +153,54 @@ fun InfoScreen(
                             context.startActivity(intent)
                         }
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Box(modifier = Modifier.size(32.dp)) {
-                                GitHubOctocat(modifier = Modifier.size(32.dp))
-                            }
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    stringResource(R.string.info_star_on_github),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GuardianTheme.TextPrimary,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    stringResource(R.string.info_support_the_project),
-                                    fontSize = 10.sp,
-                                    color = GuardianTheme.TextSecondary,
-                                    letterSpacing = 0.5.sp
-                                )
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = GuardianTheme.BackgroundPrimary
-                            ) {
+                        AdaptiveRow(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            minMainWidth = 206.dp,
+                            main = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = GuardianTheme.IconPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        GITHUB_STARS_LABEL,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = GuardianTheme.TextPrimary,
-                                        letterSpacing = 0.5.sp
-                                    )
+                                    GitHubOctocat(modifier = Modifier.size(32.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            stringResource(R.string.info_star_on_github),
+                                            style = GuardianType.Title, color = GuardianTheme.TextPrimary
+                                        )
+                                        Text(
+                                            stringResource(R.string.info_support_the_project),
+                                            style = GuardianType.Body, color = GuardianTheme.TextSecondary
+                                        )
+                                    }
+                                }
+                            },
+                            trailing = {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = GuardianTheme.BackgroundPrimary
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = GuardianTheme.IconPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            GITHUB_STARS_LABEL,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = GuardianTheme.TextPrimary,
+                                            letterSpacing = 0.5.sp
+                                        )
+                                    }
                                 }
                             }
-                        }
+                        )
                     }
                 }
 
@@ -228,14 +230,15 @@ fun InfoScreen(
                                 Column {
                                     Text(
                                         stringResource(R.string.info_report_a_problem),
-                                        fontSize = 12.sp,
+                                        modifier = Modifier.semantics { heading() },
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = GuardianTheme.TextPrimary,
                                         letterSpacing = 1.sp
                                     )
                                     Text(
                                         stringResource(R.string.tg_blank_issue_hint),
-                                        fontSize = 10.sp,
+                                        fontSize = 13.sp,
                                         color = GuardianTheme.TextSecondary,
                                         letterSpacing = 0.5.sp
                                     )
@@ -245,83 +248,38 @@ fun InfoScreen(
                             // Log count
                             Text(
                                 pluralStringResource(R.plurals.info_events_logged, logCount, logCount),
-                                fontSize = 10.sp,
+                                fontSize = 13.sp,
                                 color = GuardianTheme.TextTertiary,
                                 letterSpacing = 0.5.sp
                             )
 
-                            // Primary action: Open GitHub Issue
-                            Button(
+                            GuardianButton(
+                                label = stringResource(R.string.tg_blank_issue),
                                 onClick = { AppLogger.openGitHubIssue(context) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GuardianTheme.ButtonPrimary,
-                                    contentColor = GuardianTheme.ButtonPrimaryText
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.BugReport,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                FitText(
-                                    stringResource(R.string.tg_blank_issue),
-                                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                                    maxLines = 1
-                                )
-                            }
-
-                            // Secondary actions row
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
-                            ) {
-                                // Save log file
-                                OutlinedButton(
-                                    onClick = { sharePreview = AppLogger.buildFullReport(context) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = GuardianTheme.TextPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier.weight(1f).height(40.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Save,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    FitText(
-                                        stringResource(R.string.tg_share_summary),
-                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
-                                        maxLines = 1
-                                    )
-                                }
+                            )
 
-                                // View logs
-                                OutlinedButton(
-                                    onClick = { showLogViewer = true },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = GuardianTheme.TextPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    FitText(
-                                        stringResource(R.string.info_view),
-                                        style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
-                                        maxLines = 1
-                                    )
+                            GuardianButton(
+                                label = stringResource(R.string.tg_share_summary),
+                                onClick = { sharePreview = AppLogger.buildFullReport(context) },
+                                kind = ButtonKind.Secondary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            val viewLabel = stringResource(R.string.info_view)
+                            val logLabel = stringResource(R.string.info_event_log_count, logCount)
+                            GuardianButton(
+                                label = viewLabel,
+                                onClick = { showLogViewer = true },
+                                kind = ButtonKind.Secondary,
+                                modifier = Modifier.fillMaxWidth().semantics {
+                                    contentDescription = "$viewLabel $logLabel"
                                 }
-                            }
+                            )
 
                             // Clear logs
                             TextButton(
+                                modifier = Modifier.heightIn(min = 48.dp),
                                 onClick = {
                                     AppLogger.clear()
                                     logCount = 1  // stringResource(R.string.info_logs_cleared) entry
@@ -341,8 +299,7 @@ fun InfoScreen(
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     stringResource(R.string.info_clear_logs),
-                                    fontSize = 10.sp,
-                                    letterSpacing = 1.sp
+                                    style = GuardianType.Body
                                 )
                             }
 
@@ -390,6 +347,7 @@ fun InfoScreen(
                         ) {
                             Text(
                                 stringResource(R.string.info_how_blocking_works),
+                                modifier = Modifier.semantics { heading() },
                                 style = GuardianType.Label,
                                 color = GuardianTheme.TextSecondary
                             )
@@ -439,6 +397,7 @@ fun InfoScreen(
                         ) {
                             Text(
                                 stringResource(R.string.info_open_source),
+                                modifier = Modifier.semantics { heading() },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = GuardianTheme.TextSecondary,
@@ -468,7 +427,7 @@ fun InfoScreen(
         AlertDialog(
             onDismissRequest = { sharePreview = null },
             title = { Text(stringResource(R.string.tg_share_preview)) },
-            text = { Text(summary) },
+            text = { Text(summary, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = {
                     sharePreview = null
@@ -521,6 +480,7 @@ fun LogViewerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 if (logText.isBlank()) {
                     Text(
@@ -532,18 +492,18 @@ fun LogViewerDialog(
                 } else {
                     Text(
                         logText,
-                        fontSize = 9.sp,
+                        fontSize = 13.sp,
                         color = GuardianTheme.TextPrimary,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = 0.sp,
-                        lineHeight = 14.sp,
-                        modifier = Modifier.verticalScroll(rememberScrollState())
+                        lineHeight = 18.sp
                     )
                 }
             }
         },
         confirmButton = {
             Button(
+                modifier = Modifier.heightIn(min = 48.dp),
                 onClick = onShareFile,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = GuardianTheme.ButtonPrimary,
@@ -564,10 +524,7 @@ fun LogViewerDialog(
     )
 }
 
-/**
- * One enforcement strategy: its name, a one-line summary, and the paragraph of
- * detail behind an (i). The two of these replace ~150 lines of stacked cards.
- */
+/** The entire named row opens details, with a distinct focus target for each method. */
 @Composable
 private fun BlockingMethodRow(
     icon: ImageVector,
@@ -575,26 +532,35 @@ private fun BlockingMethodRow(
     summary: String,
     detail: String
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val status = stringResource(if (expanded) R.string.tg_details_shown else R.string.tg_details_hidden)
+    val action = stringResource(if (expanded) R.string.tg_permission_hide else R.string.common_more_information)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = GuardianTheme.BackgroundPrimary
     ) {
-        InfoDisclosure(detail = detail, modifier = Modifier.padding(12.dp)) {
+        Column {
             Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = action) { expanded = !expanded }
+                    .semantics { stateDescription = status }
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = GuardianTheme.TextPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(name, style = GuardianType.Label, color = GuardianTheme.TextPrimary)
+                Icon(icon, null, Modifier.size(18.dp), tint = GuardianTheme.TextPrimary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(name, style = GuardianType.Label, color = GuardianTheme.TextPrimary)
+                    Text(summary, style = GuardianType.Body, color = GuardianTheme.TextSecondary)
+                }
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    null, tint = GuardianTheme.IconPrimary)
             }
-            Spacer(Modifier.height(4.dp))
-            Text(summary, style = GuardianType.EmptyHint, color = GuardianTheme.TextSecondary)
+            if (expanded) {
+                Text(detail, style = GuardianType.Body, color = GuardianTheme.TextSecondary,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+            }
         }
     }
 }
@@ -615,7 +581,8 @@ fun InfoSection(
         ) {
             Text(
                 title,
-                fontSize = 11.sp,
+                modifier = Modifier.semantics { heading() },
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = GuardianTheme.TextSecondary,
                 letterSpacing = 1.sp

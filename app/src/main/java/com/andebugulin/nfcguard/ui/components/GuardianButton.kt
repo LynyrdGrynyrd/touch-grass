@@ -1,16 +1,19 @@
 package com.andebugulin.nfcguard.ui.components
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.andebugulin.nfcguard.ui.GuardianTheme
 
 /** Emphasis levels, mapped to the existing button tokens. */
@@ -25,17 +28,7 @@ enum class ButtonKind {
     Destructive
 }
 
-/**
- * The app's button.
- *
- * `Button(colors = …, shape = RoundedCornerShape(16.dp), modifier = .height(48.dp))`
- * with an all-caps `Text` inside appeared at essentially every call site; the
- * rounded corners and the disabled-state colours were the parts most often
- * dropped by accident.
- *
- * The label is always one line: it shrinks to fit rather than wrapping or
- * clipping ("GRAN") when a narrow screen or a large font leaves it short of room.
- */
+/** A 48dp minimum target that grows with the full, user-scaled label. */
 @Composable
 fun GuardianButton(
     label: String,
@@ -45,14 +38,14 @@ fun GuardianButton(
     enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(16.dp)
-    // Material's default 24dp a side left GRANT 44dp of a 92dp button.
+    val labelStyle = GuardianType.Label.copy(fontSize = 14.sp, lineHeight = 20.sp)
     val padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 
     if (kind == ButtonKind.Secondary) {
         OutlinedButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = modifier.height(48.dp),
+            modifier = modifier.heightIn(min = 48.dp),
             shape = shape,
             contentPadding = padding,
             border = BorderStroke(1.dp, SolidColor(GuardianTheme.BorderUnfocused)),
@@ -61,7 +54,7 @@ fun GuardianButton(
                 disabledContentColor = GuardianTheme.ButtonDisabledText
             )
         ) {
-            FitText(label, style = GuardianType.Label, maxLines = 1)
+            Text(label, style = labelStyle, textAlign = TextAlign.Center)
         }
         return
     }
@@ -69,7 +62,7 @@ fun GuardianButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = shape,
         contentPadding = padding,
         colors = ButtonDefaults.buttonColors(
@@ -85,6 +78,6 @@ fun GuardianButton(
             disabledContentColor = GuardianTheme.ButtonDisabledText
         )
     ) {
-        FitText(label, style = GuardianType.Label, maxLines = 1)
+        Text(label, style = labelStyle, textAlign = TextAlign.Center)
     }
 }

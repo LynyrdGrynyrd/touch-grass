@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,7 +68,7 @@ internal enum class RitualPreset(
 ) {
     WORK(R.string.ritual_work, R.string.ritual_work_note, Icons.Default.Work, Lime,
         RitualWindow((1..5).toSet(), 9 * 60, 12 * 60)),
-    STUDY(R.string.ritual_study, R.string.ritual_study_note, Icons.Default.MenuBook, Amber,
+    STUDY(R.string.ritual_study, R.string.ritual_study_note, Icons.AutoMirrored.Filled.MenuBook, Amber,
         RitualWindow((1..5).toSet(), 16 * 60, 17 * 60)),
     FAMILY(R.string.ritual_family, R.string.ritual_family_note, Icons.Default.Favorite, Coral,
         RitualWindow((1..7).toSet(), 18 * 60, 20 * 60)),
@@ -239,7 +240,9 @@ internal fun RitualForm(
             RitualReview(draft, valid)
             if (failed) Text(stringResource(R.string.ritual_error),
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Coral)
-            PuckButton(stringResource(if (scheduled) R.string.ritual_save_both else R.string.ritual_save),
+            val saveLabel = if (scheduled) R.string.ritual_save_both else R.string.ritual_save
+            PuckButton(
+                text = stringResource(saveLabel),
                 onClick = {
                     if (!saving) {
                         saving = true
@@ -248,7 +251,10 @@ internal fun RitualForm(
                             failed = !success
                         }
                     }
-                }, modifier = Modifier.testTag("ritual:save"), enabled = valid && !saving)
+                },
+                modifier = Modifier.testTag("ritual:save"),
+                enabled = valid && !saving
+            )
         }
     }
     pickingEnd?.let { isEnd ->

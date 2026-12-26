@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.data.AppStateRepository
@@ -26,6 +27,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
 
 /**
  * The service's own lifecycle — the part of `BlockerService` its collaborators'
@@ -57,6 +59,13 @@ class BlockerServiceLifecycleTest {
     @Before fun setUp() {
         resetAppStateRepository()
         grantOverlayPermission()
+        if (Build.VERSION.SDK_INT < 33) {
+            // AndroidX uses a signature permission for non-exported receivers
+            // on older Android versions. Robolectric doesn't grant the app its
+            // own permission at install time. check-release.sh checks both
+            // declarations in the packaged app.
+            shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        }
     }
 
     /** The extras exactly as `BlockerService.start` writes them. */
@@ -122,6 +131,7 @@ class BlockerServiceLifecycleTest {
         assertEquals(before, receivers())
     }
 
+    @Config(sdk = [26, 29, 33, 34])
     @Test fun `creating the service goes to the foreground with a notification`() {
         val controller = Robolectric.buildService(BlockerService::class.java).create()
 

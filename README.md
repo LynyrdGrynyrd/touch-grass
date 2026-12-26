@@ -6,9 +6,9 @@
 
 Touch Grass is an open-source, local-first Android focus app. Pair an ordinary NFC sticker or a DIY puck, pick distracting apps, tap to start a focus session, and tap the same puck again to stop it. No proprietary NFC hardware, subscription, account, or service required.
 
-![Touch Grass setup, focus modes and interactive weekly statistics](assets/touch-grass-flow.png)
+![A confirmed tap, the app being blocked and a completed session](assets/touch-grass-taps.png)
 
-*Android screens rendered with sample data. [See Home before and after pairing.](assets/puck-states.png)*
+*Android screens with sample data. [See setup, modes and weekly activity.](assets/touch-grass-flow.png)*
 
 This is an independent modified version of [nfcGuard](https://github.com/Andebugulin/nfcGuard), based on [v1.3.4](https://github.com/Andebugulin/nfcGuard/releases/tag/v1.3.4) at commit `8305f5e9187617a24357cc798b30293c00823170`. Thank you to Andrei Gulin and the original contributors. The [original MIT license](LICENSE) and [upstream README](UPSTREAM.md) are retained. Touch Grass is not affiliated with nfcGuard or Brick.
 
@@ -26,20 +26,23 @@ You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test 
 1. [Build and install the debug APK](#build-from-source). Open Touch Grass. **Quick tour** explains how the puck works. Check the permission count and use the info buttons to see why each permission is needed. You can explore first and finish setup later in **All controls → Settings & Permissions**.
 2. Grant the required permissions and choose **Set up my puck**. Pick one nonessential app you can easily test. Keep your launcher, phone and messaging apps available.
 3. Choose **Continue to pairing**. If NFC is off, use **Open NFC settings**, enable NFC and return. Hold the sticker against the back of your unlocked phone. Pairing leaves focus off.
-4. At **Try the tap**, lift the phone away for at least a second, then tap again. Open your selected app and check that it is blocked. Lift and tap once more, then check that the app opens normally.
+4. At **Try the tap**, lift the phone away for at least a second, then tap again. After **Focus is on** appears, try the suggested app. Look for the blocking screen or a return to the launcher. Come back to Touch Grass and tap again. Reopen the app to verify that access returned. **Done** leaves the guide without changing focus.
 5. Repeat from the unlocked Android home screen. If the tag works only inside Touch Grass, check which app Android opens for that tag.
+
+[See the optional first-tap guide.](assets/touch-grass-trial.png)
 
 ## Read your Home screen
 
-![Home during a study session, All controls and the blocking overlay](assets/touch-grass-focus.png)
-
-*Android screens rendered with a sample study session.*
-
 - **Focus is on** appears once the blocker reports the current rules and required permissions are available. **Focus requested** means the app is still waiting for confirmation. Tap **Review missing permissions** if it appears.
+- A confirmed tap gives a short Android haptic when the app is in the foreground and system settings allow it. The first twelve confirmed puck sessions you finish with a tap each add a flower. Taking a day off keeps every flower. Progress is a local count outside your configuration backup.
 - The timer shows elapsed time since you activated the mode, including time the screen was off. Sessions started before this update may have no timer until the next tap cycle. If several pucks are active, Home shows the most recently started one with a known start time.
 - Tap the app count to see what this mode blocks or allows. If other modes are active, Home lists them by name. Tap the list for details in **All controls**.
 - Tap **Today** for statistics across all modes. The seven bars run from six days ago to today. Empty days have a short, dim mark.
 - Use **All controls** for schedules, tags, settings, and **Recover access**. A toggle mode needs one dedicated registered tag, unlimited unlock and no schedule. Regular modes can still use temporary unlocks.
+
+If you lose your sticker, choose **Can’t find your puck?** under the active puck or **All controls → Recover access**. Review the modes that will turn off and the challenge duration. Leave the tag list unchecked to keep every sticker. Cancelling the challenge keeps the original choices.
+
+When a mode blocks an app, the overlay lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
 
 When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on. With accessibility force-close enabled, Android returns you to the launcher directly.
 

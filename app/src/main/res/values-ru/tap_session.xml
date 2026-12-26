@@ -10,6 +10,7 @@
     <string name="tg_done">Готово</string>
     <string name="tap_flower">Новый цветок на лугу</string>
     <string name="tap_completed">Ваш луг цветёт</string>
+    <string name="meadow_found_hare">На луг прискакал белый заяц</string>
     <string name="meadow_found_fox">На лугу поселился лисёнок</string>
     <string name="meadow_found_mushrooms">Выросли пятнистые грибы</string>
     <string name="meadow_found_creek">По лугу вьётся ручей</string>

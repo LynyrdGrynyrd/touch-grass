@@ -126,11 +126,9 @@ internal fun TapBanner(
         TapStage.ENDED, TapStage.CANCELLED -> when {
             item.remaining.isNotEmpty() -> stringResource(R.string.tap_remaining, item.remaining.joinToString())
             item.stage == TapStage.CANCELLED -> stringResource(R.string.home_no_modes_are_active)
-            completedSessions > MeadowMilestone.BLOOM.sessions -> {
-                val discovery = MeadowMilestone.latest(completedSessions)
-                stringResource(if (discovery?.sessions == completedSessions) discovery.discovery else R.string.tap_completed)
-            }
-            else -> stringResource(R.string.tap_flower)
+            else -> stringResource(MeadowMilestone.discoveryAt(completedSessions) ?:
+                if (completedSessions in 1..MeadowMilestone.BLOOM.sessions) R.string.tap_flower
+                else R.string.tap_completed)
         }
         TapStage.NEEDS_ACCESS -> stringResource(R.string.tg_permissions_hint)
         TapStage.UNCONFIRMED -> stringResource(R.string.tap_check)

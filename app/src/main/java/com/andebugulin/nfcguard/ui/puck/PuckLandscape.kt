@@ -53,8 +53,8 @@ internal fun confirmedDaylight(modeId: String?, active: Boolean, stopping: Boole
 }
 
 /**
- * A brief flight on a new focus state, flower or season. The only opt-in entry
- * animation is for previews. Home can be reopened without replaying an old tap.
+ * A brief flight on a new focus state, flower or season. Only previews and fresh
+ * recaps play on entry. Home can be reopened without replaying an old tap.
  * Compose scales both the transition and the flight by Android's animation scale.
  */
 @Composable
@@ -63,7 +63,8 @@ internal fun PuckLandscape(
     completedSessions: Int = 0,
     season: MeadowSeason = LocalMeadowSeason.current,
     motion: Boolean = LocalMeadowMotion.current,
-    playOnEntry: Boolean = false
+    playOnEntry: Boolean = false,
+    describeScene: Boolean = !playOnEntry
 ) {
     val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -78,7 +79,7 @@ internal fun PuckLandscape(
     }
     val milestone = MeadowMilestone.latest(completedSessions)
     val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f).then(
-        if (!playOnEntry && (milestone != null || details.hare)) {
+        if (describeScene && (milestone != null || details.hare)) {
             val discovery = milestone?.let { stringResource(it.label(daylight)) }.orEmpty()
             val visitor = if (details.hare) stringResource(R.string.meadow_hare) else ""
             val description = stringResource(R.string.meadow_art,
@@ -98,6 +99,11 @@ internal fun PuckLandscape(
     val phase = remember { Animatable(1f) }
     // One animation for all movement. Read its value during drawing only.
     val first = remember { Entry(playOnEntry) }
+    // The recap consumes playOnEntry after its first composition. Keep the hop
+    // for this flight only, even if focus or the season changes at five sessions.
+    val welcomeHare = remember(daylight, completedSessions, season) {
+        playOnEntry && completedSessions == MeadowDetails.FIRST_HARE
+    }
     LaunchedEffect(daylight, completedSessions, season) {
         if (first.skip) {
             first.skip = false
@@ -106,7 +112,7 @@ internal fun PuckLandscape(
         phase.snapTo(0f)
         phase.animateTo(1f, tween(MEADOW_MOTION_MILLIS, easing = LinearEasing))
     }
-    Canvas(modifier) { drawMeadowFrame(season, light.value, growth.value, phase.value, details) }
+    Canvas(modifier) { drawMeadowFrame(season, light.value, growth.value, phase.value, details, welcomeHare) }
 }
 
 private class Entry(playOnEntry: Boolean) {
@@ -125,7 +131,8 @@ internal fun DrawScope.drawPuckLandscape(
 /** Deterministic artwork on a 360 × 164 grid. Light and phase are fractions, growth is the session count. */
 internal fun DrawScope.drawMeadowFrame(
     season: MeadowSeason, light: Float, growth: Float, phase: Float,
-    details: MeadowDetails = MeadowDetails.Still
+    details: MeadowDetails = MeadowDetails.Still,
+    welcomeHare: Boolean = false
 ) {
     val time = if (phase > 0f && phase < 1f) phase else 0f
     val angle = time * TURN
@@ -138,7 +145,7 @@ internal fun DrawScope.drawMeadowFrame(
             if (season == MeadowSeason.WINTER) drawPeaks(colors, light)
             drawMeadow(light, colors, season)
             drawCreek(growth, light, angle)
-            if (details.hare) drawHare(light, angle)
+            if (details.hare) drawHare(light, angle, welcomeHare)
             if (details.hillside) {
                 translate(31f, -8f) {
                     scale(.84f, pivot = Offset(261f, 111f)) { drawFox(growth, light, angle) }
@@ -149,7 +156,7 @@ internal fun DrawScope.drawMeadowFrame(
             drawGrass(light, colors, wind)
             drawWildflowers(growth, light, angle)
             drawMushrooms(growth, light, wind)
-            drawVisitors(season, light, angle, growth, details.dusk)
+            drawVisitors(season, light, angle, growth, details)
         }
     }
 }

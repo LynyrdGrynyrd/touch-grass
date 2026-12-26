@@ -10,6 +10,7 @@
     <string name="tg_done">Listo</string>
     <string name="tap_flower">Una flor nueva en tu prado</string>
     <string name="tap_completed">Tu prado está en flor</string>
+    <string name="meadow_found_hare">Una liebre blanca llegó de un salto</string>
     <string name="meadow_found_fox">Un zorrito se ha instalado en tu prado</string>
     <string name="meadow_found_mushrooms">Han brotado setas con manchas</string>
     <string name="meadow_found_creek">Un arroyo serpentea por tu prado</string>

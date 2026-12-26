@@ -56,13 +56,16 @@ internal fun DrawScope.drawDew(angle: Float) {
 }
 
 /** A white hare peers through the tall flowers, then listens to the wind. */
-internal fun DrawScope.drawHare(light: Float, angle: Float) {
+internal fun DrawScope.drawHare(light: Float, angle: Float, welcome: Boolean) {
     val winter = lerp(Color(0xFFD8E8F1), Color(0xFFFFF3D7), light)
     val shadow = lerp(Color(0xFF8DABCB), Color(0xFFDDAC8F), light)
     val ink = Color(0xFF393046)
     val breath = sin(angle * 2f)
-    translate(34f, 102f) {
-        drawOval(Color(0x63232531), Offset(-18f, -4f), Size(34f, 7f))
+    // One small hop, with the shadow staying on the grass as the ears lift.
+    val progress = if (welcome) ((angle / TURN - .08f) / .16f).coerceIn(0f, 1f) else 0f
+    val lift = 4f * progress * (1f - progress)
+    drawOval(Color(0x63232531), Offset(16f + 4f * lift, 98f), Size(34f - 8f * lift, 7f))
+    translate(34f, 102f - 9f * lift) {
         drawCircle(winter, 5.2f, Offset(-15f, -7f))
         drawOval(shadow, Offset(-15f, -20f), Size(25f, 21f))
         drawOval(winter, Offset(-12f, -22f - breath), Size(23f, 22f + breath))
@@ -73,7 +76,7 @@ internal fun DrawScope.drawHare(light: Float, angle: Float) {
                 for (side in -1..1 step 2) {
                     val twist = cos(angle * 2f + side)
                     translate(4f * side, -6f) {
-                        rotate(side * (18f + twist * twist * twist * 13f), Offset.Zero) {
+                        rotate(side * (18f + twist * twist * twist * 13f - 8f * lift), Offset.Zero) {
                             drawOval(winter, Offset(-4.3f, -19f), Size(8.6f, 21f))
                             drawOval(Color(0xFFF2978A), Offset(-2.4f, -16f), Size(4.8f, 17f))
                         }

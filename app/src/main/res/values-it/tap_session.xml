@@ -10,6 +10,7 @@
     <string name="tg_done">Fine</string>
     <string name="tap_flower">Un nuovo fiore nel tuo prato</string>
     <string name="tap_completed">Il tuo prato è in fiore</string>
+    <string name="meadow_found_hare">È arrivata una lepre bianca</string>
     <string name="meadow_found_fox">È arrivata una volpe</string>
     <string name="meadow_found_mushrooms">Sono spuntati funghi a macchie</string>
     <string name="meadow_found_creek">Un ruscello attraversa il tuo prato</string>

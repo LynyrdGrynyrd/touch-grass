@@ -10,6 +10,7 @@
     <string name="tg_done">Terminé</string>
     <string name="tap_flower">Une nouvelle fleur dans votre prairie</string>
     <string name="tap_completed">Votre prairie est en fleurs</string>
+    <string name="meadow_found_hare">Un lièvre blanc est arrivé en bondissant</string>
     <string name="meadow_found_fox">Un renardeau s’est installé</string>
     <string name="meadow_found_mushrooms">Des champignons tachetés ont poussé</string>
     <string name="meadow_found_creek">Un ruisseau serpente dans votre prairie</string>

@@ -10,6 +10,7 @@
     <string name="tg_done">Fertig</string>
     <string name="tap_flower">Eine neue Blume auf deiner Wiese</string>
     <string name="tap_completed">Deine Wiese blüht</string>
+    <string name="meadow_found_hare">Ein weißer Hase ist vorbeigehoppelt</string>
     <string name="meadow_found_fox">Ein kleiner Fuchs ist eingezogen</string>
     <string name="meadow_found_mushrooms">Gefleckte Pilze sind gewachsen</string>
     <string name="meadow_found_creek">Ein Bach schlängelt sich durch deine Wiese</string>

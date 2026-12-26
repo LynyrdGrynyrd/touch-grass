@@ -10,6 +10,7 @@
     <string name="tg_done">Bitti</string>
     <string name="tap_flower">Çayırında yeni bir çiçek</string>
     <string name="tap_completed">Çayırın çiçek açtı</string>
+    <string name="meadow_found_hare">Beyaz bir kır tavşanı zıplayarak geldi</string>
     <string name="meadow_found_fox">Küçük bir tilki geldi</string>
     <string name="meadow_found_mushrooms">Benekli mantarlar çıktı</string>
     <string name="meadow_found_creek">Çayırından bir dere akıyor</string>

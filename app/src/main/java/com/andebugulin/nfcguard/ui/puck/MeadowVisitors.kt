@@ -100,15 +100,17 @@ private fun DrawScope.butterflies(season: MeadowSeason, light: Float, angle: Flo
     )
 }
 
-private fun DrawScope.fireflies(dark: Float, angle: Float, growth: Float, dusk: Boolean) {
-    repeat(if (dusk) 16 else 10) { i ->
+private fun DrawScope.fireflies(dark: Float, angle: Float, growth: Float, details: MeadowDetails) {
+    repeat(if (details.dusk) 16 else 10) { i ->
         val offset = i * 2.4f
         val drift = angle + offset
         val glow = .6f + .4f * cos(2 * angle + offset)
         val x = 23f + (i * 43) % 72 + 12f * sin(drift)
         val y = 61f + (i * 31) % 60 + 9f * cos(drift) + 4f * sin(drift * 3)
         val clearance = 22f * MeadowMilestone.FOX.reveal(growth)
-        val center = Offset(if (i % 2 == 0) x else 360f - x + clearance * (x / 100f), y)
+        // Leave the visiting hare's face and ears clear throughout its hop.
+        val left = if (details.hare) 54f + x * .63f else x
+        val center = Offset(if (i % 2 == 0) left else 360f - x + clearance * (x / 100f), y)
         val radius = if (i % 3 == 0) 2.3f else 1.5f
         val alpha = glow * dark
         drawCircle(lantern, radius * 5.5f, center, alpha * .07f)
@@ -119,8 +121,8 @@ private fun DrawScope.fireflies(dark: Float, angle: Float, growth: Float, dusk: 
 }
 
 internal fun DrawScope.drawVisitors(
-    season: MeadowSeason, light: Float, angle: Float, growth: Float, dusk: Boolean
+    season: MeadowSeason, light: Float, angle: Float, growth: Float, details: MeadowDetails
 ) {
-    if (light < 1f || dusk) fireflies(if (dusk) 1f else 1f - light, angle, growth, dusk)
+    if (light < 1f || details.dusk) fireflies(if (details.dusk) 1f else 1f - light, angle, growth, details)
     if (light > 0f) butterflies(season, light, angle, growth)
 }

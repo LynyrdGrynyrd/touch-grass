@@ -9,6 +9,7 @@
     <string name="meadow_aurora" translatable="false">Northern lights</string>
     <string name="meadow_found_mushrooms">Spotted mushrooms have sprung up</string>
     <string name="meadow_found_creek">A creek now winds through your meadow</string>
+    <string name="meadow_found_hare">A white hare hopped in</string>
     <string name="meadow_found_fox">A little fox has moved in</string>
     <string name="meadow_found_bridge">A lantern bridge spans your creek</string>
     <string name="meadow_found_sky">Rainbows by day, northern lights by night</string>

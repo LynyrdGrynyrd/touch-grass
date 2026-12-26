@@ -10,6 +10,7 @@
     <string name="tg_done">完了</string>
     <string name="tap_flower">草原に新しい花が咲きました</string>
     <string name="tap_completed">草原は花盛りです</string>
+    <string name="meadow_found_hare">白い野ウサギがぴょんとやってきました</string>
     <string name="meadow_found_fox">小さなキツネが仲間入りしました</string>
     <string name="meadow_found_mushrooms">まだら模様のキノコが生えました</string>
     <string name="meadow_found_creek">草原に小川が流れています</string>

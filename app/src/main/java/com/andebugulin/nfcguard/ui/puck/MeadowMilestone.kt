@@ -25,6 +25,13 @@ internal enum class MeadowMilestone(
 
     companion object {
         fun latest(count: Int) = entries.lastOrNull { count >= it.sessions }
+
+        /** The hare visits again, but only the first visit earns a greeting. */
+        @StringRes
+        fun discoveryAt(count: Int): Int? = when (count) {
+            MeadowDetails.FIRST_HARE -> R.string.meadow_found_hare
+            else -> entries.firstOrNull { it.sessions == count }?.discovery
+        }
     }
 }
 

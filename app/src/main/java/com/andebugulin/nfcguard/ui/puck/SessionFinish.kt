@@ -70,7 +70,7 @@ internal class AttemptBaseline(log: StatsLog) {
 @Composable
 internal fun FinishCard(result: SessionFinish, onDone: () -> Unit) {
     val count = result.sessions
-    val found = MeadowMilestone.latest(count)?.takeIf { it.sessions == count }
+    val found = MeadowMilestone.discoveryAt(count)
     var reveal by rememberSaveable(result.id) { mutableStateOf(found != null || count == 1) }
     val play = reveal
     SideEffect { reveal = false }
@@ -100,9 +100,10 @@ internal fun FinishCard(result: SessionFinish, onDone: () -> Unit) {
                         color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
                 }
             }
-            PuckLandscape(daylight = false, completedSessions = count, playOnEntry = play)
+            PuckLandscape(daylight = false, completedSessions = count, playOnEntry = play,
+                describeScene = found == null)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (found != null || count in 1..12) {
+                if (found != null || count in 1..MeadowMilestone.BLOOM.sessions) {
                     Surface(color = Moss, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -110,8 +111,9 @@ internal fun FinishCard(result: SessionFinish, onDone: () -> Unit) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(pluralStringResource(R.plurals.session_total, count, count), color = Lime,
                                     fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(stringResource(found?.discovery ?: R.string.tap_flower),
-                                    color = Cream, fontSize = 16.sp, lineHeight = 22.sp)
+                                Text(stringResource(found ?: R.string.tap_flower),
+                                    color = Cream, fontSize = 16.sp, lineHeight = 22.sp,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                             }
                         }
                     }

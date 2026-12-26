@@ -10,6 +10,7 @@
     <string name="tg_done">Concluir</string>
     <string name="tap_flower">Uma nova flor no seu campo</string>
     <string name="tap_completed">Seu campo está florido</string>
+    <string name="meadow_found_hare">Uma lebre branca chegou aos pulos</string>
     <string name="meadow_found_fox">Uma raposinha chegou</string>
     <string name="meadow_found_mushrooms">Brotaram cogumelos pintados</string>
     <string name="meadow_found_creek">Um riacho atravessa o campo</string>

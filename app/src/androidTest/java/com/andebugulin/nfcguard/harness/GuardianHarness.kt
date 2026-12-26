@@ -16,6 +16,7 @@ import com.andebugulin.nfcguard.nfc.MockNfcTag
 import com.andebugulin.nfcguard.ui.MainActivity
 import com.andebugulin.nfcguard.ui.modes.AppInfo
 import com.andebugulin.nfcguard.ui.modes.loadInstalledApps
+import com.andebugulin.nfcguard.ui.puck.NfcAvailability
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -104,6 +105,11 @@ class GuardianHarness(val compose: ComposeTestRule) {
         requireNotNull(loadInstalledApps(context).minByOrNull { it.appName }) {
             "the picker would show no apps on this device, so no mode can be saved"
         }
+
+    /** Only the registration surface gets a simulated adapter. Tag intents still go through the Activity. */
+    fun launchWithTagReader() {
+        launch().onActivity { it.tagReaderStatus = { NfcAvailability.READY } }
+    }
 
     fun launch(): ActivityScenario<MainActivity> =
         ActivityScenario.launch(MainActivity::class.java).also {

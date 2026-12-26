@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nfc_first_tag" translatable="false">Your first tag</string>
+    <string name="nfc_first_detail" translatable="false">Give a sticker a name, then link it to the modes it can unlock. To start and stop focus with one tap, set up a puck from Home.</string>
+    <string name="nfc_scan" translatable="false">Scan tag</string>
+    <string name="nfc_known_tag" translatable="false">View this tag in your list or scan another sticker.</string>
+    <string name="nfc_show_tag" translatable="false">View tag</string>
+    <string name="nfc_scan_help" translatable="false">Scan to identify a sticker or add a new one. Your focus stays as it is.</string>
+    <string name="nfc_name_hint" translatable="false">Try a place like Desk or Kitchen</string>
+    <string name="nfc_edit_desc" translatable="false">Rename %s</string>
+    <string name="nfc_delete_desc" translatable="false">Delete %s</string>
+    <string name="nfc_link_desc" translatable="false">Manage modes for %s</string>
+    <string name="nfc_start" translatable="false">Tap to start focus</string>
+    <string name="nfc_stop" translatable="false">Tap to end focus</string>
+    <string name="nfc_available" translatable="false">Tap to unlock</string>
+    <string name="nfc_standby" translatable="false">Unlock when active</string>
+    <string name="nfc_unlinked" translatable="false">Unlinked</string>
+    <string name="nfc_paired" translatable="false">Puck pairing</string>
+    <string name="nfc_paired_detail" translatable="false">This puck is reserved for one mode. Edit that mode to change its pairing.</string>
+    <string name="nfc_tap_any" translatable="false">%s · accepts any tag</string>
+    <string name="nfc_break_limit" translatable="false">Breaks up to %s</string>
+    <string name="nfc_hours" translatable="false">%1$d h</string>
+    <string name="nfc_last_link" translatable="false">Removing the last tag from a mode lets any NFC tag unlock it.</string>
+    <string name="nfc_unpair" translatable="false">This also turns off tap-to-toggle for the paired mode.</string>
+    <string name="nfc_link_hint" translatable="false">Select modes this sticker can unlock. Change break limits in the mode editor.</string>
+    <string name="nfc_link_guide" translatable="false">Create a mode to choose what your tags unlock.</string>
+    <string name="nfc_no_free_modes" translatable="false">Each mode already has a dedicated puck. Create a mode for this tag or edit a pairing.</string>
+    <string name="nfc_turn_on" translatable="false">Turn on NFC in Android settings, then come back to scan a sticker.</string>
+    <string name="nfc_no_reader" translatable="false">This phone cannot scan stickers. You can still manage saved tags.</string>
+    <string name="nfc_confirm_removal" translatable="false">Remove this tag and its mode links? Your apps and schedules stay in place.</string>
+</resources>

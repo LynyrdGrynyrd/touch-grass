@@ -62,7 +62,7 @@ class NfcTapEndToEndTest {
     }
 
     @Test fun aSimulatedTapRegistersANewTag() {
-        harness.launch()
+        harness.launchWithTagReader()
 
         HomeRobot(compose)
             .assertOnHome()

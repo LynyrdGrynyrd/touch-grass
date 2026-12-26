@@ -1,0 +1,156 @@
+package com.andebugulin.nfcguard.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.testing.cancelViewModel
+import com.andebugulin.nfcguard.testing.resetAppStateRepository
+import com.andebugulin.nfcguard.ui.onboarding.KEY_SEEN_ONBOARDING
+import com.andebugulin.nfcguard.ui.onboarding.KEY_SETUP_COMPLETE
+import com.andebugulin.nfcguard.ui.onboarding.PREFS_NAME
+import com.andebugulin.nfcguard.ui.puck.NfcAvailability
+import com.andebugulin.nfcguard.data.ConfigManager
+import com.andebugulin.nfcguard.testing.mode
+import com.andebugulin.nfcguard.testing.tag
+import org.junit.Assert.assertEquals
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Compose the actual routes and exercise both the screen arrow and Android Back. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h640dp")
+class ControlNavigationTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var vm: GuardianViewModel
+    private val scan = mutableStateOf<String?>(null)
+    private val registering = mutableStateOf(false)
+    private lateinit var restoration: StateRestorationTester
+
+    @Before fun launch() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SEEN_ONBOARDING, true).putBoolean(KEY_SETUP_COMPLETE, true).commit()
+        resetAppStateRepository()
+        vm = GuardianViewModel(app)
+        restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MinimalistTheme {
+                MainNavigation(vm, scan, registering) { NfcAvailability.READY }
+            }
+        }
+    }
+
+    @After fun close() = cancelViewModel(vm)
+
+    private fun tap(tag: String) {
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+    }
+
+    private fun back() {
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    }
+
+    @Test fun `restored schedules and tags return to controls then home`() {
+        compose.onNodeWithTag("tg_controls").performClick()
+        tap(TestTags.Home.NAV_SCHEDULES)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("SCHEDULES").assertIsDisplayed()
+        back()
+        tap(TestTags.Home.NAV_NFC_TAGS)
+        compose.onNodeWithText("NFC TAGS").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag(TestTags.Home.NAV_NFC_TAGS).assertIsDisplayed()
+        back()
+        compose.onNodeWithTag("tg_controls").assertIsDisplayed()
+    }
+
+    @Test fun `creating a mode from empty schedules leads back to schedules`() {
+        compose.onNodeWithTag("tg_controls").performClick()
+        tap(TestTags.Home.NAV_SCHEDULES)
+        tap(TestTags.Schedules.ADD)
+        compose.onNodeWithTag(TestTags.Modes.ADD).performScrollTo().assertIsDisplayed()
+        back()
+        compose.onNodeWithText("SCHEDULES").assertIsDisplayed()
+        back()
+        compose.onNodeWithTag(TestTags.Home.NAV_SCHEDULES).assertIsDisplayed()
+    }
+
+    @Test fun `back from Modes respects both entry points`() {
+        tap(TestTags.Home.NAV_MODES)
+        back()
+        compose.onNodeWithTag("tg_controls").performClick()
+        tap(TestTags.Home.NAV_MODES)
+        back()
+        compose.onNodeWithContentDescription("Back to puck").performScrollTo().performClick()
+        compose.onNodeWithTag("tg_controls").assertIsDisplayed()
+    }
+
+    @Test fun `inspection owns the tap across rotation and the next regular tap starts focus`() {
+        val id = "04aabbcc"
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study), emptyList(), listOf(tag(id, "Desk puck"))))
+        }
+        compose.onNodeWithTag("tg_controls").performClick()
+        tap(TestTags.Home.NAV_NFC_TAGS)
+        compose.onNodeWithTag(TestTags.NfcTags.REGISTER).performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(true, registering.value)
+            scan.value = id
+        }
+        compose.onNodeWithText("TAG ALREADY REGISTERED").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.NfcTags.REGISTER_CANCEL).performClick()
+        compose.runOnIdle {
+            assertEquals(null, scan.value)
+            assertEquals(false, registering.value)
+            assertEquals(emptySet<String>(), vm.appState.value.activeModes)
+            scan.value = id
+        }
+        compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+    }
+
+    @Test fun `stopping a puck keeps a second active mode visible and explains it`() {
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf("a")).copy(tapToToggle = true)
+        val work = mode("work", "Work", listOf("example.social"), tagIds = listOf("b"))
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study, work), emptyList(),
+                listOf(tag("a", "Desk"), tag("b", "Office"))))
+        }
+        compose.runOnIdle { vm.activateMode(work.id) }
+        compose.runOnIdle { vm.handleNfcTag("a") }
+        compose.runOnIdle {
+            assertEquals(setOf("study", "work"), vm.appState.value.activeModes)
+        }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { vm.handleNfcTag("a") }
+        compose.onNodeWithText("Puck mode is off").assertIsDisplayed()
+        compose.onNodeWithText("Work").performScrollTo().assertIsDisplayed()
+        assertEquals("Puck mode ended. Other modes are still active.",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `review missing permissions opens the checklist directly`() {
+        tap(TestTags.Home.SETTINGS)
+        compose.onNodeWithText("USAGE ACCESS").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Settings.DONE).performClick()
+        compose.onNodeWithTag("tg_controls").assertIsDisplayed()
+    }
+}

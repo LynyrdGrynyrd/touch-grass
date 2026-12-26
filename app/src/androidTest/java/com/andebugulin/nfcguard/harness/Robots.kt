@@ -152,7 +152,7 @@ abstract class Robot(protected val compose: ComposeTestRule) {
         compose.waitForIdle()
     }
 
-    /** `MainNavigation`'s BackHandler returns to Home from any sub-screen. */
+    /** `MainNavigation`'s BackHandler returns to the previous screen. */
     fun back() = apply {
         Espresso.pressBack()
         compose.waitForIdle()
@@ -161,6 +161,7 @@ abstract class Robot(protected val compose: ComposeTestRule) {
 
 class HomeRobot(compose: ComposeTestRule) : Robot(compose) {
     fun assertOnHome() = apply { assertTagPresent("tg_controls") }
+    fun assertOnControls() = apply { assertVisible("All controls") }
     private fun goToControls() {
         if (compose.onAllNodes(hasTestTag("tg_controls")).fetchSemanticsNodes().isNotEmpty()) {
             tapTag("tg_controls")
@@ -344,7 +345,7 @@ class OnboardingRobot(compose: ComposeTestRule) : Robot(compose) {
 
 class SchedulesRobot(compose: ComposeTestRule) : Robot(compose) {
     fun assertOnSchedules() = apply { assertVisible("SCHEDULES") }
-    fun assertScheduleListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertScheduleListed(name: String) = apply { assertVisible(name) }
 
     /** One handle covers both the empty-state and in-list create buttons. */
     fun openEditor() = apply {
@@ -453,7 +454,7 @@ class NfcTagsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun nameTag(name: String) = apply { typeInTag(TestTags.NfcTags.REGISTER_NAME_INPUT, name) }
     fun confirmRegistration() = apply { tapTag(TestTags.NfcTags.REGISTER_CONFIRM) }
     fun cancelDialog() = apply { tap("CANCEL") }
-    fun assertTagListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertTagListed(name: String) = apply { assertVisible(name) }
 
     fun renameTag(tagId: String, to: String) = apply {
         tapTag(TestTags.NfcTags.rename(tagId))

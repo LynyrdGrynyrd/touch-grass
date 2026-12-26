@@ -1,0 +1,157 @@
+"""Host-only fixtures. No emulator, SDK, Gradle, network or credentials needed."""
+
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import emulator_upgrade as upgrade
+
+SERIAL = "emulator-5554"
+BASE = Path("/fake/baseline")
+SDK = Path("/fake/sdk")
+ANDROID = "package:android\npackage:example.other"
+BOTH = f"{ANDROID}\npackage:{upgrade.PACKAGE}\npackage:{upgrade.TEST_PACKAGE}"
+COLD = f"Status: ok\nLaunchState: COLD\nActivity: {upgrade.ACTIVITY}\nTotalTime: 123"
+
+
+def passed(stage):
+    return (f"INSTRUMENTATION_STATUS: tg_stage={stage}\n"
+            "INSTRUMENTATION_STATUS: tg_rule_cycle_ns=9,1,8,2,7,3,6,4,5\n"
+            "INSTRUMENTATION_RESULT: stream=\nTime: 0.07\n\nOK (1 test)\n"
+            "INSTRUMENTATION_CODE: -1")
+
+
+class UpgradeTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.props = {"ro.hardware": "ranchu", "ro.boot.qemu": "1", "ro.kernel.qemu": "",
+                      "sys.boot_completed": "1", "ro.build.version.sdk": "34"}
+        self.packages = [ANDROID, BOTH]
+        self.debuggable = True
+        self.same_key = True
+        self.install_result = "Performing Streamed Install\nSuccess"
+        self.verify_result = passed("verify")
+        self.launch = COLD
+
+    def command(self, binary, *args):
+        if binary.name == "aapt":
+            name = upgrade.TEST_PACKAGE if "androidTest" in args[-1].name else upgrade.PACKAGE
+            return f"package: name='{name}' versionCode='31'\n" + (
+                "application-debuggable" if self.debuggable else "")
+        if binary.name == "apksigner":
+            key = "a" if self.same_key or BASE in args[-1].parents else "b"
+            return "Signer #1 certificate SHA-256 digest: " + key * 64
+
+        self.assertEqual(binary, SDK / "platform-tools/adb")
+        self.assertEqual(args[:2], ("-s", SERIAL))
+        args = args[2:]
+        self.calls.append(args)
+        if args[:2] == ("shell", "getprop"):
+            return self.props[args[2]]
+        if args == ("shell", "am", "get-current-user"):
+            return "0"
+        if args == ("shell", "pm", "list", "packages", "-u"):
+            return self.packages.pop(0)
+        if args[0] == "install":
+            return self.install_result
+        if args[:3] == ("shell", "am", "instrument"):
+            self.assertEqual(args[-3:], ("class", upgrade.TEST, upgrade.RUNNER))
+            return passed("seed") if "seed" in args else self.verify_result
+        if args[:5] == ("shell", "am", "start", "-S", "-W"):
+            return self.launch
+        self.fail("Unexpected ADB command")
+
+    def rehearse(self, serial=SERIAL, identical=False):
+        with patch.object(upgrade, "run", self.command), patch.object(upgrade, "cmp", return_value=identical):
+            with redirect_stderr(StringIO()):
+                return upgrade.rehearse(serial, BASE, SDK)
+
+    def test_installs_then_replaces_the_pair_without_clearing_and_reports_medians(self):
+        report = self.rehearse()
+        self.assertEqual(report["android_api"], 34)
+        for version in ("baseline", "candidate"):
+            self.assertEqual(report[version]["cold_start_ms"], [123] * 5)
+            self.assertEqual(report[version]["median_rule_cycle_ns"], 5)
+        installs = [args[1:-1] for args in self.calls if args[0] == "install"]
+        self.assertEqual(installs, [("-t",)] * 2 + [("-t", "-r")] * 2)
+        stages = [args[args.index("touchGrassStage") + 1] for args in self.calls if "instrument" in args]
+        self.assertEqual(stages, ["seed", "verify", "verify"])
+
+    def test_requires_disposable_flag(self):
+        with patch.object(upgrade.sys, "argv", ["script", "--serial", SERIAL, "--baseline", str(BASE)]):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as exit_info:
+                upgrade.main()
+        self.assertEqual(exit_info.exception.code, 2)
+
+    def test_invalid_serial_is_rejected_before_adb(self):
+        for serial in ("phone", "", "192.0.2.1:5555", "emulator-5554\n"):
+            with self.assertRaises(upgrade.RehearsalError):
+                self.rehearse(serial)
+        self.assertFalse(self.calls)
+
+    def test_unverified_emulator_is_rejected_before_install(self):
+        for key, bad in (("ro.boot.qemu", ""), ("ro.hardware", "phone"), ("sys.boot_completed", "0")):
+            with patch.dict(self.props, {key: bad}), self.assertRaises(upgrade.RehearsalError):
+                self.rehearse()
+        self.assertFalse(any(args[0] == "install" for args in self.calls))
+
+    def test_existing_package_or_unreadable_inventory_is_rejected_before_install(self):
+        for packages in ("", "Error", ANDROID + "\npackage:" + upgrade.PACKAGE,
+                         ANDROID + "\npackage:" + upgrade.TEST_PACKAGE):
+            self.packages = [packages]
+            with self.assertRaises(upgrade.RehearsalError):
+                self.rehearse()
+        self.assertFalse(any(args[0] == "install" for args in self.calls))
+
+    def test_rejects_release_identical_or_mismatched_pairs_before_adb(self):
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse(identical=True)
+        self.same_key = False
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse()
+        self.debuggable = False
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse()
+        self.assertFalse(self.calls)
+
+    def test_stop_if_install_fails_despite_success_exit_code(self):
+        self.install_result = "Failure"
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse()
+        self.assertEqual(self.calls[-1][0], "install")
+
+    def test_stop_before_upgrade_if_baseline_disappeared(self):
+        self.packages = [ANDROID, ANDROID]
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse()
+        self.assertFalse(any("-r" in args for args in self.calls if args[0] == "install"))
+
+    def test_never_treat_skipped_failed_or_malformed_instrumentation_as_success(self):
+        for output in ("OK (1 test)\nINSTRUMENTATION_CODE: -1", passed("seed"),
+                       passed("verify").replace("OK (1 test)", "FAILURES!!!"),
+                       passed("verify").replace("9,1", "x"), passed("verify").replace("-1", "0")):
+            with self.assertRaises(upgrade.RehearsalError):
+                upgrade.instrument(lambda *args: output, "verify")
+
+    def test_failures_only_identify_the_failed_line_or_install_code(self):
+        output = "private data (EmulatorUpgradeTest.kt:50)\nINSTRUMENTATION_CODE: 0"
+        with self.assertRaises(upgrade.RehearsalError) as caught:
+            upgrade.instrument(lambda *args: output, "verify")
+        self.assertEqual(str(caught.exception), "verify instrumentation failed at EmulatorUpgradeTest.kt:50")
+        error = upgrade.subprocess.CalledProcessError(1, "adb", stderr="INSTALL_FAILED_INVALID_APK private")
+        with patch.object(upgrade.subprocess, "run", side_effect=error):
+            with self.assertRaises(upgrade.RehearsalError) as caught:
+                upgrade.run("adb", "install")
+        self.assertEqual(str(caught.exception), "adb failed (INSTALL_FAILED_INVALID_APK)")
+
+    def test_reject_unreliable_start_times(self):
+        for output in (COLD.replace("COLD", "WARM"), COLD.replace("ok", "timeout"),
+                       COLD.replace("123", "0"), COLD.replace(upgrade.ACTIVITY, "other")):
+            with self.assertRaises(upgrade.RehearsalError):
+                upgrade.cold_start(lambda *args: output)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,75 @@
+name: Emulator upgrade rehearsal
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/emulator.yml
+      - scripts/build-emulator-upgrade.sh
+      - scripts/emulator_upgrade.py
+      - scripts/test_emulator_upgrade.py
+      - app/src/main/**
+      - domain/src/main/**
+      - app/build.gradle.kts
+      - domain/build.gradle.kts
+      - app/src/androidTest/java/com/andebugulin/nfcguard/EmulatorUpgradeTest.kt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check host safeguards with simulated SDK output
+        run: python3 -B scripts/test_emulator_upgrade.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare the Android SDK and a disposable Android 14 emulator
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-34;google_apis;x86_64"
+          "$tools/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' emulator platform-tools "$image"
+          echo no | "$tools/avdmanager" create avd -n tg_upgrade -k "$image" --device pixel_6
+      - name: Build both debug pairs from source
+        run: bash scripts/build-emulator-upgrade.sh "$RUNNER_TEMP/tg-baseline"
+      - name: Rehearse an in-place update on the disposable emulator
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" start-server
+          "$ANDROID_HOME/emulator/emulator" -avd tg_upgrade -port 5554 -no-snapshot \
+            -no-boot-anim -no-window -no-audio -accel on -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::The emulator exited during startup"
+              tail -40 "$RUNNER_TEMP/emulator.log"
+              exit 1
+            fi
+            boot=$("$adb" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null || true)
+            if [[ "${boot//$'\r'/}" == 1 ]]; then break; fi
+            sleep 2
+          done
+          python3 -B scripts/emulator_upgrade.py --disposable --serial emulator-5554 \
+            --baseline "$RUNNER_TEMP/tg-baseline" > "$RUNNER_TEMP/upgrade.json"
+          cat "$RUNNER_TEMP/upgrade.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-upgrade-${{ github.sha }}
+          path: ${{ runner.temp }}/upgrade.json
+          if-no-files-found: error
+          retention-days: 7

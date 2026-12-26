@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Rehearse a Touch Grass debug upgrade on a fresh, explicitly selected Android emulator."""
+
+import argparse
+from filecmp import cmp
+import json
+import os
+from pathlib import Path
+import re
+from statistics import median
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = "org.touchgrass.nfcguard"
+TEST_PACKAGE = PACKAGE + ".test"
+ACTIVITY = PACKAGE + "/com.andebugulin.nfcguard.ui.MainActivity"
+RUNNER = TEST_PACKAGE + "/androidx.test.runner.AndroidJUnitRunner"
+TEST = "com.andebugulin.nfcguard.EmulatorUpgradeTest#rehearseUpdate"
+
+
+class RehearsalError(Exception):
+    pass
+
+
+def run(*args):
+    # Do not echo serials, package inventories, instrumentation text or signer details.
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=120,
+                              check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as error:
+        reason = type(error).__name__
+        if isinstance(error, subprocess.CalledProcessError):
+            code = re.search(r"\bINSTALL_FAILED_[A-Z_]+\b", error.stderr or "")
+            if code:
+                reason = code[0]
+        raise RehearsalError(f"{Path(args[0]).name} failed ({reason})") from None
+
+
+def debug_pair(root, tools):
+    folder = root / "app/build/outputs/apk"
+    paths = (folder / "debug/app-debug.apk",
+             folder / "androidTest/debug/app-debug-androidTest.apk")
+    signers = set()
+    for path, package in zip(paths, (PACKAGE, TEST_PACKAGE)):
+        info = run(tools / "aapt", "dump", "badging", path)
+        if (f"package: name='{package}' " not in info or
+                "application-debuggable" not in info.splitlines()):
+            raise RehearsalError(f"Expected debuggable {package}")
+        cert = run(tools / "apksigner", "verify", "--print-certs", path)
+        digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$", cert, re.M)
+        if len(digests) != 1:
+            raise RehearsalError("Cannot confirm a single APK signer")
+        signers.add(digests[0])
+    if len(signers) != 1:
+        raise RehearsalError("App and instrumentation APKs have different signers")
+    return paths, signers.pop()
+
+
+def check_emulator(adb, *, fresh):
+    def prop(key):
+        return adb("shell", "getprop", key)
+
+    if (prop("ro.hardware") not in {"ranchu", "goldfish"} or
+            (prop("ro.boot.qemu") != "1" and prop("ro.kernel.qemu") != "1") or
+            prop("sys.boot_completed") != "1" or adb("shell", "am", "get-current-user") != "0"):
+        raise RehearsalError("Use a fully booted Android emulator on its primary user")
+    api = prop("ro.build.version.sdk")
+    if not api.isdecimal() or int(api) < 26:
+        raise RehearsalError("Cannot confirm a supported Android API")
+    packages = adb("shell", "pm", "list", "packages", "-u").splitlines()
+    if "package:android" not in packages or any(not p.startswith("package:") for p in packages):
+        raise RehearsalError("Cannot verify emulator package inventory")
+    expected = {f"package:{PACKAGE}", f"package:{TEST_PACKAGE}"}
+    if fresh and expected.intersection(packages):
+        raise RehearsalError("Use a fresh AVD without Touch Grass or its test package")
+    if not fresh and not expected.issubset(packages):
+        raise RehearsalError("Cannot confirm both baseline packages before replacement")
+    return int(api)
+
+
+def instrument(adb, stage):
+    output = adb("shell", "am", "instrument", "-w", "-r", "-e", "touchGrassStage", stage,
+                 "-e", "class", TEST, RUNNER)
+    lines = output.splitlines()
+    # An assumption skip can still print OK. Require the test's final status data too.
+    samples = re.findall(r"^INSTRUMENTATION_STATUS: tg_rule_cycle_ns=([0-9,]+)$", output, re.M)
+    if "INSTRUMENTATION_CODE: -1" not in lines or "OK (1 test)" not in lines:
+        location = re.search(r"EmulatorUpgradeTest\.kt:\d+", output)
+        detail = f" at {location[0]}" if location else ""
+        raise RehearsalError(f"{stage} instrumentation failed{detail}")
+    if f"INSTRUMENTATION_STATUS: tg_stage={stage}" not in lines:
+        raise RehearsalError(f"{stage} skipped or missing its completion marker")
+    if len(samples) != 1 or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*){8}", samples[0]):
+        raise RehearsalError(f"{stage} missing the expected nine timing samples")
+    return list(map(int, samples[0].split(",")))
+
+
+def cold_start(adb):
+    lines = adb("shell", "am", "start", "-S", "-W", "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY).splitlines()
+    times = [line.removeprefix("TotalTime: ") for line in lines if line.startswith("TotalTime: ")]
+    if ("Status: ok" not in lines or f"Activity: {ACTIVITY}" not in lines or
+            any(line.startswith("LaunchState:") and line != "LaunchState: COLD" for line in lines) or
+            len(times) != 1 or not times[0].isdecimal() or int(times[0]) <= 0):
+        raise RehearsalError("Cold start failed or Android reported an unexpected activity or timing")
+    return int(times[0])
+
+
+def rehearse(serial, baseline, sdk):
+    if not re.fullmatch(r"emulator-[0-9]{4,5}", serial):
+        raise RehearsalError("Explicit emulator-NNNN serial required")
+    if baseline.resolve() == ROOT:
+        raise RehearsalError("Use the separate checkout from build-emulator-upgrade.sh")
+    tools = sdk / "build-tools/35.0.0"
+    before, old_signer = debug_pair(baseline, tools)
+    after, new_signer = debug_pair(ROOT, tools)
+    if old_signer != new_signer:
+        raise RehearsalError("Rebuild both debug pairs with the same local debug key")
+
+    if cmp(before[0], after[0], shallow=False):
+        raise RehearsalError("Both application APKs are identical. Check the build inputs")
+
+    def adb(*args):
+        return run(sdk / "platform-tools/adb", "-s", serial, *args)
+
+    report = {"android_api": check_emulator(adb, fresh=True)}
+    for name, pair in (("baseline", before), ("candidate", after)):
+        print(f"Checking {name}", file=sys.stderr)
+        update = []
+        if name == "candidate":
+            check_emulator(adb, fresh=False)
+            update = ["-r"]
+        for path in pair:
+            if "Success" not in adb("install", "-t", *update, path).splitlines():
+                raise RehearsalError(f"{name} install did not succeed")
+        if name == "baseline":
+            instrument(adb, "seed")
+        starts = [cold_start(adb) for _ in range(5)]
+        cycles = instrument(adb, "verify")
+        report[name] = {
+            "cold_start_ms": starts, "median_cold_start_ms": median(starts),
+            "rule_cycle_ns": cycles, "median_rule_cycle_ns": median(cycles),
+        }
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--disposable", action="store_true", required=True,
+                        help="Confirm this is a disposable, empty emulator")
+    args = parser.parse_args()
+    if not os.environ.get("ANDROID_HOME"):
+        parser.error("Set ANDROID_HOME to the Android SDK directory")
+    try:
+        print(json.dumps(rehearse(args.serial, args.baseline, Path(os.environ["ANDROID_HOME"])), indent=2))
+    except RehearsalError as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

@@ -19,3 +19,7 @@ Android backup and device transfer rules exclude app configuration, stats and le
 Permissions include usage access for foreground app detection, overlay or accessibility for enforcement, NFC for tag reading, foreground service and battery settings for monitoring, notifications, and alarms/reboot support for schedules. The app is a voluntary focus aid, not a security product.
 
 Report privacy issues through the Touch Grass repository; please do not attach sensitive config or raw logs.
+
+The optional Return to Home setting and session summary choice stay on the phone. The finish card uses the recorded start time and, when available, differences between daily attempt totals captured in memory. It lists no apps. If the baseline is missing after a restart, the count is omitted. Leaving the app clears the card. The sticker practice step after replacement never records a session or saves an additional sticker.
+
+Discovery journal uses the existing completion count. Local time adds morning dew and evening fireflies without location access. Move your meadow is manual and optional. The code represents a number with check digits to catch typing errors. Anyone who sees it can read the count. It carries no identity, activity dates, app lists, reminders, device or sticker information. A code can be reused. It is not proof of activity. Confirming a transfer keeps the higher count. It never combines statistics. The existing configuration backup still excludes progress.

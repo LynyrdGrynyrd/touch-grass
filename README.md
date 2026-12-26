@@ -19,6 +19,22 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 - See the active puck, elapsed time and today’s blocked attempts on Home.
 - Keep your configuration on the device and export a private backup. Touch Grass has no Internet permission.
 
+## After a tap
+
+In **All controls → Settings & Permissions → After a tap**, turn on **Return to Home** to go back to the Android launcher shortly after a confirmed start from Touch Grass Home. It starts off. Touch the screen to stay. Setup, errors and TalkBack touch exploration keep the app visible. An accepted start means the service confirmed the active rules. Always check the target app when setting up a phone.
+
+**Session summary** shows the time and, when available, blocked attempts during the session after the last mode ends by puck on Home. Turning it off keeps the brief tap message. No app names appear in the totals. A restart can leave the attempt count unavailable.
+
+![A completed session, earned discoveries and settings with a backup conflict](assets/touch-grass-journal.png)
+
+*Sample Android components. The right panel combines the tap preferences with the review shown when importing an older backup.*
+
+## Take your meadow with you
+
+Open **Meadow style → Discovery journal**. Visit in the morning for dew and at dusk for fireflies. Look for a white hare and a fox that sometimes changes its resting spot. The journal lists what you have earned.
+
+Choose **Move your meadow** on both phones. Enter the old phone’s code on the new phone, check the preview and confirm. The code represents only a session count with check digits. The larger count wins, even if you enter the same code twice. Configuration, sticker pairings, reminders and history stay separate.
+
 ## Beyond twelve flowers
 
 Every completed puck session counts. At 13 sessions, mushrooms sprout. At 25, a creek winds through the grass. A fox arrives at 50 and a lantern bridge at 100. At 365, look for a rainbow by day and the northern lights at night. There’s no streak to keep. Open **All controls → Settings & Permissions → Meadow style** and use the arrows to preview each stage, including the night sky. A preview leaves your progress unchanged.
@@ -41,6 +57,10 @@ Open **All controls → NFC tags → Replace sticker** on the old sticker’s ca
 3. Choose **Use new sticker**. After **Done**, wait a full second away from the sticker before the next tap. The old sticker loses its dedicated links. Modes that accept any sticker still do so.
 
 ![Review a sticker, verify two matching reads and confirm the replacement](assets/touch-grass-swap.png)
+
+Before leaving the replacement screen, **Test my new sticker** lets you verify the saved pairing without starting or stopping focus. Lift the phone away for a second before this test and again after choosing Done.
+
+![A saved sticker, a private test and a successful match](assets/touch-grass-replacement-test.png)
 
 ## Make it yours
 
@@ -147,12 +167,13 @@ For **mode controls**, add the original Touch Grass widget from your launcher’
 In **All controls → Settings & Permissions → Export config**, save a JSON or YAML file somewhere private. It contains app and tag identifiers. Check that **Import config** shows the expected counts, then cancel the dialog to leave your setup untouched. Do this before switching signing keys or uninstalling.
 
 - Backups include the Gentle focus choice. Private reminders stay on the original phone when the restored mode has the same ID and name. Deleting a mode removes its reminder.
+- If the same mode has different sticker assignments, limits or tap behavior, review the differences. **Keep my current stickers** starts checked for both import choices. This applies to matching modes only. Replace still drops modes absent from the backup.
 - **Merge** adds new items and updates items with matching IDs.
 - **Replace** overwrites your modes, tags and schedules and clears the current session. Backups do not include running timers or statistics.
 
 ## Status and limitations
 
-Experimental Android beta based on the v5 personal test build (`1.3.4-touchgrass.5`). The [Android emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 32 (`1.3.4-touchgrass.6`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

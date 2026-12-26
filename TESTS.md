@@ -689,3 +689,23 @@ actual launcher.
 - Use `setDetectorState("isRunning", …)` to pose as accessibility being bound
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
+
+## Candidate 32 phone pilot
+
+Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
+
+- Run 20 complete start → block → stop → reopen cycles on each of three phone families, including a Pixel, Samsung and a third vendor. Split the 20 evenly by loose or mounted sticker and case on or off. Include cold and warm starts. Count every attempt, missed read, duplicate, wrong sticker, unreadable result and unexpected state. Time detection separately from a confirmed service start. Verify actual enforcement and restored access independently.
+- With Return to Home off and on, start from the launcher and from Touch Grass Home. Only a fresh confirmed start on the ordinary Home route may send you to the launcher. Touch the screen during the pause to stay. Check TalkBack, 200% text, small screens, rotation, reduced motion, Battery Saver and revoked access.
+- At 49 completed puck sessions, start, cancel a replacement, then replace the lost sticker during focus. A test read must leave the session active. Reboot, unlock Android, end with the new sticker and look for exactly one fox at 50. Repeat the launch and verify the count. Check a paused mode separately. Review restores of older backups with Merge and Replace and confirm that the current links are selected by default. Repeat a meadow transfer and verify the higher count wins.
+- Test shared overnight schedules and one skipped start across restart. Check a same-signer update with existing data. Complete the [rendering and battery comparison](docs/device-observation.md). Watch five new users try to complete a cycle from permissions ready through restored access. Record elapsed time and where help was needed.
+- Stop distribution on any lockout, unintended unlock, lost configuration, lost progress or false confirmation. Investigate misses separately. No physical results are implied by the emulator jobs or this plan.
+
+## Android image comparisons
+
+`VisualBaselineTest` uses native Robolectric graphics at API 34. It draws four deterministic meadow scenes and renders the two tap settings, then compares each image with the reviewed PNG in `app/src/test/resources/visual`. More than 0.5% of pixels changing by over 16 in any RGB channel fails the test. The same class checks that the 50th-session card remains usable at 200% text on a short screen.
+
+```sh
+./gradlew :app:testDebugUnitTest --tests '*VisualBaselineTest'
+```
+
+Inspect the actual renders in `app/build/reports/visual` or in the Android reports artifact. For intentional design changes, review each affected image at full size, copy just the approved files into the reference directory and rerun the tests. Reference images are never rewritten by the test.

@@ -24,7 +24,9 @@ def passed(stage):
 
 
 PRACTICE = passed("practice").replace("tg_rule_cycle_ns=9,1,8,2,7,3,6,4,5",
-                                      "tg_practice=three_matches_recreated_unchanged")
+                                      "tg_practice=three_matches_recreated_unchanged\n"
+                                      "INSTRUMENTATION_STATUS: tg_swap=round_trip_saved\n"
+                                      "INSTRUMENTATION_STATUS: tg_meadow_ns=9,1,8,2,7,3,6,4,5")
 
 
 class UpgradeTest(unittest.TestCase):
@@ -88,6 +90,8 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(stages, ["seed", "verify", "verify", "practice"])
         self.assertEqual(self.calls[-1][-2], upgrade.TAP_TEST)
         self.assertEqual(report["tap_check"], {
+            "replacement_round_trip": True, "meadow_software_draw_ns": [9,1,8,2,7,3,6,4,5],
+            "median_meadow_software_draw_ns": 5,
             "input": "simulated_tag_ids", "consecutive_matches": 3,
             "activity_recreated": True, "state_unchanged": True
         })
@@ -100,6 +104,13 @@ class UpgradeTest(unittest.TestCase):
             PRACTICE.replace("CODE: -1", "CODE: 0"), PRACTICE + "\nINSTRUMENTATION_STATUS: tg_practice=extra",
             PRACTICE + "\nINSTRUMENTATION_STATUS: tg_stage=practice",
         ):
+            with self.assertRaises(upgrade.RehearsalError):
+                upgrade.check_practice(lambda *args: output)
+
+    def test_round_trip_and_all_nine_raster_samples_required(self):
+        for output in (PRACTICE.replace("round_trip_saved", "skipped"),
+                       PRACTICE.replace("tg_meadow_ns=9,1,", "tg_meadow_ns="),
+                       PRACTICE + "\nINSTRUMENTATION_STATUS: tg_swap=round_trip_saved"):
             with self.assertRaises(upgrade.RehearsalError):
                 upgrade.check_practice(lambda *args: output)
 

@@ -107,7 +107,15 @@ def check_practice(adb):
     proofs = re.findall(r"^INSTRUMENTATION_STATUS: tg_practice=(.*)$", output, re.M)
     if proofs != ["three_matches_recreated_unchanged"]:
         raise RehearsalError("Missing or unexpected Tap check result")
-    return {"input": "simulated_tag_ids", "consecutive_matches": 3,
+    if re.findall(r"^INSTRUMENTATION_STATUS: tg_swap=(.*)$", output, re.M) != ["round_trip_saved"]:
+        raise RehearsalError("Missing replacement verification")
+    samples = re.findall(r"^INSTRUMENTATION_STATUS: tg_meadow_ns=(.*)$", output, re.M)
+    if len(samples) != 1 or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*){8}", samples[0]):
+        raise RehearsalError("Missing meadow rendering samples")
+    draws = list(map(int, samples[0].split(",")))
+    return {"replacement_round_trip": True, "meadow_software_draw_ns": draws,
+            "median_meadow_software_draw_ns": median(draws),
+            "input": "simulated_tag_ids", "consecutive_matches": 3,
             "activity_recreated": True, "state_unchanged": True}
 
 

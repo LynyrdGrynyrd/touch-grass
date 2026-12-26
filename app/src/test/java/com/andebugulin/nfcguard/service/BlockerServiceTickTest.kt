@@ -25,6 +25,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.android.controller.ServiceController
 
 /**
@@ -60,6 +62,7 @@ class BlockerServiceTickTest {
     private val launcher = "com.example.launcher"
 
     @Before fun setUp() {
+        ShadowToast.reset()
         resetAppStateRepository()
         grantOverlayPermission()
         setDetectorState("isRunning", false)
@@ -197,6 +200,36 @@ class BlockerServiceTickTest {
             sentHome()
         )
         assertTrue("the overlay should still be the one in charge", overlayShowing(service))
+    }
+
+    @Test fun `one confirmed HOME gives one private fallback when no window token is available`() {
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        tick(service)
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, ShadowToast.shownToastCount())
+        assertEquals("App blocked. Open Touch Grass to see why.", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun `locking before posted HOME feedback runs cancels it`() {
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        screen(interactive = false, locked = true)
+        tick(service)
+        ShadowLooper.idleMainLooper()
+        assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test fun `a gentle block directs the user to the optional visit without granting one`() {
+        val service = confirmedGentleBlock()
+        ShadowLooper.idleMainLooper()
+        assertEquals("App paused. Open Touch Grass for a short visit.", ShadowToast.getTextOfLatestToast())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        tick(service)
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, ShadowToast.shownToastCount())
     }
 
     @Test fun `a missing overlay with permission cannot confirm the block and polling continues`() {

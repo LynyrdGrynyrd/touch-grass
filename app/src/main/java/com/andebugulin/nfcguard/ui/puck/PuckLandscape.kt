@@ -1,6 +1,5 @@
 package com.andebugulin.nfcguard.ui.puck
 
-import android.os.PowerManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,10 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,20 +27,22 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.andebugulin.nfcguard.R
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette
 import java.time.LocalTime
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal const val MEADOW_MOTION_MILLIS = 4_000
+private const val RIPPLE_MILLIS = 1_400
 
 /** Keep the last confirmed light while the service processes a stop request. */
 @Composable
@@ -52,11 +53,7 @@ internal fun confirmedDaylight(modeId: String?, active: Boolean, stopping: Boole
     return active
 }
 
-/**
- * A brief flight on a new focus state, flower or season. Only previews and fresh
- * recaps play on entry. Home can be reopened without replaying an old tap.
- * Compose scales both the transition and the flight by Android's animation scale.
- */
+/** The breeze loops independently of the single ripple or greeting on a new scene. */
 @Composable
 internal fun PuckLandscape(
     daylight: Boolean,
@@ -66,19 +63,19 @@ internal fun PuckLandscape(
     playOnEntry: Boolean = false,
     describeScene: Boolean = !playOnEntry
 ) {
-    val context = LocalContext.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val visible = remember { mutableStateOf(true) }
     // Foreground NFC delivery can briefly pause a visible activity in onNewIntent.
-    val moving = motion && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
-        remember(context, lifecycle, daylight, completedSessions, season) {
-            !context.getSystemService(PowerManager::class.java).isPowerSaveMode
-        }
+    val moving = motion && visible.value && lifecycle.isAtLeast(Lifecycle.State.STARTED) &&
+        systemAllowsMeadowMotion()
     // Read local time only on screen entry, resume or a changed count. No timer, alarm or GPS.
     val details = remember(lifecycle, completedSessions) {
         MeadowDetails.forVisit(completedSessions, LocalTime.now().hour)
     }
     val milestone = MeadowMilestone.latest(completedSessions)
-    val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f).then(
+    val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f)
+        .onGloballyPositioned { visible.value = !it.boundsInWindow().isEmpty }
+    val scene = modifier.then(
         if (describeScene && (milestone != null || details.hare)) {
             val discovery = milestone?.let { stringResource(it.label(daylight)) }.orEmpty()
             val visitor = if (details.hare) stringResource(R.string.meadow_hare) else ""
@@ -87,8 +84,25 @@ internal fun PuckLandscape(
             Modifier.semantics { contentDescription = description }
         } else Modifier
     )
+    val cue = remember { Animatable(1f) }
+    val entry = remember { Entry(playOnEntry) }
+    // The recap consumes playOnEntry after its first composition.
+    val welcomeHare = remember(daylight, completedSessions, season) {
+        playOnEntry && completedSessions == MeadowDetails.FIRST_HARE
+    }
+    LaunchedEffect(moving, daylight, completedSessions, season) {
+        val play = moving && !entry.skip
+        // Returning to the viewport or enabling motion must never replay a tap.
+        entry.skip = !moving
+        if (play) {
+            cue.snapTo(0f)
+            cue.animateTo(1f, tween(RIPPLE_MILLIS, easing = LinearEasing))
+        } else {
+            cue.snapTo(1f)
+        }
+    }
     if (!moving) {
-        Canvas(modifier) {
+        Canvas(scene) {
             drawMeadowFrame(season, if (daylight) 1f else 0f, meadowGrowth(completedSessions), 0f, details)
         }
         return
@@ -96,30 +110,21 @@ internal fun PuckLandscape(
 
     val light = animateFloatAsState(if (daylight) 1f else 0f, tween(720), label = "Meadow light")
     val growth = animateFloatAsState(meadowGrowth(completedSessions), tween(900), label = "Wildflowers")
-    val phase = remember { Animatable(1f) }
-    // One animation for all movement. Read its value during drawing only.
-    val first = remember { Entry(playOnEntry) }
-    // The recap consumes playOnEntry after its first composition. Keep the hop
-    // for this flight only, even if focus or the season changes at five sessions.
-    val welcomeHare = remember(daylight, completedSessions, season) {
-        playOnEntry && completedSessions == MeadowDetails.FIRST_HARE
+    val breeze = if (lifecycle == Lifecycle.State.RESUMED && LocalWindowInfo.current.isWindowFocused) {
+        rememberBreeze()
+    } else null
+    // Only the canvas reads the animation state. Text and accessibility stay stable.
+    Canvas(scene) {
+        drawMeadowFrame(season, light.value, growth.value, breeze?.value ?: 0f,
+            details, welcomeHare, cue.value)
     }
-    LaunchedEffect(daylight, completedSessions, season) {
-        if (first.skip) {
-            first.skip = false
-            return@LaunchedEffect
-        }
-        phase.snapTo(0f)
-        phase.animateTo(1f, tween(MEADOW_MOTION_MILLIS, easing = LinearEasing))
-    }
-    Canvas(modifier) { drawMeadowFrame(season, light.value, growth.value, phase.value, details, welcomeHare) }
 }
 
 private class Entry(playOnEntry: Boolean) {
     var skip = !playOnEntry
 }
 
-/** The widget and service overlay share the resting frame without an animation clock. */
+/** Launcher widgets use a resting bitmap and never start an animation clock. */
 internal fun DrawScope.drawPuckLandscape(
     daylight: Boolean,
     completedSessions: Int = 0,
@@ -132,7 +137,8 @@ internal fun DrawScope.drawPuckLandscape(
 internal fun DrawScope.drawMeadowFrame(
     season: MeadowSeason, light: Float, growth: Float, phase: Float,
     details: MeadowDetails = MeadowDetails.Still,
-    welcomeHare: Boolean = false
+    welcomeHare: Boolean = false,
+    cue: Float = 0f
 ) {
     val time = if (phase > 0f && phase < 1f) phase else 0f
     val angle = time * TURN
@@ -145,14 +151,14 @@ internal fun DrawScope.drawMeadowFrame(
             if (season == MeadowSeason.WINTER) drawPeaks(colors, light)
             drawMeadow(light, colors, season)
             drawCreek(growth, light, angle)
-            if (details.hare) drawHare(light, angle, welcomeHare)
+            if (details.hare) drawHare(light, angle, if (welcomeHare) cue else 0f)
             if (details.hillside) {
                 translate(31f, -8f) {
                     scale(.84f, pivot = Offset(261f, 111f)) { drawFox(growth, light, angle) }
                 }
             } else drawFox(growth, light, angle)
             drawWeather(season, light, time)
-            drawPuck(light, wind, time, details.morning)
+            drawPuck(light, wind, angle, details.morning, cue)
             drawGrass(light, colors, wind)
             drawWildflowers(growth, light, angle)
             drawMushrooms(growth, light, wind)
@@ -275,17 +281,16 @@ private val side = Brush.horizontalGradient(
 )
 
 /** The edge and inset follow the same ellipse as the mark on the launcher icon. */
-private fun DrawScope.drawPuck(light: Float, wind: Float, time: Float, morning: Boolean) {
+private fun DrawScope.drawPuck(light: Float, wind: Float, angle: Float, morning: Boolean, cue: Float) {
     val shadow = Color(0x48020E09)
     drawOval(shadow, Offset(101f, 111f), Size(160f, 34f))
     drawOval(shadow, Offset(117f, 112f), Size(126f, 28f))
     // A single ripple travels out from the base as the light changes.
-    if (time > 0f && time < .35f) {
-        val ripple = time / .35f
-        val radius = 62f + 58f * ripple
+    if (cue > 0f && cue < 1f) {
+        val radius = 62f + 58f * cue
         drawOval(GrassPalette.Lime, Offset(180f - radius, 116f - radius * .28f),
-            Size(radius * 2f, radius * .56f), alpha = .58f * sin(ripple * TURN * .5f),
-            style = Stroke(2.4f - 1.8f * ripple))
+            Size(radius * 2f, radius * .56f), alpha = .58f * sin(cue * TURN * .5f),
+            style = Stroke(2.4f - 1.8f * cue))
     }
     drawRoundRect(side, Offset(120f, 97f), Size(120f, 38f),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(60f, 20f))
@@ -296,7 +301,7 @@ private fun DrawScope.drawPuck(light: Float, wind: Float, time: Float, morning: 
     scale(scaleX = .96f + .04f * light, scaleY = .84f + .16f * light, pivot = Offset(180f, 101f)) {
         rotate(2.8f * wind, Offset(180f, 101f)) {
             drawSprout()
-            if (morning) drawDew(time * TURN)
+            if (morning) drawDew(angle)
         }
     }
 }

@@ -115,11 +115,13 @@ class OverlayEnforcer(
             if (!canShow()) return@withContext false
             if (view == null) isShowing = show()
             val panel = view ?: return@withContext false
+            // Updating a deadline or the explanation for the same app never replays the lock.
+            val changedApp = displayed != null && displayed?.packageName != request?.packageName
             displayed = request
             val reason = request?.let {
                 blockReason(it.state, it.packageName, enforcement = it.enforcement)
             }
-            panel.showReason(reason)
+            panel.showReason(reason, newBlock = changedApp)
             isShowing && canShow()
         }
     }

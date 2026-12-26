@@ -484,7 +484,6 @@
     <string name="tg_block_title" translatable="false">This app is blocked</string>
     <string name="tg_block_instructions" translatable="false">To unlock, open Touch Grass and tap your paired puck or NFC tag.</string>
     <string name="tg_block_open" translatable="false">Open Touch Grass</string>
-    <string name="tg_block_toast" translatable="false">App blocked. Open Touch Grass, then tap your puck.</string>
     <string name="tg_mode_end_with_puck" translatable="false">Tap your puck to end focus</string>
     <string name="tg_tag_toggle_mode">%1$s · toggles focus</string>
     <string name="tg_tag_unlock_mode">%1$s · unlocks only</string>

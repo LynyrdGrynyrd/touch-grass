@@ -5,7 +5,7 @@ package com.andebugulin.nfcguard.service
  *
  * Two implementations: [OverlayEnforcer] (full-screen `BLOCKED` view via
  * SYSTEM_ALERT_WINDOW) and [ForceCloseEnforcer] (send HOME, kill bg
- * processes, toast). The service picks which to invoke per tick:
+ * processes). The service picks which to invoke per tick:
  * overlay when accessibility is off, force-close when on (because the
  * overlay races with accessibility's own window events on MIUI/Samsung).
  *

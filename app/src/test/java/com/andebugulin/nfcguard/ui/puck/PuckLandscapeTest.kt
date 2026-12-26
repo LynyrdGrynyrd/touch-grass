@@ -138,7 +138,7 @@ class PuckLandscapeTest {
         compose.runOnIdle { assertFalse(daylight) }
     }
 
-    @Test fun aTapAnimatesOnceAndOpeningAnExistingGardenStartsAtRest() {
+    @Test fun aBreezePlaysOnEntryAndContinuesAfterTheFocusChange() {
         val day = mutableStateOf(false)
         val sessions = mutableStateOf(4)
         lateinit var view: View
@@ -156,7 +156,7 @@ class PuckLandscapeTest {
         repeat(4) { compose.mainClock.advanceTimeByFrame() }
         val initial = snapshot()
         compose.mainClock.advanceTimeBy(320)
-        assertTrue(initial.sameAs(snapshot()))
+        assertFalse("The breeze must start on entry", initial.sameAs(snapshot()))
 
         // Deliver the target change and let the tween receive its initial frame before
         // advancing elapsed time. The paused test clock cannot do this during waitForIdle.
@@ -181,12 +181,12 @@ class PuckLandscapeTest {
         changeTarget(false, 5)
         compose.mainClock.advanceTimeBy(1200)
         val wind = snapshot()
-        compose.mainClock.advanceTimeBy(MEADOW_MOTION_MILLIS.toLong())
+        compose.mainClock.advanceTimeBy(4_000)
         val grown = snapshot()
         assertFalse("The meadow keeps moving after the flower opens", wind.sameAs(grown))
         assertFalse(initial.sameAs(grown))
         compose.mainClock.advanceTimeBy(1200)
-        assertTrue(grown.sameAs(snapshot()))
+        assertFalse("The breeze continues after the tap", grown.sameAs(snapshot()))
     }
 
     @Test fun reducingMotionDuringFlightSettlesTheSceneAndFurtherChangesAreImmediate() {

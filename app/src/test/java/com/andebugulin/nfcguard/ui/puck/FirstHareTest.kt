@@ -63,16 +63,16 @@ class FirstHareTest {
     }
 
     @Test fun theHopIsBriefAndLeavesTheSameRestingHare() {
-        fun frame(phase: Float, welcome: Boolean): Bitmap {
+        fun frame(cue: Float, welcome: Boolean): Bitmap {
             val bitmap = Bitmap.createBitmap(360, 164, Bitmap.Config.ARGB_8888)
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr,
                 Canvas(android.graphics.Canvas(bitmap)), Size(360f, 164f)) {
-                drawMeadowFrame(MeadowSeason.SPRING, 0f, 5f, phase, MeadowDetails.forVisit(5, 12), welcome)
+                drawMeadowFrame(MeadowSeason.SPRING, 0f, 5f, .16f, MeadowDetails.forVisit(5, 12), welcome, cue)
             }
             return bitmap
         }
-        assertFalse(frame(.16f, true).sameAs(frame(.16f, false)))
-        for (phase in listOf(0f, .3f, .7f, 1f)) {
+        assertFalse(frame(.46f, true).sameAs(frame(.46f, false)))
+        for (phase in listOf(0f, .1f, .7f, 1f)) {
             assertTrue(frame(phase, true).sameAs(frame(phase, false)))
         }
     }

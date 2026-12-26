@@ -46,7 +46,7 @@ Every completed puck session counts. At 13 sessions, mushrooms sprout. At 25, a 
 
 ![From twelve wildflowers to a sleeping fox under the northern lights](assets/touch-grass-growth.webp)
 
-This preview steps through sample session counts, seasons and lighting. In the app, motion settles after four seconds at normal speed.
+This preview steps through sample session counts, seasons and lighting. In the app, the breeze continues while the meadow is in view. Watch for butterflies by day and fireflies at night. The ripple and the hare’s first hop each play once.
 
 </details>
 
@@ -75,7 +75,7 @@ Before leaving the replacement screen, **Test my new sticker** lets you verify t
 ![A practice attempt, a placement comparison and Tap response with sample data](assets/touch-grass-field.png)
 
 - **Modes → Start from a ritual** offers Work, Study, Family and Bedtime. Choose your apps and edit the reminder. Hours are optional. A new schedule starts at its next start time, even if you save it midway through today’s window. A ritual creates a regular mode. Set up a puck separately for two-way tap control.
-- **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The widget and blocking screen use the same season. Movement lasts four seconds and respects Battery Saver, system animations and the meadow switch.
+- **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The blocking screen shares the breeze. The launcher widget and its preview show a still of the same season. Turn off **Animate the meadow** for a still scene throughout the app. Battery Saver and disabled system animations also stop the motion.
 
 <details>
 <summary>Watch the meadow change through all four seasons</summary>
@@ -117,9 +117,11 @@ For the sticker experience, use Android 8 or later, a phone with NFC, and a tag 
 
 If you lose your sticker, choose **Can’t find your puck?** under the active puck or **All controls → Recover access**. Review the modes that will turn off and the challenge duration. Leave the tag list unchecked to keep every sticker. Cancelling the challenge keeps the original choices.
 
-When a mode blocks an app, the overlay lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
+When Accessibility sends you Home, a lock closes over your meadow. The **App blocked** card disappears after a few seconds. Open Touch Grass to see the reason. **App paused** means a short visit may be available through Gentle focus. The card accepts no taps. Android’s text message is the fallback if the card cannot be shown. Turning off **Animate the meadow** leaves a still lock.
 
-When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on. With accessibility force-close enabled, Android returns you to the launcher directly.
+When the full blocking screen appears, it lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
+
+When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on.
 
 Foreground app checks pause while the screen is off or no modes are active. Android alarms still handle scheduled work. The blocking overlay respects the screen timeout.
 
@@ -175,7 +177,7 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 
 ## Status and limitations
 
-Experimental beta candidate 33 (`1.3.4-touchgrass.7`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 35 (`1.3.4-touchgrass.9`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

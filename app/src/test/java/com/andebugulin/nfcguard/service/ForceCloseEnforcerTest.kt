@@ -61,7 +61,7 @@ class ForceCloseEnforcerTest {
     }
 
     private fun forceCloses(): List<Intent> {
-        ShadowLooper.idleMainLooper() // the toast is posted to the main handler
+        ShadowLooper.idleMainLooper()
         return drainStartedActivities()
     }
 
@@ -103,14 +103,10 @@ class ForceCloseEnforcerTest {
         assertEquals(1, forceCloses().size)
     }
 
-    @Test fun `blocking tells the user how to unlock`() {
-        block(blocked)
-        ShadowLooper.idleMainLooper()
-
-        assertEquals(
-            "App blocked. Open Touch Grass, then tap your puck.",
-            ShadowToast.getTextOfLatestToast()
-        )
+    @Test fun `only fresh HOME actions qualify for block feedback`() {
+        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome(blocked))
+        assertEquals(ForceCloseEnforcer.HomeResult.ALREADY_SENT, enforcer.sendHome(blocked))
+        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome("com.example.other"))
     }
 
     @Test fun `a repeat tick for the same app inside the cooldown is suppressed`() {

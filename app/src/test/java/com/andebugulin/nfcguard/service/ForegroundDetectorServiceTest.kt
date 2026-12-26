@@ -7,6 +7,7 @@ import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 
 import android.app.Application
+import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -50,6 +51,25 @@ class ForegroundDetectorServiceTest {
         var last: android.content.Intent? = null
         while (true) last = shadowOf(app).nextStartedService ?: break
         return last
+    }
+
+    @Test fun `the block card cannot masquerade as opening Touch Grass`() {
+        val service = Robolectric.buildService(ForegroundDetectorService::class.java).create()
+        try {
+            fun report(pkg: String, type: String) {
+                val event = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                event.packageName = pkg
+                event.className = type
+                service.get().onAccessibilityEvent(event)
+            }
+            report("example.home", "Launcher")
+            report(app.packageName, BlockSplashCard::class.java.name)
+            assertEquals("example.home", ForegroundDetectorService.lastDetectedPackage)
+            report(app.packageName, "MainActivity")
+            assertEquals(app.packageName, ForegroundDetectorService.lastDetectedPackage)
+        } finally {
+            service.destroy()
+        }
     }
 
     @Test fun `reconnecting restores blocking for the persisted active mode`() {

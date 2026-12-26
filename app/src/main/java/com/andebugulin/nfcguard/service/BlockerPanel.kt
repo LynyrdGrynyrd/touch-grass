@@ -4,7 +4,6 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -18,23 +17,18 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.MainActivity
-import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
-import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import kotlin.math.roundToInt
 
 /** Only the service dismisses this window, including after a gentle visit is approved. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
+    private val meadow = BlockerMeadow(context)
     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
         visibility = GONE
@@ -77,7 +71,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             addView(modes)
             addView(intention)
             addView(instructions)
-            addView(Meadow(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(meadow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         column.addView(action(R.string.tg_block_home, primary = true) {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -93,7 +87,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
-    internal fun showReason(reason: BlockReason?) {
+    internal fun showReason(reason: BlockReason?, newBlock: Boolean = false) {
+        if (newBlock) meadow.newBlock()
         val heading = reason?.title(context) ?: context.getString(R.string.tg_block_title)
         val details = reason?.details(context).orEmpty()
         if (title.text != heading) title.text = heading
@@ -156,23 +151,4 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-
-    private class Meadow(context: Context) : View(context) {
-        private val scope = CanvasDrawScope()
-        private val season = context.meadowSeason()
-        private val sessions = com.andebugulin.nfcguard.data.StatsRepository
-            .getInstance(context).log.value.completedPuckSessions
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val width = MeasureSpec.getSize(widthMeasureSpec)
-            setMeasuredDimension(width, (width * 164f / 360f).roundToInt())
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            scope.draw(Density(resources.displayMetrics.density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas),
-                Size(width.toFloat(), height.toFloat())) {
-                drawPuckLandscape(daylight = true, completedSessions = sessions, season = season)
-            }
-        }
-    }
 }

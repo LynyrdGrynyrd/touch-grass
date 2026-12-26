@@ -1,0 +1,6 @@
+<resources>
+    <string name="splash_blocked">应用已被屏蔽</string>
+    <string name="splash_paused">应用已暂停</string>
+    <string name="splash_review">打开 Touch Grass 查看原因。</string>
+    <string name="splash_visit">打开 Touch Grass 即可短暂使用此应用。</string>
+</resources>

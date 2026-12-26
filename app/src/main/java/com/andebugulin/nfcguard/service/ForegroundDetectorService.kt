@@ -8,6 +8,7 @@ import com.andebugulin.nfcguard.sync.StateSyncer
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.content.Intent
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
@@ -24,6 +25,9 @@ import android.view.accessibility.AccessibilityEvent
  * It only stores the package name of the most recently focused window.
  */
 class ForegroundDetectorService : AccessibilityService() {
+
+    // The accessibility window token belongs to this service, never the background worker.
+    private val splash = BlockSplash(this)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -73,8 +77,8 @@ class ForegroundDetectorService : AccessibilityService() {
             // Filtering here would cause lastDetectedPackage to go stale when the user
             // is inside nfcGuard, eventually falling through to UsageStatsManager which
             // can return a previously-blocked app → spurious force-close.
-            // The old overlay concern (overlay window triggering TYPE_WINDOW_STATE_CHANGED)
-            // is moot: when accessibility is ON, we use force-close mode (no overlay).
+            // The non-focusable block card is never a foreground app.
+            if (pkg == packageName && event.className?.toString() == BlockSplashCard::class.java.name) return
             if (pkg != lastDetectedPackage) BlockerService.observedWindow(pkg, packageName)
             lastDetectedPackage = pkg
             lastDetectedTime = System.currentTimeMillis()
@@ -107,17 +111,32 @@ class ForegroundDetectorService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        splash.dismiss()
         android.util.Log.w("FG_DETECTOR", "ForegroundDetectorService interrupted")
     }
 
+    private fun disconnect() {
+        splash.dismiss()
+        if (instance === this) {
+            instance = null
+            isRunning = false
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        disconnect()
         super.onDestroy()
-        instance = null
-        isRunning = false
         android.util.Log.d("FG_DETECTOR", "ForegroundDetectorService destroyed")
     }
 
     companion object {
+        internal val blockSplash: BlockSplash? get() = instance?.splash
+
         private const val HEAL_INTERVAL_MS = 15_000L
 
         @Volatile

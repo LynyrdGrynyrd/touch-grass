@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Wymień „%1$s”</string>
+    <string name="replace_protected">Zachowaj bieżącą sesję</string>
+    <string name="replace_protected_note">Ta naklejka jest powiązana z aktywnym lub wstrzymanym trybem. Przed wymianą przejdź weryfikację odzyskiwania (%1$s). Stan sesji się nie zmieni. Obrót ekranu rozpocznie weryfikację od nowa.</string>
+    <string name="replace_check">Rozpocznij weryfikację</string>
+    <string name="replace_first">Dotknij nowej naklejki</string>
+    <string name="replace_first_note">Stara naklejka nie jest potrzebna. Dotknij telefonem nieużywanej naklejki, odsuń telefon i ponownie dotknij tej samej naklejki, aby ją sprawdzić.</string>
+    <string name="replace_second">Jeszcze jedno dotknięcie</string>
+    <string name="replace_second_note">Odsuń telefon na pełną sekundę, a potem ponownie dotknij tej samej naklejki.</string>
+    <string name="replace_in_use">Ta naklejka jest już sparowana</string>
+    <string name="replace_other">Odczyty są różne</string>
+    <string name="replace_different_note">Spróbuj ponownie z jedną nieużywaną naklejką. Jeśli jej identyfikator ciągle się zmienia, użyj innej naklejki.</string>
+    <string name="replace_verified">Oba odczyty są zgodne</string>
+    <string name="replace_verified_note">Możesz przenieść ustawienia. Stara naklejka zachowa powiązania do chwili potwierdzenia wymiany.</string>
+    <string name="replace_review">Co zostanie przeniesione</string>
+    <string name="replace_spare">Brak powiązanych trybów. Przeniesiona zostanie tylko nazwa naklejki.</string>
+    <string name="replace_spare_done">Brak powiązanych trybów. Przeniesiono tylko nazwę naklejki.</string>
+    <string name="replace_apply">Użyj nowej naklejki</string>
+    <string name="replace_cancel">Anuluj</string>
+    <string name="replace_retry">Wypróbuj inną naklejkę</string>
+    <string name="replace_saving">Przenoszenie ustawień…</string>
+    <string name="replace_moved">Co przeniesiono</string>
+    <string name="replace_wildcard">Tryby akceptujące dowolną naklejkę nadal będą akceptować starą.</string>
+    <string name="replace_restart">Sprawdź ponownie ustawienia</string>
+    <string name="replace_stale">Coś się zmieniło podczas konfiguracji. Żadna naklejka nie została wymieniona. Sprawdź aktualne powiązania, zanim spróbujesz ponownie.</string>
+    <string name="replace_refresh">Sprawdź zmiany</string>
+    <string name="replace_expired">Ten podgląd nie jest już dostępny. Sprawdź listę naklejek, zanim zaczniesz od nowa.</string>
+    <string name="replace_unavailable">Włącz NFC, aby sprawdzić nową naklejkę.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Wstecz</string>
+    <string name="tg_nfc_off">NFC wyłączone</string>
+    <string name="tg_nfc_settings">Otwórz ustawienia NFC</string>
+    <string name="tg_nfc_unavailable">NFC niedostępne</string>
+    <string name="nfc_no_reader">Ten telefon nie odczytuje naklejek. Nadal możesz zarządzać zapisanymi tagami.</string>
+    <string name="tg_tag_toggle_mode">%1$s · włącza i wyłącza skupienie</string>
+    <string name="tg_tag_unlock_mode">%1$s · tylko odblokowuje</string>
+    <string name="nfc_break_limit">Przerwy do %s</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d godz.</string>
+    <string name="tg_hours_minutes">%1$d godz. %2$d min</string>
+</resources>

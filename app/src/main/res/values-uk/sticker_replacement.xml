@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d с</string>
+    <string name="replace_named">Замінити мітку «%1$s»</string>
+    <string name="replace_protected">Збережіть поточний сеанс</string>
+    <string name="replace_protected_note">Ця мітка пов’язана з активним або призупиненим режимом. Перед заміною пройдіть перевірку для відновлення доступу (%1$s). Стан сеансу не зміниться. Якщо повернути екран, перевірка почнеться спочатку.</string>
+    <string name="replace_check">Почати перевірку</string>
+    <string name="replace_first">Торкніться нової мітки</string>
+    <string name="replace_first_note">Стара мітка не потрібна. Прикладіть телефон до невикористаної мітки, відведіть його й знову прикладіть до тієї самої мітки для перевірки.</string>
+    <string name="replace_second">Ще один дотик</string>
+    <string name="replace_second_note">Відведіть телефон на цілу секунду й знову прикладіть до тієї самої мітки.</string>
+    <string name="replace_in_use">Мітку вже прив’язано</string>
+    <string name="replace_other">Результати зчитування не збігаються</string>
+    <string name="replace_different_note">Спробуйте ще раз з однією невикористаною міткою. Якщо її ідентифікатор постійно змінюється, візьміть іншу.</string>
+    <string name="replace_verified">Обидва зчитування збігаються</string>
+    <string name="replace_verified_note">Усе готово для перенесення налаштувань. Стара мітка збереже зв’язки, доки ви не підтвердите заміну.</string>
+    <string name="replace_review">Що буде перенесено</string>
+    <string name="replace_spare">Немає пов’язаних режимів. Буде перенесено лише назву мітки.</string>
+    <string name="replace_spare_done">Немає пов’язаних режимів. Перенесено лише назву мітки.</string>
+    <string name="replace_apply">Використати нову мітку</string>
+    <string name="replace_cancel">Скасувати</string>
+    <string name="replace_retry">Спробувати іншу мітку</string>
+    <string name="replace_saving">Перенесення налаштувань…</string>
+    <string name="replace_moved">Що перенесено</string>
+    <string name="replace_wildcard">Режими, які приймають будь-яку мітку, і надалі прийматимуть стару.</string>
+    <string name="replace_restart">Перевірте налаштування ще раз</string>
+    <string name="replace_stale">Під час налаштування щось змінилося. Жодну мітку не замінено. Перевірте поточні зв’язки, перш ніж повторити спробу.</string>
+    <string name="replace_refresh">Переглянути зміни</string>
+    <string name="replace_expired">Попередній перегляд уже недоступний. Перевірте список міток, перш ніж почати знову.</string>
+    <string name="replace_unavailable">Увімкніть NFC, щоб перевірити нову мітку.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Назад</string>
+    <string name="tg_nfc_off">NFC вимкнено</string>
+    <string name="tg_nfc_settings">Відкрити налаштування NFC</string>
+    <string name="tg_nfc_unavailable">NFC недоступний</string>
+    <string name="nfc_no_reader">Цей телефон не може зчитувати мітки. Ви й далі можете керувати збереженими мітками.</string>
+    <string name="tg_tag_toggle_mode">%1$s · розпочинає та завершує сеанс</string>
+    <string name="tg_tag_unlock_mode">%1$s · лише розблоковує</string>
+    <string name="nfc_break_limit">Перерви до %s</string>
+    <string name="tg_minutes">%1$d хв</string>
+    <string name="nfc_hours">%1$d год</string>
+    <string name="tg_hours_minutes">%1$d год %2$d хв</string>
+</resources>

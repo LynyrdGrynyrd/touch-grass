@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Remplacer « %1$s »</string>
+    <string name="replace_protected">Gardez votre session en cours</string>
+    <string name="replace_protected_note">Cet autocollant est lié à un mode actif ou en pause. Avant de le remplacer, effectuez la vérification de récupération (%1$s). Votre session reste inchangée. Si vous faites pivoter l’écran, la vérification reprend au début.</string>
+    <string name="replace_check">Lancer la vérification</string>
+    <string name="replace_first">Touchez le nouvel autocollant</string>
+    <string name="replace_first_note">Pas besoin de l’ancien. Touchez un autocollant inutilisé avec le téléphone, éloignez-le, puis touchez à nouveau le même autocollant pour le vérifier.</string>
+    <string name="replace_second">Encore un contact</string>
+    <string name="replace_second_note">Éloignez le téléphone pendant une seconde entière, puis touchez à nouveau le même autocollant.</string>
+    <string name="replace_in_use">Déjà associé</string>
+    <string name="replace_other">Les lectures ne correspondent pas</string>
+    <string name="replace_different_note">Réessayez avec un seul autocollant inutilisé. Si son identifiant continue de changer, essayez-en un autre.</string>
+    <string name="replace_verified">Les deux lectures correspondent</string>
+    <string name="replace_verified_note">Tout est prêt pour le transfert. L’ancien autocollant garde ses liens jusqu’à votre confirmation.</string>
+    <string name="replace_review">Éléments à transférer</string>
+    <string name="replace_spare">Aucun mode associé. Seul le nom de l’autocollant sera transféré.</string>
+    <string name="replace_spare_done">Aucun mode associé. Seul le nom de l’autocollant a été transféré.</string>
+    <string name="replace_apply">Utiliser le nouvel autocollant</string>
+    <string name="replace_cancel">Annuler</string>
+    <string name="replace_retry">Essayer un autre autocollant</string>
+    <string name="replace_saving">Transfert de vos réglages…</string>
+    <string name="replace_moved">Éléments transférés</string>
+    <string name="replace_wildcard">Les modes qui acceptent tous les autocollants continueront d’accepter l’ancien.</string>
+    <string name="replace_restart">Vérifiez à nouveau vos réglages</string>
+    <string name="replace_stale">Les réglages ont changé en cours de route. Aucun autocollant n’a été remplacé. Vérifiez les associations actuelles avant de réessayer.</string>
+    <string name="replace_refresh">Vérifier les changements</string>
+    <string name="replace_expired">Cet aperçu n’est plus disponible. Vérifiez la liste de vos autocollants avant de recommencer.</string>
+    <string name="replace_unavailable">Activez le NFC pour vérifier un nouvel autocollant.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Retour</string>
+    <string name="tg_nfc_off">NFC désactivé</string>
+    <string name="tg_nfc_settings">Ouvrir les réglages NFC</string>
+    <string name="tg_nfc_unavailable">NFC indisponible</string>
+    <string name="nfc_no_reader">Ce téléphone ne peut pas lire les autocollants. Vous pouvez toujours gérer les tags enregistrés.</string>
+    <string name="tg_tag_toggle_mode">%1$s · démarre et arrête la session</string>
+    <string name="tg_tag_unlock_mode">%1$s · déverrouille uniquement</string>
+    <string name="nfc_break_limit">Pauses de %s maximum</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d h</string>
+    <string name="tg_hours_minutes">%1$d h %2$d min</string>
+</resources>

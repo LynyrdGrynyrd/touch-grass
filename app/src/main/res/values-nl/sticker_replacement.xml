@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d sec.</string>
+    <string name="replace_named">‘%1$s’ vervangen</string>
+    <string name="replace_protected">Je sessie blijft behouden</string>
+    <string name="replace_protected_note">Deze sticker is gekoppeld aan een actieve of gepauzeerde modus. Rond eerst de herstelcontrole af (%1$s). Je sessie blijft zoals die is. Als je het scherm draait, begint de controle opnieuw.</string>
+    <string name="replace_check">Herstelcontrole starten</string>
+    <string name="replace_first">Tik op de nieuwe sticker</string>
+    <string name="replace_first_note">Je hebt de oude sticker niet nodig. Tik met je telefoon op een ongebruikte sticker, haal de telefoon weg en tik ter controle nog eens op dezelfde sticker.</string>
+    <string name="replace_second">Nog één keer tikken</string>
+    <string name="replace_second_note">Houd je telefoon een volle seconde weg van de sticker en tik dan nog eens op dezelfde sticker.</string>
+    <string name="replace_in_use">Al gekoppeld</string>
+    <string name="replace_other">De scans komen niet overeen</string>
+    <string name="replace_different_note">Probeer het opnieuw met één ongebruikte sticker. Blijft de ID veranderen, probeer dan een andere sticker.</string>
+    <string name="replace_verified">Beide scans komen overeen</string>
+    <string name="replace_verified_note">Je instellingen kunnen worden overgezet. De oude sticker houdt zijn koppelingen tot je bevestigt.</string>
+    <string name="replace_review">Dit wordt overgezet</string>
+    <string name="replace_spare">Geen gekoppelde modi. Alleen de naam van de sticker wordt overgezet.</string>
+    <string name="replace_spare_done">Geen gekoppelde modi. Alleen de naam van de sticker is overgezet.</string>
+    <string name="replace_apply">Nieuwe sticker gebruiken</string>
+    <string name="replace_cancel">Annuleren</string>
+    <string name="replace_retry">Andere sticker proberen</string>
+    <string name="replace_saving">Je instellingen worden overgezet…</string>
+    <string name="replace_moved">Dit is overgezet</string>
+    <string name="replace_wildcard">Modi die elke sticker accepteren, blijven de oude sticker accepteren.</string>
+    <string name="replace_restart">Controleer je instellingen opnieuw</string>
+    <string name="replace_stale">Er is iets veranderd tijdens het instellen. Er is geen sticker vervangen. Controleer de huidige koppelingen voordat je het opnieuw probeert.</string>
+    <string name="replace_refresh">Wijzigingen bekijken</string>
+    <string name="replace_expired">Dit overzicht is niet meer beschikbaar. Controleer je lijst met stickers voordat je opnieuw begint.</string>
+    <string name="replace_unavailable">Zet NFC aan om een nieuwe sticker te controleren.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Terug</string>
+    <string name="tg_nfc_off">NFC staat uit</string>
+    <string name="tg_nfc_settings">NFC-instellingen openen</string>
+    <string name="tg_nfc_unavailable">NFC niet beschikbaar</string>
+    <string name="nfc_no_reader">Deze telefoon kan geen stickers scannen. Je kunt opgeslagen tags nog steeds beheren.</string>
+    <string name="tg_tag_toggle_mode">%1$s · zet focus aan en uit</string>
+    <string name="tg_tag_unlock_mode">%1$s · ontgrendelt alleen</string>
+    <string name="nfc_break_limit">Pauzes tot %s</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d u</string>
+    <string name="tg_hours_minutes">%1$d u %2$d min</string>
+</resources>

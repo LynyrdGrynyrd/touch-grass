@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Sostituisci «%1$s»</string>
+    <string name="replace_protected">Mantieni la sessione in corso</string>
+    <string name="replace_protected_note">L’adesivo è collegato a una modalità attiva o in pausa. Prima di sostituirlo, completa la verifica di recupero (%1$s). La sessione resta invariata. Se ruoti lo schermo, la verifica ricomincia.</string>
+    <string name="replace_check">Avvia la verifica</string>
+    <string name="replace_first">Tocca il nuovo adesivo</string>
+    <string name="replace_first_note">Non ti serve il vecchio adesivo. Tocca con il telefono un adesivo inutilizzato, allontana il telefono e tocca di nuovo lo stesso adesivo per verificarlo.</string>
+    <string name="replace_second">Ancora un tocco</string>
+    <string name="replace_second_note">Allontana il telefono per un secondo intero, poi tocca di nuovo lo stesso adesivo.</string>
+    <string name="replace_in_use">Già abbinato</string>
+    <string name="replace_other">Le letture non coincidono</string>
+    <string name="replace_different_note">Riprova con un solo adesivo inutilizzato. Se il suo ID continua a cambiare, provane un altro.</string>
+    <string name="replace_verified">Le due letture coincidono</string>
+    <string name="replace_verified_note">È tutto pronto per trasferire le impostazioni. Il vecchio adesivo mantiene i collegamenti finché non confermi.</string>
+    <string name="replace_review">Cosa verrà trasferito</string>
+    <string name="replace_spare">Nessuna modalità collegata. Verrà trasferito solo il nome dell’adesivo.</string>
+    <string name="replace_spare_done">Nessuna modalità collegata. È stato trasferito solo il nome dell’adesivo.</string>
+    <string name="replace_apply">Usa il nuovo adesivo</string>
+    <string name="replace_cancel">Annulla</string>
+    <string name="replace_retry">Prova un altro adesivo</string>
+    <string name="replace_saving">Trasferimento delle impostazioni…</string>
+    <string name="replace_moved">Cosa è stato trasferito</string>
+    <string name="replace_wildcard">Le modalità che accettano qualsiasi adesivo continueranno ad accettare quello vecchio.</string>
+    <string name="replace_restart">Ricontrolla le impostazioni</string>
+    <string name="replace_stale">Qualcosa è cambiato durante la configurazione. Nessun adesivo è stato sostituito. Controlla i collegamenti attuali prima di riprovare.</string>
+    <string name="replace_refresh">Rivedi le modifiche</string>
+    <string name="replace_expired">Questa anteprima non è più disponibile. Controlla l’elenco degli adesivi prima di ricominciare.</string>
+    <string name="replace_unavailable">Attiva NFC per verificare un nuovo adesivo.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Indietro</string>
+    <string name="tg_nfc_off">NFC disattivato</string>
+    <string name="tg_nfc_settings">Apri le impostazioni NFC</string>
+    <string name="tg_nfc_unavailable">NFC non disponibile</string>
+    <string name="nfc_no_reader">Questo telefono non può leggere gli adesivi. Puoi comunque gestire i tag salvati.</string>
+    <string name="tg_tag_toggle_mode">%1$s · avvia e termina la sessione</string>
+    <string name="tg_tag_unlock_mode">%1$s · solo sblocco</string>
+    <string name="nfc_break_limit">Pause fino a %s</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d h</string>
+    <string name="tg_hours_minutes">%1$d h %2$d min</string>
+</resources>

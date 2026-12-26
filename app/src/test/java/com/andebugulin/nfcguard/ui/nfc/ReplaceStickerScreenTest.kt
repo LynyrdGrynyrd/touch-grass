@@ -56,6 +56,31 @@ class ReplaceStickerScreenTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "es-rES-w320dp-h480dp")
+    fun spareStickerStaysInSpanishFromFirstTapToSavedSummary() {
+        val state = AppState(nfcTags = listOf(old))
+        val swap = StickerSwap(StickerReplacement.review(state, old.id)!!)
+        compose.setContent {
+            MinimalistTheme {
+                ReplaceStickerScreen(swap, NfcAvailability.READY, 90, {}, {
+                    check(it.startSaving() && it.update(state) != null)
+                    it.finish(true)
+                }, {})
+            }
+        }
+        compose.onNodeWithText("Toca la nueva pegatina").assertExists()
+        compose.runOnIdle { swap.read("04001122", 0) }
+        compose.onNodeWithText("Un toque más").assertExists()
+        compose.runOnIdle { swap.read("04001122", 1200) }
+        compose.onNodeWithText("Ambos toques coinciden").assertExists()
+        compose.onNodeWithText("Solo se transferirá", substring = true).assertExists()
+        compose.onNodeWithText("Usar la nueva pegatina").performScrollTo().performClick()
+        compose.onNodeWithText("Solo se transferirá", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Solo se ha transferido", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Probar mi nueva pegatina").assertExists()
+    }
+
     @Test fun interruptedReviewCannotSaveAfterProcessRecreation() {
         compose.setContent {
             MinimalistTheme { ReplaceStickerScreen(null, NfcAvailability.READY, 90, {}, { error("stale") }, {}) }

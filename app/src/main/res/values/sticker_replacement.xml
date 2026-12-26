@@ -1,29 +1,30 @@
 <resources>
     <string name="replace_title">Replace sticker</string>
-    <string name="replace_seconds" translatable="false">%1$d s</string>
-    <string name="replace_named" translatable="false">Replace %1$s</string>
-    <string name="replace_protected" translatable="false">Keep your session running</string>
-    <string name="replace_protected_note" translatable="false">This sticker is linked to an active or paused mode. Complete the %1$s recovery check before changing it. Focus stays as it is. Turning the screen restarts the check.</string>
-    <string name="replace_check" translatable="false">Start recovery check</string>
-    <string name="replace_first" translatable="false">Tap the new sticker</string>
-    <string name="replace_first_note" translatable="false">You won’t need the old sticker. Tap an unused one, lift your phone, then tap it again to verify.</string>
-    <string name="replace_second" translatable="false">One more tap</string>
-    <string name="replace_second_note" translatable="false">Lift the phone away for a full second, then tap the same sticker again.</string>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Replace %1$s</string>
+    <string name="replace_protected">Keep your session running</string>
+    <string name="replace_protected_note">This sticker is linked to an active or paused mode. Complete the %1$s recovery check before changing it. Focus stays as it is. Rotating your screen restarts the check.</string>
+    <string name="replace_check">Start recovery check</string>
+    <string name="replace_first">Tap the new sticker</string>
+    <string name="replace_first_note">You won’t need the old sticker. Tap an unused one, lift your phone, then tap it again to verify.</string>
+    <string name="replace_second">One more tap</string>
+    <string name="replace_second_note">Lift the phone away for a full second, then tap the same sticker again.</string>
     <string name="replace_early">Still too close. Move away for a full second before tapping again.</string>
     <string name="replace_unreadable">No readable ID</string>
     <string name="replace_original">That’s the old sticker</string>
-    <string name="replace_in_use" translatable="false">Already paired</string>
-    <string name="replace_other" translatable="false">Those reads didn’t match</string>
-    <string name="replace_different_note" translatable="false">Try again with one unused sticker. If its ID keeps changing, try another sticker.</string>
-    <string name="replace_verified" translatable="false">Both taps match</string>
-    <string name="replace_verified_note" translatable="false">Ready to move these settings. Your old sticker keeps its links until you confirm.</string>
-    <string name="replace_review" translatable="false">What moves with you</string>
-    <string name="replace_spare" translatable="false">No linked modes. Only the sticker name will move.</string>
+    <string name="replace_in_use">Already paired</string>
+    <string name="replace_other">Those reads didn’t match</string>
+    <string name="replace_different_note">Try again with one unused sticker. If its ID keeps changing, try another sticker.</string>
+    <string name="replace_verified">Both taps match</string>
+    <string name="replace_verified_note">Ready to move these settings. Your old sticker keeps its links until you confirm.</string>
+    <string name="replace_review">What moves with you</string>
+    <string name="replace_spare">No linked modes. Only the sticker name will transfer.</string>
+    <string name="replace_spare_done">No linked modes. Only the sticker name was transferred.</string>
     <string name="replace_safe">Taps here won’t start or end focus. Your meadow stays as it is.</string>
-    <string name="replace_apply" translatable="false">Use new sticker</string>
-    <string name="replace_cancel" translatable="false">Cancel</string>
-    <string name="replace_retry" translatable="false">Try another sticker</string>
-    <string name="replace_saving" translatable="false">Moving your settings…</string>
+    <string name="replace_apply">Use new sticker</string>
+    <string name="replace_cancel">Cancel</string>
+    <string name="replace_retry">Try another sticker</string>
+    <string name="replace_saving">Moving your settings…</string>
     <string name="replace_done">%1$s is ready</string>
     <string name="replace_done_note">Your new sticker has the same name and rules. Try a practice tap here or choose Done. Wait a full second after leaving before your next tap.</string>
     <string name="replace_test">Test my new sticker</string>
@@ -33,12 +34,12 @@
     <string name="replace_test_other">That’s a different sticker</string>
     <string name="replace_test_passed">%1$s recognized</string>
     <string name="replace_test_passed_note">That tap matches the sticker you saved. Focus and your meadow stayed the same. Choose Done, lift away for a second, then tap as usual.</string>
-    <string name="replace_moved" translatable="false">What moved</string>
+    <string name="replace_moved">What moved</string>
     <string name="replace_back">Done</string>
-    <string name="replace_wildcard" translatable="false">Modes that accept any sticker will still accept the old one.</string>
-    <string name="replace_restart" translatable="false">Check your settings again</string>
-    <string name="replace_stale" translatable="false">Something changed during setup. No sticker was replaced. Review the latest links before you try again.</string>
-    <string name="replace_refresh" translatable="false">Review changes</string>
-    <string name="replace_expired" translatable="false">This review is no longer available. Check your sticker list before starting again.</string>
-    <string name="replace_unavailable" translatable="false">Turn NFC on to verify a new sticker.</string>
+    <string name="replace_wildcard">Modes that accept any sticker will still accept the old one.</string>
+    <string name="replace_restart">Check your settings again</string>
+    <string name="replace_stale">Something changed during setup. No sticker was replaced. Review the latest links before you try again.</string>
+    <string name="replace_refresh">Review changes</string>
+    <string name="replace_expired">This review is no longer available. Check your sticker list before starting again.</string>
+    <string name="replace_unavailable">Turn NFC on to verify a new sticker.</string>
 </resources>

@@ -198,7 +198,9 @@ private fun TransferSummary(plan: StickerReplacement, done: Boolean) {
             Text(plan.sticker.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Cream)
             val linked = plan.linked.filter { plan.sticker.id in it.effectiveNfcTagIds ||
                 "ANY" in it.effectiveNfcTagIds }
-            if (linked.isEmpty()) Text(stringResource(R.string.replace_spare), color = Fog)
+            if (linked.isEmpty()) {
+                Text(stringResource(if (done) R.string.replace_spare_done else R.string.replace_spare), color = Fog)
+            }
             for (mode in linked) {
                 HorizontalDivider(color = Line)
                 Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {

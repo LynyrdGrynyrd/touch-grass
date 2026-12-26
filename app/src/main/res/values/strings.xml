@@ -464,7 +464,7 @@
     <string name="tg_try_tap" translatable="false">Try the tap</string>
     <string name="tg_try_hint" translatable="false">Lift the phone away for a second. Tap once to turn Focus on, then tap again to turn it off.</string>
     <string name="tg_done">Done</string>
-    <string name="tg_back" translatable="false">Back</string>
+    <string name="tg_back">Back</string>
     <string name="tg_cancel" translatable="false">Cancel</string>
     <string name="tg_focus_name" translatable="false">Focus</string>
     <string name="tg_tag_name" translatable="false">Touch Grass puck</string>
@@ -486,8 +486,8 @@
     <string name="tg_block_open" translatable="false">Open Touch Grass</string>
     <string name="tg_block_toast" translatable="false">App blocked. Open Touch Grass, then tap your puck.</string>
     <string name="tg_mode_end_with_puck" translatable="false">Tap your puck to end focus</string>
-    <string name="tg_tag_toggle_mode" translatable="false">%1$s · toggles focus</string>
-    <string name="tg_tag_unlock_mode" translatable="false">%1$s · unlocks only</string>
+    <string name="tg_tag_toggle_mode">%1$s · toggles focus</string>
+    <string name="tg_tag_unlock_mode">%1$s · unlocks only</string>
     <string name="tg_tag_not_linked" translatable="false">Not linked to a mode yet.</string>
     <string name="tg_unlock_only_help" translatable="false">Off: tapping a tag only unlocks. Start the block manually or on a schedule.</string>
     <string name="tg_pair_for_mode" translatable="false">Pair a tag to this mode</string>

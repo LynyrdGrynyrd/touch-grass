@@ -43,6 +43,7 @@ class UpgradeTest(unittest.TestCase):
         self.launch = COLD
         self.props["ro.product.manufacturer"] = "Android"
         self.service = "null"
+        self.processes = {"exchange": 321, "finish": 432, "persist": 543}
         self.counts = {"exchange": 49, "finish": 50, "persist": 50}
 
     def command(self, binary, *args):
@@ -68,8 +69,6 @@ class UpgradeTest(unittest.TestCase):
             return self.install_result
         if args[:2] in (("shell", "appops"), ("shell", "dumpsys")):
             return ""
-        if args == ("shell", "am", "force-stop", upgrade.PACKAGE):
-            return ""
         if args == ("shell", "settings", "get", "secure", "enabled_accessibility_services"):
             return self.service
         if args[:4] == ("shell", "settings", "put", "secure"):
@@ -78,7 +77,8 @@ class UpgradeTest(unittest.TestCase):
             if args[-2] == upgrade.SESSION_TEST:
                 stage = args[args.index("touchGrassStage") + 1]
                 return passed(stage).replace("tg_rule_cycle_ns=9,1,8,2,7,3,6,4,5",
-                                             f"tg_count={self.counts[stage]}")
+                                             f"tg_count={self.counts[stage]}\n"
+                                             f"INSTRUMENTATION_STATUS: tg_process={self.processes[stage]}")
             if "practice" in args:
                 self.assertEqual(args[-3:], ("class", upgrade.TAP_TEST, upgrade.RUNNER))
                 return self.practice_result
@@ -175,12 +175,27 @@ class UpgradeTest(unittest.TestCase):
         self.packages.append(BOTH)
         report = self.rehearse(ci_session=True)
         self.assertTrue(report["session_50"]["fox_shown_once"])
-        trail = [c for c in self.calls if upgrade.SESSION_TEST in c or "force-stop" in c]
-        self.assertEqual(len(trail), 6)
+        trail = [c for c in self.calls if upgrade.SESSION_TEST in c]
+        self.assertEqual(len(trail), 3)
         for index, stage in enumerate(("exchange", "finish", "persist")):
-            self.assertEqual(trail[2 * index], ("shell", "am", "force-stop", upgrade.PACKAGE))
-            self.assertIn(stage, trail[2 * index + 1])
-        self.assertFalse(any("settings" in c for c in self.calls))
+            self.assertIn(stage, trail[index])
+        self.assertEqual(report["session_50"]["distinct_processes"], 3)
+        self.assertNotIn("321", str(report["session_50"]))
+        self.assertFalse(any("settings" in c or "force-stop" in c for c in self.calls))
+
+    @patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
+    def test_rejects_missing_or_reused_process_proof(self):
+        for invalid in ("", 0, 321, "private"):
+            self.packages = [ANDROID, BOTH, BOTH]
+            with patch.dict(self.processes, finish=invalid), self.assertRaisesRegex(
+                    upgrade.RehearsalError, "fresh app process"):
+                self.rehearse(ci_session=True)
+
+    def test_only_known_permission_categories_are_reported(self):
+        failure = "tg_missing_accessibility tg_missing_private sensitive data"
+        with self.assertRaises(upgrade.RehearsalError) as error:
+            upgrade.run_stage(lambda *args: failure, "finish", upgrade.SESSION_TEST)
+        self.assertEqual(str(error.exception), "finish instrumentation failed (missing accessibility)")
 
     @patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
     def test_rejects_incorrect_session_count_at_every_stage(self):

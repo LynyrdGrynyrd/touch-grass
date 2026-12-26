@@ -89,6 +89,10 @@ def run_stage(adb, stage, test):
     if "INSTRUMENTATION_CODE: -1" not in lines or "OK (1 test)" not in lines:
         location = re.search(r"Emulator(?:Upgrade|Tap|Session)Test\.kt:\d+", output)
         detail = f" at {location[0]}" if location else ""
+        # Only print named categories from the fixture, never ADB output or device IDs.
+        for permission in ("usage", "overlay", "battery", "accessibility", "autostart"):
+            if f"tg_missing_{permission}" in output:
+                detail += f" (missing {permission})"
         raise RehearsalError(f"{stage} instrumentation failed{detail}")
     # An assumption skip can still print OK. Require the test's final status data too.
     if re.findall(r"^INSTRUMENTATION_STATUS: tg_stage=(.*)$", output, re.M) != [stage]:
@@ -147,9 +151,12 @@ def check_session(adb):
     adb("shell", "dumpsys", "deviceidle", "whitelist", f"+{PACKAGE}")
     needs_accessibility = adb("shell", "getprop", "ro.product.manufacturer").lower() in {"google", "samsung"}
     service = PACKAGE + "/com.andebugulin.nfcguard.service.ForegroundDetectorService"
+    # am instrument starts the target in a new process. An extra package
+    # force-stop can revoke the accessibility setting asynchronously. Prove
+    # process changes directly and leave the chosen grants in place.
+    processes = set()
     for stage, count in (("exchange", 49), ("finish", 50), ("persist", 50)):
         print(f"Checking session 50: {stage}", file=sys.stderr)
-        adb("shell", "am", "force-stop", PACKAGE)
         # Only enable the service on images where the app requires it.
         # Never overwrite other enabled services.
         if needs_accessibility:
@@ -159,11 +166,16 @@ def check_session(adb):
             adb("shell", "settings", "put", "secure", "enabled_accessibility_services", service)
             adb("shell", "settings", "put", "secure", "accessibility_enabled", "1")
         output = run_stage(adb, stage, SESSION_TEST)
+        ids = re.findall(r"^INSTRUMENTATION_STATUS: tg_process=(.*)$", output, re.M)
+        if len(ids) != 1 or not re.fullmatch(r"[1-9]\d*", ids[0]) or ids[0] in processes:
+            raise RehearsalError(f"{stage} could not verify a fresh app process")
+        processes.add(ids[0])
         if re.findall(r"^INSTRUMENTATION_STATUS: tg_count=(.*)$", output, re.M) != [str(count)]:
             raise RehearsalError(f"{stage} unexpected progress after replacement")
     return {"input": "simulated_tag_ids", "cancel_kept_original": True, "active_swap": True,
             "verified_without_toggling": True,
-            "survived_process_restart": True, "fox_shown_once": True, "persisted_sessions": 50}
+            "survived_process_restart": True, "distinct_processes": len(processes),
+            "fox_shown_once": True, "persisted_sessions": 50}
 
 
 def emulator_adb(serial, sdk):

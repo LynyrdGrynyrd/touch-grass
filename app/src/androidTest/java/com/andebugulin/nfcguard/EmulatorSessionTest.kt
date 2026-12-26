@@ -36,6 +36,9 @@ class EmulatorSessionTest {
         assumeTrue(stage in listOf("exchange", "finish", "persist"))
         assumeTrue(Build.VERSION.SDK_INT == 34 && Build.HARDWARE in setOf("ranchu", "goldfish"))
         val harness = GuardianHarness(compose)
+        // MainActivity reconciles the active rules on resume, so require
+        // the real grants before launch as well as before the next tap.
+        if (stage != "persist") awaitPermissions(harness.context)
         val stats = StatsRepository.getInstance(harness.context)
         val prefs = harness.context.getSharedPreferences("guardian_stats", Context.MODE_PRIVATE)
         check(prefs.getInt("fixture_day", -1) in 1..7)
@@ -89,12 +92,32 @@ class EmulatorSessionTest {
         }
         InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply {
             putString("tg_stage", stage)
+            putString("tg_process", android.os.Process.myPid().toString())
             putString("tg_count", stats.log.value.completedPuckSessions.toString())
         })
     }
 
+    private fun awaitPermissions(context: Context) {
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (!Permissions.allEssentialGranted(context)) {
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                val missing = buildList {
+                    if (!Permissions.hasUsageStats(context)) add("tg_missing_usage")
+                    if (!Permissions.hasOverlay(context)) add("tg_missing_overlay")
+                    if (!Permissions.hasBatteryExemption(context)) add("tg_missing_battery")
+                    if (Permissions.accessibilityIsRequired() && !Permissions.hasAccessibility(context)) {
+                        add("tg_missing_accessibility")
+                    }
+                    if (Permissions.hasAutostart(context) == false) add("tg_missing_autostart")
+                }
+                error("Required test permissions unavailable ${missing.joinToString()}")
+            }
+            SystemClock.sleep(100)
+        }
+    }
+
     private fun waitForEnforcement(harness: GuardianHarness) {
-        compose.waitUntil(15_000) { Permissions.allEssentialGranted(harness.context) }
+        awaitPermissions(harness.context)
         compose.waitUntil(15_000) {
             harness.state.activeModes == setOf("study") && !BlockerService.idle.value &&
                 BlockerService.enforcement.value == harness.state.expectedRules()
@@ -110,7 +133,7 @@ class EmulatorSessionTest {
 
     private fun exchange(harness: GuardianHarness) {
         val activity = harness.launchWithTagReader()
-        compose.waitUntil(15_000) { Permissions.allEssentialGranted(harness.context) }
+        awaitPermissions(harness.context)
         activity.onActivity { it.deliverTagId(original) }
         waitForEnforcement(harness)
         val before = harness.state

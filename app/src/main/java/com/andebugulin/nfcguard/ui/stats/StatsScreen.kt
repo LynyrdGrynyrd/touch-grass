@@ -39,6 +39,7 @@ import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.StatsLog
 import com.andebugulin.nfcguard.StatsLogic
 import com.andebugulin.nfcguard.StatsSummary
+import com.andebugulin.nfcguard.reflection
 import com.andebugulin.nfcguard.data.InstalledApps
 import com.andebugulin.nfcguard.ui.GrassPalette.Amber
 import com.andebugulin.nfcguard.ui.GrassPalette.Coral
@@ -111,7 +112,7 @@ internal fun StatsDashboard(log: StatsLog, today: LocalDate, onBack: () -> Unit)
                                 fontWeight = FontWeight.Bold, color = Cream, modifier = Modifier.semantics { heading() })
                             Text(stringResource(R.string.stats_empty_body), color = Fog)
                         }
-                        PuckLandscape(daylight = false)
+                        PuckLandscape(daylight = false, completedSessions = log.completedPuckSessions)
                     }
                 }
             } else {
@@ -139,6 +140,8 @@ internal fun StatsDashboard(log: StatsLog, today: LocalDate, onBack: () -> Unit)
                     Legend(week)
                 }
 
+                val insight = remember(summary, previous) { summary.reflection(previous) }
+                if (insight != null) WeeklyReflectionCard(insight, start)
                 DayPanel(selected, today, week[selectedIndex])
                 if (summary.apps.isNotEmpty()) StatsPanel {
                     Text(stringResource(R.string.stats_by_app), color = Cream, fontWeight = FontWeight.Bold,

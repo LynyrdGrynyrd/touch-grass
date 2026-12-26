@@ -41,7 +41,7 @@ private data class ListedApp(val name: String, val icon: ImageBitmap?)
  * only ones left usable. Opened by tapping the ACTIVE NOW panel on Home.
  */
 @Composable
-fun BlockedAppsDialog(rule: BlockDecider.Rule, onDismiss: () -> Unit) {
+fun BlockedAppsDialog(rule: BlockDecider.Rule, previewMode: String? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     // Names and icons come from PackageManager, which is too slow for the
     // main thread once a mode lists dozens of apps.
@@ -58,8 +58,14 @@ fun BlockedAppsDialog(rule: BlockDecider.Rule, onDismiss: () -> Unit) {
 
     val allow = rule.blockMode == BlockMode.ALLOW_SELECTED
     GuardianDialog(
-        title = if (allow) stringResource(R.string.home_allowed_apps) else stringResource(R.string.home_blocked_apps),
+        title = when {
+            previewMode != null -> previewMode
+            allow -> stringResource(R.string.home_allowed_apps)
+            else -> stringResource(R.string.home_blocked_apps)
+        },
         message = when {
+            previewMode != null && allow -> stringResource(R.string.tg_allow_selection)
+            previewMode != null -> stringResource(R.string.tg_block_selection)
             allow && rule.apps.isEmpty() -> stringResource(R.string.home_every_app_is_blocked)
             allow -> stringResource(R.string.home_everything_else_is_blocked)
             rule.apps.isEmpty() -> stringResource(R.string.home_no_apps_are_blocked)

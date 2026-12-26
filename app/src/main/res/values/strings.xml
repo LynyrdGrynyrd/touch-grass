@@ -499,15 +499,15 @@
     <string name="tg_focus_off" translatable="false">Focus is off</string>
     <string name="tg_tap_to_unblock" translatable="false">Tap your puck to unblock.</string>
     <string name="tg_tap_to_focus" translatable="false">Tap your puck to focus.</string>
-    <string name="tg_no_puck_hint" translatable="false">Pick a few apps and give your sticker a job.</string>
-    <string name="tg_permissions_hint" translatable="false">Blocking permissions are incomplete. Open All controls to review them.</string>
+    <string name="tg_no_puck_hint" translatable="false">Choose apps, then pair an NFC sticker to start and stop focus with a tap.</string>
+    <string name="tg_permissions_hint" translatable="false">Review missing permissions</string>
     <string name="tg_other_blocks" translatable="false">Another mode is active. Some apps may stay blocked when your puck mode is off.</string>
     <string name="tg_review_hint" translatable="false">Use one paired tag, no time limit, and no schedule on your puck mode.</string>
     <string name="tg_review_puck" translatable="false">Review puck mode</string>
     <string name="tg_setup_puck" translatable="false">Set up my puck</string>
     <string name="tg_manage_modes" translatable="false">Manage modes</string>
     <string name="tg_edit_modes" translatable="false">Edit modes &amp; apps</string>
-    <string name="tg_wake_phone" translatable="false">Wake and unlock your phone before tapping.</string>
+    <string name="tg_review_title" translatable="false">Check your puck</string>
     <string name="tg_controls" translatable="false">All controls</string>
     <string name="tg_step" translatable="false">STEP %1$d OF 3</string>
     <string name="tg_pick_apps" translatable="false">Choose apps to block</string>

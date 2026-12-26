@@ -1,0 +1,328 @@
+package com.andebugulin.nfcguard.ui.puck
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.BlockDecider
+import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.PuckEligibility
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.StatsLog
+import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.service.BlockerService
+import com.andebugulin.nfcguard.ui.GrassPalette.Amber
+import com.andebugulin.nfcguard.ui.GrassPalette.Cream
+import com.andebugulin.nfcguard.ui.GrassPalette.Fog
+import com.andebugulin.nfcguard.ui.GrassPalette.Lime
+import com.andebugulin.nfcguard.ui.GrassPalette.Line
+import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Panel
+import com.andebugulin.nfcguard.ui.TestTags
+import com.andebugulin.nfcguard.ui.home.BlockedAppsDialog
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal data class Readiness(val permissions: Boolean, val monitoring: Boolean)
+
+@Composable
+internal fun rememberReadiness(state: AppState): Readiness {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val status by BlockerService.enforcement.collectAsStateWithLifecycle()
+    var granted by remember(context) { mutableStateOf(Permissions.allEssentialGranted(context)) }
+    DisposableEffect(context, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = Permissions.allEssentialGranted(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val expected = remember(state) { BlockerService.Enforcement(state.activeModes, BlockDecider.ruleFor(state)) }
+    return Readiness(granted, granted && status == expected)
+}
+
+@Composable
+internal fun PuckHome(
+    state: AppState,
+    log: StatsLog,
+    onSetup: () -> Unit,
+    onModes: () -> Unit,
+    onStats: () -> Unit,
+    onSettings: () -> Unit,
+    onControls: () -> Unit
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val mode = remember(state) {
+        val paired = state.modes.filter { it.tapToToggle && PuckEligibility.issue(state, it) == null }
+        paired.filter { it.id in state.activeModes }.maxByOrNull { state.puckStartedAt[it.id] ?: 0L }
+            ?: paired.firstOrNull()
+    }
+    val started = state.puckStartedAt[mode?.id]
+    // Only repaint on a visible minute change or local midnight. No persistent timer.
+    val now by produceState(System.currentTimeMillis(), lifecycle, started) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                value = System.currentTimeMillis()
+                val zoned = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault())
+                val midnight = zoned.toLocalDate().plusDays(1).atStartOfDay(zoned.zone).toInstant().toEpochMilli()
+                val wait = if (started == null) Long.MAX_VALUE else 60_000L - Math.floorMod(value - started, 60_000L)
+                delay(minOf(wait, midnight - value).coerceAtLeast(1L))
+            }
+        }
+    }
+    PuckDashboard(
+        mode = mode, isOn = mode?.id in state.activeModes,
+        otherActive = state.activeModes.any { it != mode?.id },
+        needsReview = mode == null && state.modes.any { it.tapToToggle },
+        elapsedMinutes = started?.takeIf { it <= now }?.let { (now - it) / 60_000L },
+        readiness = rememberReadiness(state), nfc = rememberNfcAvailability(),
+        log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
+        onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onControls = onControls
+    )
+}
+
+@Composable
+internal fun PuckDashboard(
+    mode: Mode?,
+    isOn: Boolean,
+    otherActive: Boolean,
+    needsReview: Boolean,
+    elapsedMinutes: Long?,
+    readiness: Readiness,
+    nfc: NfcAvailability,
+    log: StatsLog,
+    today: LocalDate,
+    onSetup: () -> Unit,
+    onModes: () -> Unit,
+    onStats: () -> Unit,
+    onSettings: () -> Unit,
+    onControls: () -> Unit
+) {
+    Box(
+        Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.systemBars),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PuckTitle(stringResource(R.string.app_name), Modifier.weight(1f))
+                val label = stringResource(R.string.tg_controls)
+                val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.2f
+                TextButton(onClick = onControls, modifier = Modifier.testTag("tg_controls").heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.Tune, if (compact) label else null, tint = Lime, modifier = Modifier.size(20.dp))
+                    if (!compact) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, color = Cream, fontSize = 14.sp)
+                    }
+                }
+            }
+            PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring,
+                elapsedMinutes = elapsedMinutes, needsReview = needsReview)
+            if (!readiness.permissions) {
+                Surface(
+                    onClick = onSettings,
+                    modifier = Modifier.fillMaxWidth().testTag(TestTags.Home.SETTINGS),
+                    shape = RoundedCornerShape(18.dp), color = Amber.copy(alpha = .1f), contentColor = Amber
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Default.Settings, null, Modifier.size(21.dp))
+                        Text(stringResource(R.string.tg_permissions_hint), Modifier.weight(1f), fontSize = 15.sp)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                    }
+                }
+            }
+            if (otherActive) {
+                Text(stringResource(R.string.tg_other_blocks), color = Fog, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (mode == null && !needsReview) {
+                PuckButton(stringResource(R.string.tg_setup_puck), onSetup, modifier = Modifier.testTag("tg_setup"))
+            }
+            if (mode != null || otherActive || log.days.isNotEmpty()) {
+                TodaySummary(log, today, onStats)
+            }
+            val action = when {
+                needsReview -> R.string.tg_review_puck
+                mode == null -> R.string.tg_manage_modes
+                else -> R.string.tg_edit_modes
+            }
+            OutlinedButton(
+                onClick = onModes, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(TestTags.Home.NAV_MODES),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Text(stringResource(action), color = Cream, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PuckStatus(
+    mode: Mode?,
+    isOn: Boolean,
+    nfc: NfcAvailability,
+    pairing: Boolean = false,
+    enforcing: Boolean = false,
+    elapsedMinutes: Long? = null,
+    needsReview: Boolean = false
+) {
+    val context = LocalContext.current
+    val active = isOn && enforcing
+    val accent = when {
+        active -> Lime
+        isOn || needsReview || nfc != NfcAvailability.READY -> Amber
+        else -> Fog
+    }
+    val title = when {
+        needsReview -> R.string.tg_review_title
+        mode == null && nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable
+        mode == null && nfc == NfcAvailability.OFF -> R.string.tg_nfc_off
+        pairing -> R.string.tg_ready_to_scan
+        mode == null -> R.string.tg_not_paired
+        active -> R.string.tg_focus_on
+        isOn -> R.string.tg_focus_requested
+        else -> R.string.tg_focus_off
+    }
+    val hint = when {
+        needsReview -> R.string.tg_review_hint
+        nfc == NfcAvailability.UNAVAILABLE && isOn -> R.string.tg_nfc_recovery_hint
+        nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable_hint
+        nfc == NfcAvailability.OFF -> R.string.tg_nfc_off_hint
+        pairing -> R.string.tg_pair_scan_hint
+        mode == null -> R.string.tg_no_puck_hint
+        active -> R.string.tg_tap_to_unblock
+        isOn -> R.string.tg_not_monitoring_hint
+        else -> R.string.tg_tap_to_focus
+    }
+
+    Surface(color = Panel, shape = RoundedCornerShape(28.dp), modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(8.dp).background(accent, CircleShape))
+                    Text(mode?.name ?: stringResource(R.string.tg_puck_mode), color = accent, fontSize = 14.sp,
+                        modifier = Modifier.weight(1f), letterSpacing = .6.sp, fontWeight = FontWeight.Bold)
+                    if (active && elapsedMinutes != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Default.Timer, stringResource(R.string.tg_elapsed), Modifier.size(17.dp), tint = Lime)
+                            Text(when {
+                                elapsedMinutes < 1 -> stringResource(R.string.tg_just_started)
+                                elapsedMinutes < 60 -> stringResource(R.string.tg_minutes, elapsedMinutes)
+                                else -> stringResource(R.string.tg_hours_minutes, elapsedMinutes / 60, elapsedMinutes % 60)
+                            }, color = Lime, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    Text(stringResource(title), color = if (active) Lime else Cream,
+                        fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp,
+                        fontWeight = FontWeight.Black, modifier = Modifier.semantics { heading() })
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(hint), color = Fog, fontSize = 17.sp, lineHeight = 23.sp)
+                }
+                if (nfc == NfcAvailability.OFF) {
+                    Spacer(Modifier.height(14.dp))
+                    PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
+                }
+            }
+            PuckLandscape(daylight = active || (pairing && nfc == NfcAvailability.READY))
+            if (mode != null) SelectionRow(mode)
+        }
+    }
+}
+
+@Composable
+private fun SelectionRow(mode: Mode) {
+    var preview by remember(mode.id) { mutableStateOf(false) }
+    val count = mode.blockedApps.distinct().size
+    val selection = if (mode.blockMode == BlockMode.ALLOW_SELECTED) R.plurals.tg_apps_allowed
+        else R.plurals.tg_apps_selected
+    Surface(onClick = { preview = true }, color = Panel, contentColor = Cream,
+        modifier = Modifier.fillMaxWidth().testTag("tg_selected_apps")) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.Apps, null, tint = Lime)
+            Text(pluralStringResource(selection, count, count), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Fog)
+        }
+    }
+    if (preview) BlockedAppsDialog(BlockDecider.ruleFor(listOf(mode)), previewMode = mode.name) { preview = false }
+}
+
+@Composable
+private fun TodaySummary(log: StatsLog, today: LocalDate, onStats: () -> Unit) {
+    val counts = remember(log, today) {
+        (6L downTo 0L).map { log.days[today.minusDays(it).toString()]?.attemptCount ?: 0 }
+    }
+    val peak = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val history = stringResource(R.string.tg_week_counts, counts.joinToString())
+    Surface(onClick = onStats, shape = RoundedCornerShape(22.dp), color = Panel,
+        modifier = Modifier.fillMaxWidth().testTag(TestTags.Home.NAV_STATS)) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.tg_today), color = Fog, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(pluralStringResource(R.plurals.tg_attempts, counts.last(), counts.last()),
+                    color = Cream, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+            }
+            if (LocalDensity.current.fontScale <= 1.3f) {
+                Row(Modifier.height(42.dp).clearAndSetSemantics { contentDescription = history },
+                    verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    counts.forEachIndexed { index, count ->
+                        val color = when {
+                            count == 0 -> Line
+                            index == counts.lastIndex -> Lime
+                            else -> Fog
+                        }
+                        Box(Modifier.width(7.dp).height((4 + 38f * count / peak).dp).background(color, CircleShape))
+                    }
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Fog)
+        }
+    }
+}

@@ -112,7 +112,9 @@ data class AppState(
      * [ScheduleTransitions.missedScheduleStarts] tell a start that never ran
      * from one the user has since unlocked.
      */
-    val scheduleLastStartedAt: Map<String, Long> = emptyMap()
+    val scheduleLastStartedAt: Map<String, Long> = emptyMap(),
+    /** Start of each currently active puck mode. Absent on sessions started before this field existed. */
+    val puckStartedAt: Map<String, Long> = emptyMap()
 )
 
 /** Pending NFC unlock awaiting user duration choice. Not persisted; UI-only. */

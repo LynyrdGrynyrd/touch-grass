@@ -233,12 +233,20 @@ fun MainNavigation(
             )
         } else {
             when (currentScreen) {
-                Screen.HOME -> com.andebugulin.nfcguard.ui.puck.PuckHome(
-                    state = appState,
-                    onSetup = { currentScreen = Screen.PUCK_SETUP },
-                    onModes = { currentScreen = Screen.MODES },
-                    onControls = { currentScreen = Screen.CONTROLS }
-                )
+                Screen.HOME -> {
+                    val log by viewModel.statsLog.collectAsState()
+                    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+                    com.andebugulin.nfcguard.ui.puck.PuckHome(
+                        state = appState,
+                        log = log,
+                        onSetup = { currentScreen = Screen.PUCK_SETUP },
+                        onModes = { currentScreen = Screen.MODES },
+                        onStats = { currentScreen = Screen.STATS },
+                        onSettings = { settingsOpen = true },
+                        onControls = { currentScreen = Screen.CONTROLS }
+                    )
+                    if (settingsOpen) SettingsDialog(viewModel, appState) { settingsOpen = false }
+                }
                 Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
                     viewModel = viewModel,
                     state = appState,

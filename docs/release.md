@@ -29,3 +29,15 @@ scripts/check-release.sh "$apk"
 4. Compare the signer certificate SHA-256 fingerprint with the previous trusted APK using the same `apksigner` command. A different debug or personal signer can prevent an update. Keep the existing install intact if the signer is unexpected.
 5. On a dedicated phone, export a private configuration backup. Test an update from the previous signed version with `adb install -r "$apk"`. Verify that the paired tag, settings, statistics and schedules survive. Run the [physical smoke test](../TESTS.md#physical-smoke-test), restart the phone, and repeat the tap cycle after unlocking. Test a fresh installation separately.
 6. Record the source commit, version, device and Android version, and observed results. Archive the exact APK and its matching `app/build/outputs/mapping/release/mapping.txt` privately for diagnosing crashes. Exclude personal app lists and tag identifiers from shared reports.
+
+## Candidate 32
+
+The draft uses version code 32 and version name `1.3.4-touchgrass.6`. Confirm the prior distributed APK really has a lower code. Build with the existing owner signing identity and keep both APKs local. Run the signed update check with the trusted previous release first.
+
+```sh
+scripts/check-update.sh "$PREVIOUS_SIGNED_APK" app/build/outputs/apk/release/app-release.apk
+```
+
+This verifies the release package, both APK signatures, matching single-signer fingerprints and a strictly higher version code. It rejects debug builds, standard Android debug certificates and signing-key changes. Signing-key rotation needs its own migration review. An unsigned build or the CI fixture run cannot verify the owner's signer. The script never signs, installs or publishes anything.
+
+Before a pilot, follow the [phone matrix](../TESTS.md#candidate-32-phone-pilot) including an update with a real paired sticker. Use the first signed build only for a small opt-in group. Pause distribution immediately on a lockout, lost pairing, lost data, unexpected unlock or premature success signal. Keep the installed app and private backup intact. Prepare and verify a forward fix with the same signer and a higher version code. Uninstalling can erase local history.

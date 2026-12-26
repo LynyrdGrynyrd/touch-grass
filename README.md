@@ -23,7 +23,9 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 
 In **All controls → Settings & Permissions → After a tap**, turn on **Return to Home** to go back to the Android launcher shortly after a confirmed start from Touch Grass Home. It starts off. Touch the screen to stay. Setup, errors and TalkBack touch exploration keep the app visible. An accepted start means the service confirmed the active rules. Always check the target app when setting up a phone.
 
-**Session summary** shows the time and, when available, blocked attempts during the session after the last mode ends by puck on Home. Turning it off keeps the brief tap message. No app names appear in the totals. A restart can leave the attempt count unavailable.
+**Session summary** brings the confirmed stop into view even if you scrolled down Home. It shows elapsed time and, when available, blocked attempts after your last mode ends by puck. No app names appear in the totals. A restart can leave the attempt count unavailable. Turn summaries off to keep just the brief tap message.
+
+Leaving the app dismisses the summary. If confirmation arrives while the app is in the background, the session still counts and the card stays dismissed.
 
 ![A completed session, earned discoveries and settings with a backup conflict](assets/touch-grass-journal.png)
 
@@ -31,9 +33,9 @@ In **All controls → Settings & Permissions → After a tap**, turn on **Return
 
 ## Take your meadow with you
 
-Open **Meadow style → Discovery journal**. Visit in the morning for dew and at dusk for fireflies. Look for a white hare and a fox that sometimes changes its resting spot. The journal lists what you have earned.
+Open **Meadow style → Discovery journal**. A white hare makes its first visit at five completed sessions. Look for a little hop on the summary if motion is enabled. The hare visits again without repeating the greeting. Visit in the morning for dew and at dusk for fireflies.
 
-Choose **Move your meadow** on both phones. Enter the old phone’s code on the new phone, check the preview and confirm. The code represents only a session count with check digits. The larger count wins, even if you enter the same code twice. Configuration, sticker pairings, reminders and history stay separate.
+Choose **Move your meadow** on both phones. Enter the old phone’s code on the new phone, including any leading zeros. Pasted spaces and local decimal digits are fine. Check the preview and confirm. If this phone is already as far along, choose **Done** to return to the journal or **Edit code** to make a correction. The code represents only a session count with check digits. The larger count wins. Configuration, sticker pairings, reminders and history stay separate.
 
 ## Beyond twelve flowers
 
@@ -173,7 +175,7 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 
 ## Status and limitations
 
-Experimental beta candidate 32 (`1.3.4-touchgrass.6`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 33 (`1.3.4-touchgrass.7`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

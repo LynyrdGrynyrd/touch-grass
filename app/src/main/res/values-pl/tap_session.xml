@@ -1,0 +1,31 @@
+<resources>
+    <string name="session_space">To był czas dla Ciebie.</string>
+    <string name="session_brief">Mniej niż minuta</string>
+    <string name="session_settings">Po przyłożeniu</string>
+    <string name="session_home">Wróć do ekranu głównego</string>
+    <string name="session_home_hint">Po rozpoczęciu sesji wróć do ekranu głównego. Dotknij ekranu, aby tu zostać.</string>
+    <string name="session_recap">Podsumowanie sesji</string>
+    <string name="session_recap_hint">Pokaż czas i zablokowane próby po zakończeniu ostatniego trybu.</string>
+    <string name="tap_off">Koniec trybu %1$s</string>
+    <string name="tg_done">Gotowe</string>
+    <string name="tap_flower">Nowy kwiat na Twojej łące</string>
+    <string name="tap_completed">Twoja łąka kwitnie</string>
+    <string name="meadow_found_hare">Przykicał biały zając</string>
+    <string name="meadow_found_fox">Zamieszkał tu mały lis</string>
+    <string name="meadow_found_mushrooms">Wyrosły cętkowane grzyby</string>
+    <string name="meadow_found_creek">Przez łąkę płynie strumyk</string>
+    <string name="meadow_found_bridge">Nad strumykiem jest most z latarniami</string>
+    <string name="meadow_found_sky">Tęcze za dnia, zorze polarne nocą</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d zablokowana próba</item>
+        <item quantity="few">%d zablokowane próby</item>
+        <item quantity="many">%d zablokowanych prób</item>
+        <item quantity="other">%d zablokowanych prób</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d sesja</item>
+        <item quantity="few">%d sesje</item>
+        <item quantity="many">%d sesji</item>
+        <item quantity="other">%d sesji</item>
+    </plurals>
+</resources>

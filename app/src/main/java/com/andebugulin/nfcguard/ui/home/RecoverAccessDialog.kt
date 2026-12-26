@@ -5,6 +5,9 @@ import androidx.compose.ui.res.pluralStringResource
 import com.andebugulin.nfcguard.R
 import androidx.compose.ui.res.stringResource
 import com.andebugulin.nfcguard.NfcTag
+import com.andebugulin.nfcguard.AppState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeDialog
 import com.andebugulin.nfcguard.ui.GuardianTheme
 import com.andebugulin.nfcguard.ui.GuardianViewModel
 import com.andebugulin.nfcguard.ui.TestTags
@@ -43,14 +46,38 @@ internal fun recoveryConfirmLabel(activeModes: Int, lostTags: Int): String = whe
     else -> pluralStringResource(R.plurals.home_recovery_confirm_tags, lostTags, lostTags)
 }
 
-internal fun applyRecovery(
-    viewModel: GuardianViewModel,
-    activeModes: Set<String>,
-    lostTags: Set<String>
-) {
-    if (activeModes.isNotEmpty()) viewModel.recordRecovery()
-    activeModes.forEach { viewModel.deactivateMode(it) }
-    lostTags.forEach { viewModel.deleteNfcTag(it) }
+/** Every entry point uses the same preview and challenge. A rotation cancels the challenge. */
+@Composable
+internal fun RecoveryFlow(viewModel: GuardianViewModel, state: AppState, onClose: () -> Unit) {
+    val seconds by viewModel.challengeDurationSeconds.collectAsStateWithLifecycle()
+    var selected by remember(state.nfcTags) { mutableStateOf(emptySet<String>()) }
+    var reviewed by remember { mutableStateOf<AppState?>(null) }
+    var changed by remember { mutableStateOf(false) }
+    val pending = reviewed
+    fun submit(approved: AppState) {
+        viewModel.recoverAccess(approved, selected) { applied ->
+            if (applied) onClose() else {
+                reviewed = null
+                changed = true
+            }
+        }
+    }
+    if (pending != null) {
+        SafeRegimeChallengeDialog(
+            actionDescription = recoveryOutcome(pending.activeModes.size, selected.size),
+            totalDurationSeconds = seconds, onComplete = { submit(pending) }, onCancel = onClose
+        )
+    } else {
+        RecoverAccessDialog(
+            activeModeCount = state.activeModes.size,
+            activeNames = state.modes.filter { it.id in state.activeModes }.map { it.name },
+            challengeSeconds = seconds, changed = changed,
+            nfcTags = state.nfcTags, selectedTags = selected,
+            onTagToggle = { selected = if (it in selected) selected - it else selected + it },
+            onDismiss = onClose,
+            onConfirm = { if (state.activeModes.isEmpty()) submit(state) else reviewed = state }
+        )
+    }
 }
 
 /**
@@ -74,7 +101,10 @@ fun RecoverAccessDialog(
     selectedTags: Set<String>,
     onTagToggle: (String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    activeNames: List<String> = emptyList(),
+    challengeSeconds: Int = 90,
+    changed: Boolean = false
 ) {
     GuardianDialog(
         title = stringResource(R.string.home_recover_access_2),
@@ -82,31 +112,32 @@ fun RecoverAccessDialog(
         detail = stringResource(R.string.home_your_modes_schedules_and_settings) + if (activeModeCount > 0) {
                 " " + stringResource(R.string.home_because_this_switches_blocking_off)
             } else "",
-        kind = DialogKind.Warning,
+        kind = if (selectedTags.isEmpty()) DialogKind.Info else DialogKind.Warning,
         confirmLabel = recoveryConfirmLabel(activeModeCount, selectedTags.size),
         onConfirm = onConfirm,
-        confirmColor = GuardianTheme.ErrorTextEmphasized,
+        confirmColor = if (selectedTags.isEmpty()) GuardianTheme.ButtonPrimary else GuardianTheme.ErrorTextEmphasized,
         confirmModifier = Modifier.testTag(TestTags.Emergency.TAG_SELECTION_CONFIRM),
         dismissLabel = stringResource(R.string.home_cancel),
         onDismiss = onDismiss,
         dismissModifier = Modifier.testTag(TestTags.Emergency.TAG_SELECTION_CANCEL)
     ) {
-        if (nfcTags.isNotEmpty()) {
-            Text(
-                stringResource(R.string.home_lost_a_tag_tick_it),
-                style = GuardianType.Meta,
-                color = GuardianTheme.TextTertiary
-            )
-            Spacer(Modifier.height(8.dp))
-            Column(
-                Modifier
-                    .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (changed) Text(stringResource(R.string.recovery_changed), color = GuardianTheme.ErrorText)
+            if (activeNames.isNotEmpty()) {
+                Text(stringResource(R.string.recovery_modes, activeNames.joinToString()), color = GuardianTheme.TextPrimary)
+            }
+            if (activeModeCount > 0) {
+                val duration = "${challengeSeconds / 60}:${(challengeSeconds % 60).toString().padStart(2, '0')}"
+                Text(stringResource(R.string.recovery_wait, duration), color = GuardianTheme.TextSecondary)
+            }
+            if (nfcTags.isNotEmpty()) {
+                Text(stringResource(R.string.recovery_preserves), color = GuardianTheme.TextSecondary)
+                Text(stringResource(R.string.home_lost_a_tag_tick_it), style = GuardianType.Meta,
+                    color = GuardianTheme.TextTertiary)
                 nfcTags.forEach { tag ->
                     SelectableOption(
-                        label = tag.name.uppercase(),
+                        label = tag.name,
                         selected = tag.id in selectedTags,
                         onSelect = { onTagToggle(tag.id) },
                         modifier = Modifier.testTag(TestTags.Emergency.lostTag(tag.id))

@@ -27,7 +27,9 @@ data class DayStats(
  */
 @Serializable
 data class StatsLog(
-    val days: Map<String, DayStats> = emptyMap()
+    val days: Map<String, DayStats> = emptyMap(),
+    /** A local lifetime total. No session history or tag identifiers are stored. */
+    val completedPuckSessions: Int = 0
 )
 
 /** How one count compares with the same count a week earlier. */

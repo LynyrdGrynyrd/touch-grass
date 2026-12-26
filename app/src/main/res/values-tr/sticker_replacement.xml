@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d sn</string>
+    <string name="replace_named">“%1$s” etiketini değiştir</string>
+    <string name="replace_protected">Oturumun devam etsin</string>
+    <string name="replace_protected_note">Bu etiket etkin veya duraklatılmış bir moda bağlı. Değiştirmeden önce kurtarma kontrolünü tamamla (%1$s). Oturumun olduğu gibi kalır. Ekranı döndürürsen kontrol baştan başlar.</string>
+    <string name="replace_check">Kurtarma kontrolünü başlat</string>
+    <string name="replace_first">Yeni etikete dokundur</string>
+    <string name="replace_first_note">Eski etikete ihtiyacın yok. Telefonu kullanılmamış bir etikete dokundur, uzaklaştır ve doğrulamak için aynı etikete tekrar dokundur.</string>
+    <string name="replace_second">Bir kez daha dokundur</string>
+    <string name="replace_second_note">Telefonu bir tam saniye uzak tut, ardından aynı etikete tekrar dokundur.</string>
+    <string name="replace_in_use">Zaten eşleştirilmiş</string>
+    <string name="replace_other">Okumalar eşleşmedi</string>
+    <string name="replace_different_note">Kullanılmamış tek bir etiketle tekrar dene. Kimliği sürekli değişiyorsa başka bir etiket dene.</string>
+    <string name="replace_verified">İki okuma da eşleşti</string>
+    <string name="replace_verified_note">Ayarlar aktarılmaya hazır. Sen onaylayana kadar eski etiketin bağlantıları korunur.</string>
+    <string name="replace_review">Aktarılacaklar</string>
+    <string name="replace_spare">Bağlı mod yok. Yalnızca etiket adı aktarılacak.</string>
+    <string name="replace_spare_done">Bağlı mod yok. Yalnızca etiket adı aktarıldı.</string>
+    <string name="replace_apply">Yeni etiketi kullan</string>
+    <string name="replace_cancel">İptal</string>
+    <string name="replace_retry">Başka bir etiket dene</string>
+    <string name="replace_saving">Ayarların aktarılıyor…</string>
+    <string name="replace_moved">Aktarılanlar</string>
+    <string name="replace_wildcard">Her etiketi kabul eden modlar eski etiketi de kabul etmeye devam eder.</string>
+    <string name="replace_restart">Ayarlarını tekrar kontrol et</string>
+    <string name="replace_stale">Kurulum sırasında bir şey değişti. Hiçbir etiket değiştirilmedi. Tekrar denemeden önce güncel bağlantıları kontrol et.</string>
+    <string name="replace_refresh">Değişiklikleri incele</string>
+    <string name="replace_expired">Bu önizleme artık kullanılamıyor. Baştan başlamadan önce etiket listeni kontrol et.</string>
+    <string name="replace_unavailable">Yeni bir etiketi doğrulamak için NFC’yi aç.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Geri</string>
+    <string name="tg_nfc_off">NFC kapalı</string>
+    <string name="tg_nfc_settings">NFC ayarlarını aç</string>
+    <string name="tg_nfc_unavailable">NFC kullanılamıyor</string>
+    <string name="nfc_no_reader">Bu telefon etiketleri okuyamıyor. Kayıtlı etiketleri yine de yönetebilirsin.</string>
+    <string name="tg_tag_toggle_mode">%1$s · odağı açar ve kapatır</string>
+    <string name="tg_tag_unlock_mode">%1$s · yalnızca kilidi açar</string>
+    <string name="nfc_break_limit">En fazla %s mola</string>
+    <string name="tg_minutes">%1$d dk</string>
+    <string name="nfc_hours">%1$d sa</string>
+    <string name="tg_hours_minutes">%1$d sa %2$d dk</string>
+</resources>

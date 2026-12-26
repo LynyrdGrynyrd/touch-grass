@@ -17,7 +17,7 @@ import org.junit.Test
  * The Robolectric screen suites compose one screen at a time with a ViewModel
  * they construct themselves, so they cannot see the seams between screens:
  * `MainNavigation`'s `when (currentScreen)` dispatch, the BackHandler that
- * sends sub-screens Home instead of exiting, the onboarding gate, and whether
+ * returns to the calling screen, the onboarding gate, and whether
  * a mode created through the UI actually survives in `AppStateRepository`.
  * That is what this covers.
  */
@@ -42,7 +42,7 @@ class AppNavigationEndToEndTest {
         HomeRobot(compose).assertOnHome()
     }
 
-    @Test fun everySubScreenOpensFromHomeAndBackReturnsThere() {
+    @Test fun backReturnsThroughControlsOnlyWhenThatWasTheEntryPoint() {
         harness.seedConfig(modes = listOf(mode(id = "m1", name = "Deep Work")))
         harness.launch()
 
@@ -52,9 +52,10 @@ class AppNavigationEndToEndTest {
         home.assertOnHome()
 
         home.openSchedules().assertOnSchedules().back()
-        home.assertOnHome()
+        home.assertOnControls()
 
         home.openNfcTags().assertOnNfcTags().back()
+        home.assertOnControls().back()
         home.assertOnHome()
     }
 

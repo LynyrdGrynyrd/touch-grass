@@ -16,17 +16,16 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.espresso.Espresso
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.modes.AppInfo
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.hasScrollToIndexAction
 
 /**
  * Page objects over the real app's screens.
@@ -153,7 +152,7 @@ abstract class Robot(protected val compose: ComposeTestRule) {
         compose.waitForIdle()
     }
 
-    /** `MainNavigation`'s BackHandler returns to Home from any sub-screen. */
+    /** `MainNavigation`'s BackHandler returns to the previous screen. */
     fun back() = apply {
         Espresso.pressBack()
         compose.waitForIdle()
@@ -161,7 +160,8 @@ abstract class Robot(protected val compose: ComposeTestRule) {
 }
 
 class HomeRobot(compose: ComposeTestRule) : Robot(compose) {
-    fun assertOnHome() = apply { assertVisible("Touch Grass") }
+    fun assertOnHome() = apply { assertTagPresent("tg_controls") }
+    fun assertOnControls() = apply { assertVisible("All controls") }
     private fun goToControls() {
         if (compose.onAllNodes(hasTestTag("tg_controls")).fetchSemanticsNodes().isNotEmpty()) {
             tapTag("tg_controls")
@@ -176,7 +176,7 @@ class HomeRobot(compose: ComposeTestRule) : Robot(compose) {
 
 class ModesRobot(compose: ComposeTestRule) : Robot(compose) {
     fun assertOnModes() = apply { assertVisible("MODES") }
-    fun assertModeListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertModeListed(name: String) = apply { assertVisible(name) }
 
     /** One handle covers both the empty-state and in-list add buttons. */
     fun openAddDialog() = apply { tapTag(TestTags.Modes.ADD) }
@@ -252,6 +252,7 @@ class ModeEditorRobot(compose: ComposeTestRule) : Robot(compose) {
     fun save() = apply { tapTag(TestTags.ModeEditor.SAVE) }
 
     fun assertTagLimit(tagId: String, shown: String) = apply {
+        reveal(TestTags.ModeEditor.tagLimit(tagId))
         assertTagPresent(TestTags.ModeEditor.tagLimit(tagId))
         assertPresent(shown)
     }
@@ -277,7 +278,10 @@ class ModeEditorRobot(compose: ComposeTestRule) : Robot(compose) {
         assertVisible("TAP NFC TAG")
     }
 
-    fun assertCanRegisterTags() = apply { assertTagPresent(TestTags.ModeEditor.REGISTER_TAG) }
+    fun assertCanRegisterTags() = apply {
+        reveal(TestTags.ModeEditor.REGISTER_TAG)
+        assertTagEnabled(TestTags.ModeEditor.REGISTER_TAG)
+    }
 
     /** SAVE warns first when every selected tag is capped. */
     fun assertNoPermanentUnlockWarning() = apply { assertVisible("NO PERMANENT UNLOCK") }
@@ -327,45 +331,21 @@ class SettingsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun done() = apply { tapTag(TestTags.Settings.DONE) }
 }
 
-/** First-run setup: a short tour, then the permissions page. */
+/** Touch Grass starts directly on the permission list. */
 class OnboardingRobot(compose: ComposeTestRule) : Robot(compose) {
-    fun assertOnFirstPage() = apply { assertVisible("APPS YOU CAN'T OPEN") }
     fun assertOnPermissions() = apply { assertVisible("PERMISSIONS") }
-
-    /**
-     * Tour pages before the permissions page; keep in step with `OnboardingFlow`.
-     * The extra first NEXT dismisses the first-run hint without moving on.
-     */
-    fun walkTour() = apply { repeat(TOUR_PAGES + 1) { next() } }
-
-    fun next() = apply { tap("NEXT") }
     fun getStarted() = apply { tap("GET STARTED") }
 
-    /**
-     * The pages are a `HorizontalPager`, so they can be swiped as well as
-     * stepped. Users tried to swipe long before it worked, which is why it
-     * does now — and why it is worth a test.
-     */
-    fun swipeForward() = apply { swipePager { swipeLeft() } }
-    fun swipeBack() = apply { swipePager { swipeRight() } }
-
-    private fun swipePager(gesture: androidx.compose.ui.test.TouchInjectionScope.() -> Unit) {
-        compose.onNode(hasScrollToIndexAction()).performTouchInput(gesture)
-        compose.waitForIdle()
-    }
-
-    /** A permission row reports what the device actually grants, never a guess. */
+    /** A granted status in a different row must never satisfy this assertion. */
     fun assertGranted(name: String) = apply {
-        scrollTo(name)
-        assertVisible("GRANTED")
+        compose.onNode(hasText("GRANTED") and hasAnyAncestor(hasTestTag("permission:$name")))
+            .performScrollTo().assertIsDisplayed()
     }
-
-    private companion object { const val TOUR_PAGES = 6 }
 }
 
 class SchedulesRobot(compose: ComposeTestRule) : Robot(compose) {
     fun assertOnSchedules() = apply { assertVisible("SCHEDULES") }
-    fun assertScheduleListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertScheduleListed(name: String) = apply { assertVisible(name) }
 
     /** One handle covers both the empty-state and in-list create buttons. */
     fun openEditor() = apply {
@@ -474,7 +454,7 @@ class NfcTagsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun nameTag(name: String) = apply { typeInTag(TestTags.NfcTags.REGISTER_NAME_INPUT, name) }
     fun confirmRegistration() = apply { tapTag(TestTags.NfcTags.REGISTER_CONFIRM) }
     fun cancelDialog() = apply { tap("CANCEL") }
-    fun assertTagListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertTagListed(name: String) = apply { assertVisible(name) }
 
     fun renameTag(tagId: String, to: String) = apply {
         tapTag(TestTags.NfcTags.rename(tagId))
@@ -490,8 +470,15 @@ class NfcTagsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun cancelLinks() = apply { tapTag(TestTags.NfcTags.LINK_CANCEL) }
 
     /** The card lists what the tag opens, or says it opens nothing. */
-    fun assertUnlocks(modeName: String) = apply { assertVisible(modeName.uppercase()) }
-    fun assertUnlocksNothing() = apply { assertVisible("UNLOCKS NOTHING YET") }
+    fun assertUnlocks(modeName: String) = apply {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertVisible(context.getString(R.string.tg_tag_unlock_mode, modeName))
+    }
+
+    fun assertUnlocksNothing() = apply {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertVisible(context.getString(R.string.tg_tag_not_linked))
+    }
 }
 
 class UnlockDialogRobot(compose: ComposeTestRule) : Robot(compose) {

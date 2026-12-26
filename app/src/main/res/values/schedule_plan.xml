@@ -1,0 +1,23 @@
+<resources>
+    <string name="plan_week" translatable="false">Week ahead</string>
+    <string name="plan_week_hint" translatable="false">See the next seven days</string>
+    <string name="plan_week_check" translatable="false">Review overlapping schedules</string>
+    <string name="plan_intro" translatable="false">Times follow your phone’s clock. Android may delay alarms.</string>
+    <string name="plan_now" translatable="false">Already started</string>
+    <string name="plan_empty" translatable="false">No linked modes are scheduled this week.</string>
+    <string name="plan_no_end" translatable="false">%1$s · No automatic end</string>
+    <string name="plan_skip" translatable="false">Skip next start</string>
+    <string name="plan_skipped" translatable="false">Start skipped · %1$s</string>
+    <string name="plan_undo" translatable="false">Restore start</string>
+    <string name="plan_skip_title" translatable="false">Skip this start?</string>
+    <string name="plan_restore_title" translatable="false">Restore this start?</string>
+    <string name="plan_skip_message" translatable="false">%1$s won’t start on %2$s. Only this automatic start changes. Current focus, end times and other schedules stay the same.</string>
+    <string name="plan_restore_message" translatable="false">%1$s will start as planned on %2$s.</string>
+    <string name="plan_review_date" translatable="false">%1$s at %2$s</string>
+    <string name="plan_protect" translatable="false">Change a start linked to active or paused focus</string>
+    <string name="plan_stale" translatable="false">The schedule or session changed. Check the next start and try again.</string>
+    <string name="plan_overlap" translatable="false">Overlaps with %1$s</string>
+    <string name="plan_possible" translatable="false">May overlap with %1$s</string>
+    <string name="plan_conflict" translatable="false">Block lists and allow lists can conflict. A mode that conflicts with one already running won’t start.</string>
+    <string name="plan_shared" translatable="false">A shared mode can stop at the earlier end time.</string>
+</resources>

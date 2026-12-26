@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard.ui
 
+import androidx.core.content.edit
+
 import com.andebugulin.nfcguard.ActivationResult
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.BlockMode
@@ -18,27 +20,33 @@ import com.andebugulin.nfcguard.NfcUnlockLogic
 import com.andebugulin.nfcguard.PendingUnlock
 import com.andebugulin.nfcguard.PuckEligibility
 import com.andebugulin.nfcguard.PuckSetupLogic
+import com.andebugulin.nfcguard.FocusRitual
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.ScheduleClock
-import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
+import com.andebugulin.nfcguard.SchedulePlan
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
+import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.puck.TapFeedback
+import com.andebugulin.nfcguard.ui.puck.expectedRules
 
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.andebugulin.nfcguard.ui.nfc.ScanInbox
+import com.andebugulin.nfcguard.ui.nfc.StickerSwap
+import com.andebugulin.nfcguard.StickerReplacement
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 class GuardianViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val context: Context = application
+    private val context: Application = application
     private val repo: AppStateRepository = AppStateRepository.getInstance(application)
 
     val appState: StateFlow<AppState> = repo.state
@@ -71,30 +79,19 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 .coerceAtLeast(CHALLENGE_MIN_SECONDS)
 
         ensureServiceRunning()
-
-        viewModelScope.launch {
-            while (isActive) {
-                delay(5000)  // Check every 5 seconds
-                checkTimedDeactivations()
-                checkTimedReactivations()
-                ScheduleAlarmReceiver.catchUpMissedTransitions(context)
-            }
-        }
     }
 
     private fun ensureServiceRunning() {
         val currentState = repo.current
-        if (currentState.activeModes.isNotEmpty() || currentState.schedules.isNotEmpty()) {
-            if (!BlockerService.isRunning()) {
-                StateSyncer.sync(context, currentState)
-            }
+        if (StateSyncer.needsMonitoring(currentState) && !BlockerService.isRunning()) {
+            StateSyncer.sync(context, currentState)
         }
     }
 
     fun setSafeRegimeEnabled(enabled: Boolean) {
         _safeRegimeEnabled.value = enabled
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("safe_regime_enabled", enabled).apply()
+        prefs.edit { putBoolean("safe_regime_enabled", enabled) }
     }
 
     /** Set the anti-bypass challenge wait time. Coerced to the [CHALLENGE_MIN_SECONDS]
@@ -103,7 +100,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         val coerced = seconds.coerceAtLeast(CHALLENGE_MIN_SECONDS)
         _challengeDurationSeconds.value = coerced
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putInt("safe_regime_challenge_seconds", coerced).apply()
+        prefs.edit { putInt("safe_regime_challenge_seconds", coerced) }
     }
 
     /**
@@ -126,7 +123,46 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         return accepted
     }
 
-    fun addMode(name: String, blockedApps: List<String>, blockMode: BlockMode = BlockMode.BLOCK_SELECTED, nfcTagIds: List<String> = emptyList(), tagUnlockLimits: Map<String, Long?> = emptyMap(), tapToToggle: Boolean = false) {
+    /** Recheck the empty configuration and access before committing both mode and timer. */
+    internal fun startFirstTimer(app: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val id = java.util.UUID.randomUUID().toString()
+            val started = repo.updateWith { state ->
+                if (!Permissions.allEssentialGranted(context) ||
+                    !com.andebugulin.nfcguard.ui.puck.canTryTimer(context, app)
+                ) return@updateWith state to false
+                val next = com.andebugulin.nfcguard.FirstTimer.start(
+                    state, id, context.getString(R.string.first_timer_name), app, System.currentTimeMillis()
+                )
+                if (next != null) next to true else state to false
+            }
+            onResult(started)
+        }
+    }
+
+    internal fun addRitual(draft: FocusRitual, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val modeId = java.util.UUID.randomUUID().toString()
+            val scheduleId = java.util.UUID.randomUUID().toString()
+            val saved = repo.updateWith { state ->
+                val next = draft.addTo(state, modeId, scheduleId, System.currentTimeMillis())
+                if (next != null && context.packageName !in draft.apps &&
+                    PuckEligibility.acceptsChange(state, next)) next to true else state to false
+            }
+            onResult(saved)
+        }
+    }
+
+    fun addMode(
+        name: String,
+        blockedApps: List<String>,
+        blockMode: BlockMode = BlockMode.BLOCK_SELECTED,
+        nfcTagIds: List<String> = emptyList(),
+        tagUnlockLimits: Map<String, Long?> = emptyMap(),
+        tapToToggle: Boolean = false,
+        intention: String = "",
+        gentle: Boolean = false
+    ) {
         viewModelScope.launch {
             val newMode = Mode(
                 id = java.util.UUID.randomUUID().toString(),
@@ -135,15 +171,29 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 blockMode = blockMode,
                 nfcTagIds = nfcTagIds,
                 tagUnlockLimits = tagUnlockLimits,
-                tapToToggle = tapToToggle
+                tapToToggle = tapToToggle,
+                intention = Mode.intentionDraft(intention).trim(),
+                gentle = gentle && blockMode == BlockMode.BLOCK_SELECTED
             )
             mutateConfig { it.copy(modes = it.modes + newMode) }
         }
     }
 
-    fun updateMode(id: String, name: String, blockedApps: List<String>, blockMode: BlockMode, nfcTagIds: List<String>, tagUnlockLimits: Map<String, Long?> = emptyMap(), tapToToggle: Boolean = false) {
+    fun updateMode(
+        id: String,
+        name: String,
+        blockedApps: List<String>,
+        blockMode: BlockMode,
+        nfcTagIds: List<String>,
+        tagUnlockLimits: Map<String, Long?> = emptyMap(),
+        tapToToggle: Boolean = false,
+        intention: String? = null,
+        gentle: Boolean? = null
+    ) {
         viewModelScope.launch {
             mutateConfig { state ->
+                // An NFC tap or schedule may have activated the mode after the editor opened.
+                if (id in state.activeModes || id in state.timedModeReactivations) return@mutateConfig state
                 state.copy(
                     modes = state.modes.map { mode ->
                         if (mode.id == id) mode.copy(
@@ -152,7 +202,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                             blockMode = blockMode,
                             nfcTagIds = nfcTagIds,
                             tagUnlockLimits = tagUnlockLimits,
-                            tapToToggle = tapToToggle
+                            tapToToggle = tapToToggle,
+                            intention = intention?.let { Mode.intentionDraft(it).trim() } ?: mode.intention,
+                            gentle = (gentle ?: mode.gentle) && blockMode == BlockMode.BLOCK_SELECTED
                         ) else mode
                     }
                 )
@@ -191,7 +243,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             }
             is ModeActivationLogic.ActivateModeResult.Activated -> {
                 val mode = repo.current.modes.find { it.id == modeId }
-                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, nfc=${mode?.nfcTagIds?.ifEmpty { listOf("any") }}, timed=${timedUntilMillis != null})")
+                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${timedUntilMillis != null})")
                 viewModelScope.launch {
                     mutate { current ->
                         val latest = ModeActivationLogic.applyModeActivation(current, modeId, timedUntilMillis)
@@ -232,30 +284,50 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 linkedModeIds = linkedModeIds,
                 hasEndTime = hasEndTime
             )
-            mutateConfig { it.copy(schedules = it.schedules + newSchedule) }
+            mutateConfig { SchedulePlan.withSchedules(it, it.schedules + newSchedule, System.currentTimeMillis()) }
         }
     }
 
     fun updateSchedule(id: String, name: String, timeSlot: TimeSlot, linkedModeIds: List<String>, hasEndTime: Boolean) {
         viewModelScope.launch {
             mutateConfig { state ->
-                state.copy(
-                    schedules = state.schedules.map { schedule ->
-                        if (schedule.id == id) schedule.copy(
-                            name = name,
-                            timeSlot = timeSlot,
-                            linkedModeIds = linkedModeIds,
-                            hasEndTime = hasEndTime
-                        ) else schedule
-                    }
-                )
+                val schedules = state.schedules.map { schedule ->
+                    if (schedule.id == id) schedule.copy(
+                        name = name,
+                        timeSlot = timeSlot,
+                        linkedModeIds = linkedModeIds,
+                        hasEndTime = hasEndTime
+                    ) else schedule
+                }
+                SchedulePlan.withSchedules(state, schedules, System.currentTimeMillis())
             }
+        }
+    }
+
+    internal fun changeNextStart(
+        reviewed: AppState, schedule: Schedule, start: Long, skip: Boolean,
+        passedChallenge: Boolean, onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val saved = repo.updateWith { current ->
+                val protectedStart = schedule.id in current.activeSchedules ||
+                    schedule.linkedModeIds.any { it in current.activeModes || it in current.timedModeReactivations }
+                val stale = current.activeModes != reviewed.activeModes ||
+                    current.activeSchedules != reviewed.activeSchedules ||
+                    current.modes != reviewed.modes || current.skippedScheduleStarts != reviewed.skippedScheduleStarts
+                if (stale || (protectedStart && _safeRegimeEnabled.value && !passedChallenge))
+                    return@updateWith current to false
+                val next = SchedulePlan.changeNextStart(current, schedule, start, skip, System.currentTimeMillis())
+                (next ?: current) to (next != null)
+            }
+            onResult(saved)
         }
     }
 
     fun deleteSchedule(id: String) {
         viewModelScope.launch {
-            mutate { it.copy(schedules = it.schedules.filter { s -> s.id != id }) }
+            mutate { it.copy(schedules = it.schedules.filter { s -> s.id != id },
+                skippedScheduleStarts = it.skippedScheduleStarts - id) }
         }
     }
 
@@ -345,24 +417,79 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun deleteNfcTag(tagId: String) {
+    private val _replacement = MutableStateFlow<StickerSwap?>(null)
+    internal val replacement = _replacement.asStateFlow()
+
+    internal fun beginReplacement(id: String) {
+        if (_replacement.value?.step == StickerSwap.Step.SAVING) return
+        scans.discard()
+        taps.dismiss()
+        _replacement.value = StickerReplacement.review(repo.current, id)?.let(::StickerSwap)
+    }
+
+    internal fun closeReplacement(): Boolean {
+        if (_replacement.value?.step == StickerSwap.Step.SAVING) return false
+        val received = _replacement.value?.receivedScan == true
+        _replacement.value = null
+        // A held verification sticker must not start or end focus on leaving.
+        if (scans.discard() != null || received) practice.ignoreRead(android.os.SystemClock.elapsedRealtime())
+        return true
+    }
+
+    internal fun saveReplacement(swap: StickerSwap) {
+        if (swap !== _replacement.value || !swap.startSaving()) return
         viewModelScope.launch {
-            mutate { state ->
-                state.copy(
-                    nfcTags = state.nfcTags.filter { it.id != tagId },
-                    modes = state.modes.map { mode ->
-                        if (tagId in mode.effectiveNfcTagIds) mode.copy(
-                            nfcTagId = null,
-                            nfcTagIds = mode.effectiveNfcTagIds.filter { it != tagId },
-                            tagUnlockLimits = mode.tagUnlockLimits - tagId,
-                            tapToToggle = false
-                        ) else mode
-                    }
-                )
+            val saved = repo.updateWith { current ->
+                val next = swap.update(current)
+                if (next == null) current to false else next to true
             }
+            if (saved) _pendingUnlock.value = null
+            swap.finish(saved)
         }
     }
 
+    private fun AppState.withoutTag(tagId: String) = copy(
+        nfcTags = nfcTags.filter { it.id != tagId },
+        modes = modes.map { mode ->
+            if (tagId in mode.effectiveNfcTagIds) mode.copy(
+                nfcTagId = null,
+                nfcTagIds = mode.effectiveNfcTagIds.filter { it != tagId },
+                tagUnlockLimits = mode.tagUnlockLimits - tagId,
+                tapToToggle = false
+            ) else mode
+        }
+    )
+
+    fun deleteNfcTag(tagId: String) {
+        viewModelScope.launch { mutate { it.withoutTag(tagId) } }
+    }
+
+    /** Only apply the reviewed choice, even if a schedule changed during the challenge. */
+    internal fun recoverAccess(reviewed: AppState, lost: Set<String>, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val applied = repo.updateWith { current ->
+                if (current.activeModes != reviewed.activeModes ||
+                    current.puckStartedAt != reviewed.puckStartedAt ||
+                    current.nfcTags != reviewed.nfcTags) return@updateWith current to false
+                val stopped = current.activeModes.fold(current) { state, id ->
+                    ModeActivationLogic.applyModeDeactivation(state, id).newState
+                }
+                lost.fold(stopped) { state, id -> state.withoutTag(id) } to true
+            }
+            if (applied && reviewed.activeModes.isNotEmpty()) stats.recordRecovery()
+            onResult(applied)
+        }
+    }
+
+    internal val taps = TapFeedback(
+        viewModelScope, appState, BlockerService.enforcement, BlockerService.idle,
+        hasAccess = { Permissions.allEssentialGranted(context) },
+        now = android.os.SystemClock::elapsedRealtime, stats = { statsLog.value },
+        completed = stats::recordPuckCompletion
+    )
+
+    internal val scans = ScanInbox()
+    internal val practice = com.andebugulin.nfcguard.ui.nfc.TapPractice()
     private val scanGate = NfcScanGate()
 
     fun createPuckMode(apps: List<String>, tagId: String, focusName: String, tagName: String, onResult: (String?) -> Unit) {
@@ -381,39 +508,62 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun handleNfcTag(tagId: String) {
+    fun handleNfcTag(
+        tagId: String,
+        receivedAt: Long = android.os.SystemClock.elapsedRealtime(),
+        onWrongTag: () -> Unit = {}
+    ) {
+        if (tagId.isBlank()) return taps.unreadable()
         viewModelScope.launch {
             AppLogger.log("NFC", "Handling a tag for ${repo.current.activeModes.size} active modes")
+            var changedMode: Mode? = null
+            var previousStart: Long? = null
+            var previouslyEnforced = false
             val toggle = repo.updateWith { state ->
                 val decision = NfcToggleLogic.apply(state, tagId)
                 if (decision.outcome != NfcToggleLogic.Outcome.USE_STOCK_UNLOCK &&
-                    !scanGate.accept(tagId, android.os.SystemClock.elapsedRealtime())
-                ) state to null else decision.state to decision.outcome
+                    !scanGate.accept(tagId, receivedAt)
+                ) return@updateWith state to null
+                if (decision.outcome == NfcToggleLogic.Outcome.BLOCKED ||
+                    decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED) {
+                    changedMode = state.modes.single { it.tapToToggle && tagId in it.effectiveNfcTagIds }
+                    previousStart = state.puckStartedAt[changedMode?.id]
+                    previouslyEnforced = decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED &&
+                        !BlockerService.idle.value && BlockerService.enforcement.value == state.expectedRules() &&
+                        Permissions.allEssentialGranted(context)
+                }
+                decision.state to decision.outcome
             }
             if (toggle == null) return@launch
             if (toggle != NfcToggleLogic.Outcome.USE_STOCK_UNLOCK) {
                 if (toggle != NfcToggleLogic.Outcome.UNAVAILABLE) _pendingUnlock.value = null
-                val message = when (toggle) {
-                    NfcToggleLogic.Outcome.BLOCKED -> R.string.tg_focus_requested
-                    NfcToggleLogic.Outcome.UNBLOCKED -> {
-                        stats.recordNfcUnlock()
-                        R.string.touch_grass_unblocked
-                    }
-                    else -> R.string.touch_grass_unavailable
+                val mode = changedMode
+                if (mode == null) taps.unavailable()
+                else {
+                    if (toggle == NfcToggleLogic.Outcome.UNBLOCKED) stats.recordNfcUnlock()
+                    taps.toggled(mode, toggle == NfcToggleLogic.Outcome.BLOCKED, previouslyEnforced, previousStart, receivedAt)
                 }
-                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            taps.dismiss()
             val moment = ScheduleClock.momentOf(System.currentTimeMillis())
 
+            val state = repo.current
             val pending = NfcUnlockLogic.computePendingUnlock(
-                state = repo.current,
+                state = state,
                 tagId = tagId,
                 currentDayOfWeek = moment.day,
                 currentMinuteOfDay = moment.minuteOfDay
-            ) ?: return@launch
+            )
+            if (pending == null) {
+                // A different puck may validly start a second mode. Only report a
+                // mismatch once both toggle and ordinary unlock have declined it.
+                taps.unmatched(state.nfcTags.firstOrNull { it.id == tagId }?.name, state.activeModes.isNotEmpty())
+                if (state.activeModes.isNotEmpty()) onWrongTag()
+                return@launch
+            }
 
-            AppLogger.log("NFC", "Pending unlock: modes=${pending.modeIds}, schedules=${pending.schedulesToDeactivate}, limit=${pending.maxLimitMinutes}")
+            AppLogger.log("NFC", "Pending unlock: modes=${pending.modeIds.size}, schedules=${pending.schedulesToDeactivate.size}, limit=${pending.maxLimitMinutes}")
             _pendingUnlock.value = pending
         }
     }
@@ -445,28 +595,13 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** The lost-tag recovery switched active modes off. Counted on the stats screen. */
-    fun recordRecovery() = stats.recordRecovery()
 
     /** User dismissed the unlock dialog — do nothing, modes stay active */
     fun dismissUnlock() {
         _pendingUnlock.value = null
     }
 
-    /** Check for expired timed reactivations and re-enable modes (called from polling loop) */
-    private fun checkTimedReactivations() {
-        val currentState = repo.current
-        if (currentState.timedModeReactivations.isEmpty()) return
-
-        val now = System.currentTimeMillis()
-        val expired = currentState.timedModeReactivations.filter { (_, deadline) -> now >= deadline }
-        if (expired.isNotEmpty()) {
-            AppLogger.log("TIMER", "Timed reactivation: ${expired.keys}")
-            expired.keys.forEach { modeId -> reactivateMode(modeId) }
-        }
-    }
-
-    /** Reactivate a mode after timed unlock expires */
+    /** User requested an early end to a temporary unlock. */
     fun reactivateMode(modeId: String) {
         viewModelScope.launch {
             mutate { current ->
@@ -478,7 +613,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     fun importConfig(
         data: ConfigManager.ExportData,
         mergeMode: Boolean = false,
-        expectedActiveModes: Set<String>? = null,
+        reviewed: AppState? = null,
         onResult: (Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -487,7 +622,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             val accepted = repo.updateWith { state ->
-                if (expectedActiveModes != null && state.activeModes != expectedActiveModes) {
+                // Protect the entire reviewed pairing and session snapshot, including
+                // paused modes and any sticker changed while the picker was open.
+                if (reviewed != null && state != reviewed) {
                     return@updateWith state to false
                 }
                 // ConfigManager has already normalized data.modes (legacy
@@ -510,39 +647,34 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     val mergedTags = state.nfcTags.map { existing -> importTagMap[existing.id] ?: existing } +
                         data.nfcTags.filter { it.id !in existingTagIds }
 
-                    state.copy(modes = mergedModes, schedules = mergedSchedules, nfcTags = mergedTags)
+                    SchedulePlan.withSchedules(state.copy(modes = mergedModes, nfcTags = mergedTags),
+                        mergedSchedules, System.currentTimeMillis(), importing = true)
                 } else {
                     // Replace: overwrite all config, reset runtime state.
-                    state.copy(
-                        modes = data.modes,
-                        schedules = data.schedules,
-                        nfcTags = data.nfcTags,
-                        activeModes = emptySet(),
-                        activeSchedules = emptySet(),
-                        deactivatedSchedules = emptySet(),
-                        manuallyActivatedModes = emptySet(),
-                        timedModeDeactivations = emptyMap(),
-                        timedModeReactivations = emptyMap(),
-                        pausedModeRemainingMs = emptyMap()
-                    )
+                    AppState(modes = data.modes, schedules = data.schedules, nfcTags = data.nfcTags)
                 }
 
                 // Clean up orphaned tag references after import (a mode might
                 // reference a tag id that no longer exists in nfcTags).
                 val validTagIds = afterImport.nfcTags.map { it.id }.toSet()
+                val localModes = state.modes.associateBy { it.id }
                 val candidate = afterImport.copy(
                     modes = afterImport.modes.map { mode ->
                         val cleaned = mode.nfcTagIds.filter { it in validTagIds || it == "ANY" }
                         val cleanedLimits = mode.tagUnlockLimits.filterKeys { it in validTagIds || it == "ANY" }
-                        if (cleaned != mode.nfcTagIds || cleanedLimits != mode.tagUnlockLimits) {
-                            mode.copy(nfcTagIds = cleaned, tagUnlockLimits = cleanedLimits)
-                        } else mode
+                        // Keep the note on its original device when restoring the same mode.
+                        val local = localModes[mode.id]?.takeIf { it.name == mode.name }
+                        // Removing every explicit sticker would quietly grant any sticker access.
+                        if (mode.nfcTagIds.isNotEmpty() && cleaned.isEmpty()) return@updateWith state to false
+                        mode.copy(nfcTagIds = cleaned, tagUnlockLimits = cleanedLimits,
+                            intention = local?.intention.orEmpty())
                     }
                 )
                 if (ConfigManager.validLinks(candidate) && PuckEligibility.acceptsChange(state, candidate)) {
                     candidate to true
                 } else state to false
             }
+            if (accepted) _pendingUnlock.value = null
             onResult(accepted)
         }
     }
@@ -568,19 +700,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 }
                 ActivationResult.SUCCESS
             }
-        }
-    }
-
-    /** Check for expired timed modes and deactivate them (called from polling loop) */
-    private fun checkTimedDeactivations() {
-        val currentState = repo.current
-        if (currentState.timedModeDeactivations.isEmpty()) return
-
-        val now = System.currentTimeMillis()
-        val expired = currentState.timedModeDeactivations.filter { (_, deadline) -> now >= deadline }
-        if (expired.isNotEmpty()) {
-            AppLogger.log("TIMER", "Timed deactivation: ${expired.keys}")
-            expired.keys.forEach { modeId -> deactivateMode(modeId) }
         }
     }
 

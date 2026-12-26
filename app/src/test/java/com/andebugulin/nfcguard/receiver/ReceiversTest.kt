@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
@@ -11,6 +12,7 @@ import com.andebugulin.nfcguard.testing.schedule
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,9 +39,10 @@ class ReceiversTest {
         resetAppStateRepository()
         // A receiver restart test starts with a dead service, even if Robolectric
         // reused the JVM sandbox from a test that previously created a service.
-        BlockerService::class.java.getDeclaredField("isRunning").apply {
+        BlockerService::class.java.getDeclaredField("mutableRunning").apply {
             isAccessible = true
-            setBoolean(null, false)
+            @Suppress("UNCHECKED_CAST")
+            (get(null) as MutableStateFlow<Boolean>).value = false
         }
         grantOverlayPermission()
         shadowOf(app).clearStartedServices()
@@ -89,6 +92,54 @@ class ReceiversTest {
         assertFalse(after.timedModeReactivations.containsKey("m1"))
     }
 
+    @Test fun `a queued alarm cannot end a new session or resume a cancelled break`() {
+        val state = AppState(
+            modes = listOf(mode(id = "active"), mode(id = "off")),
+            activeModes = setOf("active")
+        )
+        seed(state)
+
+        send("com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE") { putExtra("mode_id", "active") }
+        send("com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE") { putExtra("mode_id", "off") }
+
+        assertEquals(state, AppStateRepository.getInstance(app).current)
+    }
+
+    @Test fun `old alarms respect extended session and break deadlines`() {
+        val later = System.currentTimeMillis() + 600_000
+        val state = AppState(
+            modes = listOf(mode(id = "active"), mode(id = "paused")),
+            activeModes = setOf("active"),
+            timedModeDeactivations = mapOf("active" to later),
+            timedModeReactivations = mapOf("paused" to later),
+            pausedModeRemainingMs = mapOf("paused" to 60_000L)
+        )
+        seed(state)
+
+        send("com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE") { putExtra("mode_id", "active") }
+        send("com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE") { putExtra("mode_id", "paused") }
+
+        assertEquals(state, AppStateRepository.getInstance(app).current)
+    }
+
+    @Test fun `a delayed resume cannot restart a schedule that ended during a break`() {
+        val yesterday = ScheduleClock.previousDay(ScheduleClock.momentOf(System.currentTimeMillis()).day)
+        seed(AppState(
+            modes = listOf(mode()),
+            schedules = listOf(schedule(day = yesterday)),
+            deactivatedSchedules = setOf("s1"),
+            scheduleLastStartedAt = mapOf("s1" to 1L),
+            timedModeReactivations = mapOf("m1" to 2L)
+        ))
+
+        send("com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE") { putExtra("mode_id", "m1") }
+
+        val after = AppStateRepository.getInstance(app).current
+        assertTrue(after.activeModes.isEmpty())
+        assertTrue(after.timedModeReactivations.isEmpty())
+        assertTrue(after.deactivatedSchedules.isEmpty())
+    }
+
     @Test fun `an alarm for an unknown mode is harmless`() {
         seed(AppState(modes = listOf(mode(id = "m1")), activeModes = setOf("m1")))
 
@@ -123,14 +174,58 @@ class ReceiversTest {
         assertEquals(null, lastStartedService())
     }
 
-    @Test fun `watchdog re-arms itself`() {
-        seed(AppState())
-        val am = app.getSystemService(android.app.AlarmManager::class.java)
-        val before = shadowOf(am).scheduledAlarms.size
+    @Test fun `watchdog recovers missed deadlines and restores remaining focus time once`() {
+        val later = System.currentTimeMillis() + 600_000
+        seed(AppState(
+            modes = listOf(mode(id = "done"), mode(id = "resume"), mode(id = "waiting")),
+            activeModes = setOf("done"),
+            timedModeDeactivations = mapOf("done" to 1L),
+            timedModeReactivations = mapOf("resume" to 1L, "waiting" to later),
+            pausedModeRemainingMs = mapOf("resume" to 60_000L)
+        ))
+
+        val before = System.currentTimeMillis()
+        send("com.andebugulin.nfcguard.CHECK_SCHEDULE")
+
+        val after = AppStateRepository.getInstance(app).current
+        assertEquals(setOf("resume"), after.activeModes)
+        assertEquals(mapOf("waiting" to later), after.timedModeReactivations)
+        assertEquals(setOf("resume"), after.timedModeDeactivations.keys)
+        assertTrue(after.timedModeDeactivations.getValue("resume") >= before + 60_000)
+        assertTrue(after.pausedModeRemainingMs.isEmpty())
+
+        send("com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE") { putExtra("mode_id", "resume") }
+        assertEquals(after, AppStateRepository.getInstance(app).current)
+    }
+
+    @Test fun `watchdog restores monitoring and re-arms while the only mode is paused`() {
+        seed(AppState(
+            modes = listOf(mode()),
+            timedModeReactivations = mapOf("m1" to System.currentTimeMillis() + 600_000)
+        ))
+        shadowOf(app).clearStartedServices()
+        ScheduleAlarmReceiver.cancelWatchdog(app)
+        val am = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        val before = am.scheduledAlarms.size
 
         send("com.andebugulin.nfcguard.CHECK_SCHEDULE")
 
-        assertTrue("watchdog must self-chain", shadowOf(am).scheduledAlarms.size >= before)
+        val service = requireNotNull(lastStartedService())
+        assertTrue(service.getStringArrayListExtra("active_mode_ids")!!.isEmpty())
+        assertEquals(before + 1, am.scheduledAlarms.size)
+    }
+
+    @Test fun `watchdog stops waking the phone after the last timer expires`() {
+        seed(AppState(
+            modes = listOf(mode()),
+            activeModes = setOf("m1"),
+            timedModeDeactivations = mapOf("m1" to 1L)
+        ))
+
+        send("com.andebugulin.nfcguard.CHECK_SCHEDULE")
+
+        val am = app.getSystemService(android.app.AlarmManager::class.java)
+        assertTrue(shadowOf(am).scheduledAlarms.isEmpty())
     }
 
     // ─── boot ─────────────────────────────────────────────────────────────
@@ -165,5 +260,20 @@ class ReceiversTest {
         ServiceRestartReceiver().onReceive(app, Intent())
 
         assertNotNull(lastStartedService())
+    }
+
+    @Test fun `a restart then a late skipped alarm leaves focus unchanged`() {
+        val date = java.time.LocalDate.now()
+        val scheduled = schedule(day = date.dayOfWeek.value)
+        val state = AppState(modes = listOf(mode()), schedules = listOf(scheduled),
+            skippedScheduleStarts = mapOf(scheduled.id to setOf(date.toEpochDay())))
+        seed(state)
+        resetAppStateRepository()
+        send("com.andebugulin.nfcguard.ACTIVATE_SCHEDULE") {
+            putExtra("schedule_id", scheduled.id)
+            putExtra("day", date.dayOfWeek.value)
+            putExtra("start_day", date.toEpochDay())
+        }
+        assertEquals(state, AppStateRepository.getInstance(app).current)
     }
 }

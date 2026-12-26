@@ -1,0 +1,27 @@
+<resources>
+    <string name="session_space">Kendine zaman ayırdın.</string>
+    <string name="session_brief">Bir dakikadan az</string>
+    <string name="session_settings">Dokunduktan sonra</string>
+    <string name="session_home">Ana ekrana dön</string>
+    <string name="session_home_hint">Odaklanma başlayınca ana ekrana dön. Burada kalmak için ekrana dokun.</string>
+    <string name="session_recap">Oturum özeti</string>
+    <string name="session_recap_hint">Son mod bitince süreyi ve engellenen denemeleri göster.</string>
+    <string name="tap_off">%1$s sona erdi</string>
+    <string name="tg_done">Bitti</string>
+    <string name="tap_flower">Çayırında yeni bir çiçek</string>
+    <string name="tap_completed">Çayırın çiçek açtı</string>
+    <string name="meadow_found_hare">Beyaz bir kır tavşanı zıplayarak geldi</string>
+    <string name="meadow_found_fox">Küçük bir tilki geldi</string>
+    <string name="meadow_found_mushrooms">Benekli mantarlar çıktı</string>
+    <string name="meadow_found_creek">Çayırından bir dere akıyor</string>
+    <string name="meadow_found_bridge">Derenin üstünde fenerli bir köprü var</string>
+    <string name="meadow_found_sky">Gündüz gökkuşağı, gece kuzey ışıkları</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d deneme engellendi</item>
+        <item quantity="other">%d deneme engellendi</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d oturum</item>
+        <item quantity="other">%d oturum</item>
+    </plurals>
+</resources>

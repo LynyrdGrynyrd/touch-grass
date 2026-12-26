@@ -1,53 +1,73 @@
 package com.andebugulin.nfcguard.ui.schedules
 
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.platform.LocalContext
-import java.util.Locale
-import java.time.format.TextStyle
-import java.time.DayOfWeek
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
-import com.andebugulin.nfcguard.ScheduleClock
-import com.andebugulin.nfcguard.ActivationResult
-import com.andebugulin.nfcguard.AppState
-import com.andebugulin.nfcguard.Mode
-import com.andebugulin.nfcguard.Schedule
-import com.andebugulin.nfcguard.TimeSlot
-import com.andebugulin.nfcguard.ui.GuardianTheme
-import com.andebugulin.nfcguard.ui.TestTags
-import com.andebugulin.nfcguard.ui.GuardianViewModel
-import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeDialog
-
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import java.util.TimeZone
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.andebugulin.nfcguard.ui.components.FitText
-import kotlinx.coroutines.launch
-import com.andebugulin.nfcguard.ui.components.ScreenHeader
-import com.andebugulin.nfcguard.ui.components.EmptyState
-import com.andebugulin.nfcguard.ui.components.GuardianButton
-import com.andebugulin.nfcguard.ui.BLOCK_MODE_CONFLICT_MESSAGE
-import androidx.compose.foundation.layout.heightIn
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.andebugulin.nfcguard.ActivationResult
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.NfcTag
-import com.andebugulin.nfcguard.ui.components.SelectableOption
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.Schedule
+import com.andebugulin.nfcguard.ScheduleClock
+import com.andebugulin.nfcguard.ui.BLOCK_MODE_CONFLICT_MESSAGE
+import com.andebugulin.nfcguard.ui.GrassPalette.Amber
+import com.andebugulin.nfcguard.ui.GrassPalette.Cream
+import com.andebugulin.nfcguard.ui.GrassPalette.Fog
+import com.andebugulin.nfcguard.ui.GrassPalette.Lime
+import com.andebugulin.nfcguard.ui.GrassPalette.Line
+import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Panel
+import com.andebugulin.nfcguard.ui.GuardianTheme
+import com.andebugulin.nfcguard.ui.GuardianViewModel
+import com.andebugulin.nfcguard.ui.TestTags
+import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.DialogKind
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
+import com.andebugulin.nfcguard.ui.components.ScreenHeader
+import com.andebugulin.nfcguard.ui.components.SelectableOption
+import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.puck.PuckButton
+import com.andebugulin.nfcguard.ui.puck.PuckLandscape
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
+import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeDialog
+import com.andebugulin.nfcguard.ui.visibleClock
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+private data class ReviewedStart(
+    val state: AppState, val schedule: Schedule, val at: Long, val skip: Boolean
+)
 
 enum class ScheduleState {
     NONE,        // Not in schedule time OR schedule ended
@@ -60,419 +80,291 @@ internal fun isInScheduleTime(schedule: Schedule): Boolean {
     return ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay)
 }
 
-private fun getScheduleState(schedule: Schedule, appState: AppState): ScheduleState {
-    val inScheduleTime = isInScheduleTime(schedule)
-
-    if (!inScheduleTime) {
-        return ScheduleState.NONE
-    }
-
-    // In schedule time - check if deactivated by user
-    if (appState.deactivatedSchedules.contains(schedule.id)) {
-        return ScheduleState.DEACTIVATED
-    }
-
-    // In schedule time and not deactivated - check if THIS SCHEDULE is active
-    // Primary check: activeSchedules flag set by AlarmReceiver
-    // Fallback: if linked modes are active, schedule is effectively active
-    val inActiveSchedules = appState.activeSchedules.contains(schedule.id)
-    val linkedModesActive = schedule.linkedModeIds.isNotEmpty() &&
-            schedule.linkedModeIds.any { appState.activeModes.contains(it) }
-
-    return if (inActiveSchedules || linkedModesActive) {
-        ScheduleState.ACTIVE
-    } else {
-        ScheduleState.NONE
-    }
+internal fun scheduleStateAt(schedule: Schedule, state: AppState, moment: ScheduleClock.Moment): ScheduleState {
+    if (!ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay)) return ScheduleState.NONE
+    if (schedule.id in state.deactivatedSchedules) return ScheduleState.DEACTIVATED
+    // A mode may be running manually or under a different schedule.
+    return if (schedule.id in state.activeSchedules) ScheduleState.ACTIVE else ScheduleState.NONE
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Protect existing links too, even if the edit removes the last active one. */
+internal fun Schedule.hasActiveLinks(state: AppState) = linkedModeIds.any { it in state.activeModes }
+
 @Composable
 fun SchedulesScreen(
     viewModel: GuardianViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onModes: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val exactAlarmAvailable = context.getSystemService(android.app.AlarmManager::class.java)
-        ?.let(com.andebugulin.nfcguard.sync.AlarmDelivery::canDeliverExactly) == true
-    val appState by viewModel.appState.collectAsState()
-    val safeRegimeEnabled by viewModel.safeRegimeEnabled.collectAsState()
-    val challengeDuration by viewModel.challengeDurationSeconds.collectAsState()
-    var showAddDialog by remember { mutableStateOf(false) }
-    var editingSchedule by remember { mutableStateOf<Schedule?>(null) }
-    var taggingSchedule by remember { mutableStateOf<Schedule?>(null) }
-    var showDeleteDialog by remember { mutableStateOf<Schedule?>(null) }
+    val permissionKey by rememberPermissionRefresh()
+    val exactAlarmAvailable = remember(context, permissionKey) {
+        context.getSystemService(android.app.AlarmManager::class.java)
+            ?.let(com.andebugulin.nfcguard.sync.AlarmDelivery::canDeliverExactly) == true
+    }
+    val appState by viewModel.appState.collectAsStateWithLifecycle()
+    val safeRegimeEnabled by viewModel.safeRegimeEnabled.collectAsStateWithLifecycle()
+    val challengeDuration by viewModel.challengeDurationSeconds.collectAsStateWithLifecycle()
+    val now by visibleClock(listOf(0L))
+    val moment = remember(now) { ScheduleClock.momentOf(now) }
+    val available = appState.modes.filterNot { it.tapToToggle }
+    var showWeek by rememberSaveable { mutableStateOf(false) }
+    var requested by remember { mutableStateOf<ReviewedStart?>(null) }
+    if (showWeek) {
+        BackHandler { showWeek = false }
+        WeekAheadScreen(appState, now) { showWeek = false }
+        return
+    }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var taggingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingId by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-
-    // Safe Regime challenge state
-    var showSafeRegimeChallenge by remember { mutableStateOf(false) }
     var challengeDescription by remember { mutableStateOf("") }
-    var pendingChallengeAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-
-    // Pending save from ScheduleEditorDialog (when challenge is needed on save)
-    var pendingSaveName by remember { mutableStateOf("") }
-    var pendingSaveTimeSlot by remember { mutableStateOf<TimeSlot?>(null) }
-    var pendingSaveLinkedModeIds by remember { mutableStateOf<List<String>>(emptyList()) }
-    var pendingSaveHasEndTime by remember { mutableStateOf(false) }
-    var pendingSaveScheduleId by remember { mutableStateOf<String?>(null) } // null = create, non-null = update
-
-    /** Request a safe regime challenge. If safe regime is off or no modes active, runs immediately. */
-    fun requireChallengeOrRun(description: String, action: () -> Unit) {
-        if (safeRegimeEnabled && appState.activeModes.isNotEmpty()) {
-            challengeDescription = description
-            pendingChallengeAction = action
-            showSafeRegimeChallenge = true
-        } else {
-            action()
-        }
+    // A challenge interrupted by recreation must never commit an action.
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guard(needed: Boolean, description: Int, action: () -> Unit) {
+        if (safeRegimeEnabled && needed) {
+            challengeDescription = context.getString(description)
+            pending = action
+        } else action()
     }
-
-    // Show challenge dialog
-    if (showSafeRegimeChallenge) {
-        SafeRegimeChallengeDialog(
-            actionDescription = challengeDescription,
-            totalDurationSeconds = challengeDuration,
-            onComplete = {
-                showSafeRegimeChallenge = false
-                pendingChallengeAction?.invoke()
-                pendingChallengeAction = null
-                // Also execute pending save if exists
-                val ts = pendingSaveTimeSlot
-                if (ts != null) {
-                    val id = pendingSaveScheduleId
-                    if (id != null) {
-                        viewModel.updateSchedule(id, pendingSaveName, ts, pendingSaveLinkedModeIds, pendingSaveHasEndTime)
-                    } else {
-                        viewModel.addSchedule(pendingSaveName, ts, pendingSaveLinkedModeIds, pendingSaveHasEndTime)
-                    }
-                    pendingSaveTimeSlot = null
-                    pendingSaveScheduleId = null
-                    editingSchedule = null
-                    showAddDialog = false
-                }
-            },
-            onCancel = {
-                showSafeRegimeChallenge = false
-                pendingChallengeAction = null
-                pendingSaveTimeSlot = null
-                pendingSaveScheduleId = null
-            }
-        )
+    val openEditor: () -> Unit = {
+        if (available.isEmpty()) onModes?.invoke() else creating = true
     }
 
     Scaffold(
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = GuardianTheme.ErrorDark,
-                    contentColor = GuardianTheme.ErrorText,
-                    shape = RoundedCornerShape(16.dp)
-                )
+                Snackbar(snackbarData = data, containerColor = GuardianTheme.ErrorDark,
+                    contentColor = GuardianTheme.ErrorText, shape = RoundedCornerShape(16.dp))
             }
         },
-        containerColor = GuardianTheme.BackgroundPrimary
-    ) { paddingValues ->
-        Box(modifier = Modifier.fillMaxSize().padding(paddingValues).background(GuardianTheme.BackgroundPrimary)) {
-            Column(Modifier.fillMaxSize()) {
-                ScreenHeader(title = stringResource(R.string.home_schedules), onBack = onBack)
-                if (!exactAlarmAvailable) {
-                    Text(stringResource(R.string.tg_schedule_delayed),
-                        color = GuardianTheme.Warning,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-                }
-
-                if (appState.schedules.isEmpty()) {
-                    EmptyState(
-                        label = stringResource(R.string.sched_no_schedules),
-                        // FIX #12: a schedule with nothing to switch on is useless,
-                        // so say what to do first rather than offering a dead button.
-                        secondary = stringResource(R.string.sched_create_at_least_one_mode).takeIf { appState.modes.isEmpty() }
-                    ) {
-                        GuardianButton(
-                            label = if (appState.modes.isNotEmpty()) stringResource(R.string.sched_create_schedule) else stringResource(R.string.sched_create_modes_first),
-                            onClick = { showAddDialog = true },
-                            enabled = appState.modes.isNotEmpty(),
-                            modifier = Modifier.testTag(TestTags.Schedules.ADD)
-                        )
+        containerColor = Night
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
+                ScreenHeader(title = stringResource(R.string.home_schedules), onBack = onBack) {
+                    if (appState.schedules.isNotEmpty() && available.isNotEmpty()) {
+                        TextButton(onClick = openEditor, modifier = Modifier.testTag(TestTags.Schedules.ADD)) {
+                            Icon(Icons.Default.Add, null, Modifier.size(20.dp), tint = Lime)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.schedule_new), color = Cream, fontWeight = FontWeight.Bold)
+                        }
                     }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(appState.schedules.size) { index ->
-                            val schedule = appState.schedules[index]
-                            ScheduleCard(
-                                schedule = schedule,
-                                modes = appState.modes,
-                                scheduleState = getScheduleState(schedule, appState),
-                                isInTimeRange = isInScheduleTime(schedule),
-                                onActivate = {
-                                    val result = viewModel.activateScheduleManually(schedule.id)
-                                    if (result == ActivationResult.BLOCK_MODE_CONFLICT) {
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    if (!exactAlarmAvailable) {
+                        item {
+                            Surface(
+                                color = Amber.copy(alpha = .1f), shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth(), onClick = {
+                                    val uri = Uri.fromParts("package", context.packageName, null)
+                                    runCatching {
+                                        val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM
+                                        else Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                        context.startActivity(Intent(action, uri))
+                                    }.recoverCatching {
+                                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                    }.onFailure {
                                         scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                context.getString(BLOCK_MODE_CONFLICT_MESSAGE)
-                                            )
+                                            snackbarHostState.showSnackbar(context.getString(R.string.schedule_alarm_help))
                                         }
-                                    }
-                                },
-                                onLinkTags = if (appState.nfcTags.isEmpty()) null else {
-                                    { taggingSchedule = schedule }
-                                },
-                                onEdit = {
-                                    val isActive = getScheduleState(schedule, appState) == ScheduleState.ACTIVE
-                                    if (safeRegimeEnabled && isActive) {
-                                        requireChallengeOrRun(context.getString(R.string.sched_editing_an_active_schedule_could)) {
-                                            editingSchedule = schedule
-                                        }
-                                    } else {
-                                        editingSchedule = schedule
-                                    }
-                                },
-                                onDelete = {
-                                    val isActive = getScheduleState(schedule, appState) == ScheduleState.ACTIVE
-                                    if (safeRegimeEnabled && isActive) {
-                                        requireChallengeOrRun(context.getString(R.string.sched_deleting_an_active_schedule_could)) {
-                                            showDeleteDialog = schedule
-                                        }
-                                    } else {
-                                        showDeleteDialog = schedule
                                     }
                                 }
-                            )
-                        }
-
-                        item {
-                            // FIX #12: Also disable "+ NEW SCHEDULE" if no modes
-                            Button(
-                                onClick = { showAddDialog = true },
-                                enabled = appState.modes.isNotEmpty(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GuardianTheme.BackgroundSurface,
-                                    contentColor = GuardianTheme.ButtonSecondaryText,
-                                    disabledContainerColor = GuardianTheme.SurfaceDim,
-                                    disabledContentColor = GuardianTheme.OnLightSurfaceSecondaryText
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.testTag(TestTags.Schedules.ADD)
-                                    .fillMaxWidth()
-                                    .height(56.dp)
                             ) {
-                                Text(
-                                    if (appState.modes.isNotEmpty()) stringResource(R.string.sched_new_schedule_2) else stringResource(R.string.sched_create_modes_first),
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                )
+                                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Default.Alarm, null, tint = Amber, modifier = Modifier.size(20.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(stringResource(R.string.tg_schedule_delayed), color = Amber,
+                                            fontSize = 14.sp, lineHeight = 20.sp)
+                                        Text(stringResource(R.string.schedule_alarm_settings), color = Cream,
+                                            fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
+                                }
                             }
                         }
+                    }
+                    if (appState.schedules.isEmpty() || available.isEmpty()) {
+                        item {
+                            ScheduleSetup(
+                                hasModes = appState.modes.isNotEmpty(),
+                                available = available.isNotEmpty(),
+                                canContinue = onModes != null || available.isNotEmpty(),
+                                onClick = openEditor
+                            )
+                        }
+                    }
+                    if (appState.schedules.any { it.linkedModeIds.isNotEmpty() }) {
+                        item { WeekAheadLink(appState, now) { showWeek = true } }
+                    }
+                    items(appState.schedules.size, key = { appState.schedules[it].id }) { index ->
+                        val schedule = appState.schedules[index]
+                        val state = scheduleStateAt(schedule, appState, moment)
+                        val running = state == ScheduleState.ACTIVE && appState.activeModes.isNotEmpty()
+                        ScheduleCard(
+                            schedule = schedule,
+                            modes = appState.modes,
+                            scheduleState = state,
+                            isInTimeRange = ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay),
+                            now = now,
+                            skipped = appState.skippedScheduleStarts[schedule.id].orEmpty(),
+                            onNext = { time, skip -> requested = ReviewedStart(appState, schedule, time, skip) },
+                            onActivate = {
+                                val result = viewModel.activateScheduleManually(schedule.id)
+                                if (result == ActivationResult.BLOCK_MODE_CONFLICT) {
+                                    scope.launch { snackbarHostState.showSnackbar(context.getString(BLOCK_MODE_CONFLICT_MESSAGE)) }
+                                }
+                            },
+                            onLinkTags = if (appState.nfcTags.isEmpty()) null else ({ taggingId = schedule.id }),
+                            onEdit = {
+                                guard(running, R.string.sched_editing_an_active_schedule_could) {
+                                    editingId = schedule.id
+                                }
+                            },
+                            onDelete = {
+                                guard(running || schedule.hasActiveLinks(appState), R.string.sched_deleting_an_active_schedule_could) {
+                                    deletingId = schedule.id
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
-    } // end Scaffold content
+    }
 
-    taggingSchedule?.let { schedule ->
-        ScheduleTagsDialog(
-            schedule = schedule,
-            modes = appState.modes,
-            tags = appState.nfcTags,
-            onDismiss = { taggingSchedule = null },
+    requested?.let { request ->
+        val schedule = request.schedule
+        val skip = request.skip
+        GuardianDialog(
+            title = stringResource(if (skip) R.string.plan_skip_title else R.string.plan_restore_title),
+            kind = DialogKind.Edit,
+            message = stringResource(if (skip) R.string.plan_skip_message else R.string.plan_restore_message,
+                schedule.name, startDescription(request.at)),
+            confirmLabel = stringResource(if (skip) R.string.plan_skip else R.string.plan_undo),
+            confirmModifier = Modifier.testTag("schedule:confirmStart"),
+            onConfirm = {
+                requested = null
+                val guarded = schedule.id in appState.activeSchedules || schedule.hasActiveLinks(appState) ||
+                    schedule.linkedModeIds.any { it in appState.timedModeReactivations }
+                guard(guarded, R.string.plan_protect) {
+                    viewModel.changeNextStart(request.state, schedule, request.at, skip,
+                        passedChallenge = guarded && safeRegimeEnabled) { saved ->
+                        if (!saved) scope.launch {
+                            snackbarHostState.showSnackbar(context.getString(R.string.plan_stale))
+                        }
+                    }
+                }
+            },
+            dismissLabel = stringResource(R.string.home_cancel),
+            onDismiss = { requested = null }
+        )
+    }
+
+    appState.schedules.find { it.id == taggingId }?.let { schedule ->
+        ScheduleTagsDialog(schedule, appState.modes, appState.nfcTags,
+            onDismiss = { taggingId = null },
             onConfirm = { tagIds ->
                 viewModel.linkTagsToScheduleModes(schedule.id, tagIds)
-                taggingSchedule = null
-            }
-        )
+                taggingId = null
+            })
     }
 
-    if (showAddDialog) {
+    val editing = appState.schedules.find { it.id == editingId }
+    if (creating || editing != null) {
+        fun closeEditor() {
+            creating = false
+            editingId = null
+        }
         ScheduleEditorDialog(
-            modes = appState.modes.filterNot { it.tapToToggle },
+            existingSchedule = editing,
+            planState = appState,
+            now = now,
+            modes = available,
             activeModeIds = appState.activeModes,
             safeRegimeEnabled = safeRegimeEnabled,
-            existingNames = appState.schedules.map { it.name },  // FIX #6
-            onDismiss = { showAddDialog = false },
-            onSave = { name, timeSlot, linkedModeIds, hasEndTime ->
-                val linksActiveMode = linkedModeIds.any { appState.activeModes.contains(it) }
-                if (safeRegimeEnabled && linksActiveMode) {
-                    // Store pending save and trigger challenge
-                    pendingSaveName = name
-                    pendingSaveTimeSlot = timeSlot
-                    pendingSaveLinkedModeIds = linkedModeIds
-                    pendingSaveHasEndTime = hasEndTime
-                    pendingSaveScheduleId = null
-                    challengeDescription = context.getString(R.string.sched_creating_a_schedule_linked_to)
-                    pendingChallengeAction = null
-                    showSafeRegimeChallenge = true
-                } else {
-                    viewModel.addSchedule(name, timeSlot, linkedModeIds, hasEndTime)
-                    showAddDialog = false
+            existingNames = appState.schedules.filter { it.id != editingId }.map { it.name },
+            onDismiss = ::closeEditor,
+            onSave = { name, times, links, ends ->
+                val active = editing != null && (editing.hasActiveLinks(appState) ||
+                    scheduleStateAt(editing, appState, moment) == ScheduleState.ACTIVE)
+                val message = if (editing == null) R.string.sched_creating_a_schedule_linked_to
+                    else R.string.sched_modifying_this_schedule_while_modes
+                guard(active || links.any { it in appState.activeModes }, message) {
+                    if (editing == null) viewModel.addSchedule(name, times, links, ends)
+                    else viewModel.updateSchedule(editing.id, name, times, links, ends)
+                    closeEditor()
                 }
             }
         )
     }
 
-    editingSchedule?.let { schedule ->
-        ScheduleEditorDialog(
-            existingSchedule = schedule.copy(linkedModeIds = schedule.linkedModeIds.filter { id ->
-                appState.modes.none { it.id == id && it.tapToToggle }
-            }),
-            modes = appState.modes.filterNot { it.tapToToggle },
-            activeModeIds = appState.activeModes,
-            safeRegimeEnabled = safeRegimeEnabled,
-            existingNames = appState.schedules.filter { it.id != schedule.id }.map { it.name },  // FIX #6
-            onDismiss = { editingSchedule = null },
-            onSave = { name, timeSlot, linkedModeIds, hasEndTime ->
-                val scheduleActive = getScheduleState(schedule, appState) == ScheduleState.ACTIVE
-                val linksActiveMode = linkedModeIds.any { appState.activeModes.contains(it) }
-                if (safeRegimeEnabled && (scheduleActive || linksActiveMode)) {
-                    pendingSaveName = name
-                    pendingSaveTimeSlot = timeSlot
-                    pendingSaveLinkedModeIds = linkedModeIds
-                    pendingSaveHasEndTime = hasEndTime
-                    pendingSaveScheduleId = schedule.id
-                    challengeDescription = context.getString(R.string.sched_modifying_this_schedule_while_modes)
-                    pendingChallengeAction = null
-                    showSafeRegimeChallenge = true
-                } else {
-                    viewModel.updateSchedule(schedule.id, name, timeSlot, linkedModeIds, hasEndTime)
-                    editingSchedule = null
-                }
+    appState.schedules.find { it.id == deletingId }?.let { schedule ->
+        val active = scheduleStateAt(schedule, appState, moment) == ScheduleState.ACTIVE
+        GuardianDialog(
+            title = stringResource(R.string.sched_delete_schedule),
+            kind = DialogKind.Delete,
+            message = schedule.name,
+            confirmLabel = actionLabel(R.string.modes_delete),
+            confirmModifier = Modifier.testTag(TestTags.Schedules.DELETE_CONFIRM),
+            confirmColor = GuardianTheme.Error,
+            dismissLabel = stringResource(R.string.home_cancel),
+            dismissModifier = Modifier.testTag(TestTags.Schedules.DELETE_CANCEL),
+            onDismiss = { deletingId = null },
+            onConfirm = {
+                deletingId = null
+                viewModel.deleteSchedule(schedule.id)
             }
-        )
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val count = schedule.linkedModeIds.size
+                Text(pluralStringResource(R.plurals.common_linked_modes, count, count), color = Fog)
+                if (active && count > 0) Text(stringResource(R.string.sched_linked_modes_will_stay_active), color = Amber)
+                Text(stringResource(R.string.modes_this_action_cannot_be_undone), color = GuardianTheme.ErrorText)
+            }
+        }
     }
 
-    showDeleteDialog?.let { schedule ->
-        val scheduleState = getScheduleState(schedule, appState)
-        val scheduleIsActive = scheduleState == ScheduleState.ACTIVE
+    pending?.let { action ->
+        SafeRegimeChallengeDialog(actionDescription = challengeDescription, totalDurationSeconds = challengeDuration,
+            onComplete = {
+                pending = null
+                action()
+            }, onCancel = { pending = null })
+    }
+}
 
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = null },
-            containerColor = GuardianTheme.ButtonSecondary,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.border(
-                width = GuardianTheme.DialogBorderWidth,
-                color = GuardianTheme.DialogBorderDelete,
-                shape = RoundedCornerShape(16.dp)
-            ),
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Warning,
-                        contentDescription = null,
-                        tint = GuardianTheme.Error,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Text(
-                        stringResource(R.string.sched_delete_schedule),
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp,
-                        color = GuardianTheme.TextPrimary
-                    )
+@Composable
+private fun ScheduleSetup(hasModes: Boolean, available: Boolean, canContinue: Boolean, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Surface(color = Panel, shape = RoundedCornerShape(26.dp)) {
+            Column {
+                Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.schedule_empty_title), fontWeight = FontWeight.Bold,
+                        fontSize = 26.sp, lineHeight = 32.sp, color = Cream, modifier = Modifier.semantics { heading() })
+                    Text(stringResource(when {
+                        available -> R.string.schedule_empty_hint
+                        hasModes -> R.string.schedule_needs_regular
+                        else -> R.string.schedule_needs_mode
+                    }), color = Fog)
                 }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = GuardianTheme.BackgroundSurface
-                    ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(
-                                schedule.name.uppercase(),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = GuardianTheme.TextPrimary,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                pluralStringResource(R.plurals.common_linked_modes, schedule.linkedModeIds.size, schedule.linkedModeIds.size),
-                                fontSize = 11.sp,
-                                color = GuardianTheme.TextSecondary,
-                                letterSpacing = 0.5.sp
-                            )
-                        }
-                    }
-
-                    if (scheduleIsActive && schedule.linkedModeIds.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = GuardianTheme.WarningBackground
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    stringResource(R.string.sched_important),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = GuardianTheme.Warning,
-                                    letterSpacing = 1.sp
-                                )
-                                Text(
-                                    stringResource(R.string.sched_linked_modes_will_stay_active),
-                                    fontSize = 11.sp,
-                                    color = GuardianTheme.Warning,
-                                    letterSpacing = 0.5.sp
-                                )
-                            }
-                        }
-                    }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = GuardianTheme.ErrorDark
-                    ) {
-                        Text(
-                            stringResource(R.string.modes_this_action_cannot_be_undone),
-                            fontSize = 12.sp,
-                            color = GuardianTheme.ErrorText,
-                            letterSpacing = 0.5.sp,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteSchedule(schedule.id)
-                        showDeleteDialog = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GuardianTheme.Error,
-                        contentColor = GuardianTheme.ButtonSecondaryText
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.testTag(TestTags.Schedules.DELETE_CONFIRM)
-                ) {
-                    Text(
-                        stringResource(R.string.modes_delete),
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDeleteDialog = null },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = GuardianTheme.TextSecondary
-                    )
-                ) {
-                    Text(stringResource(R.string.home_cancel), letterSpacing = 1.sp)
-                }
+                PuckLandscape(daylight = true)
             }
-        )
+        }
+        val action = when {
+            available -> actionLabel(R.string.sched_new_schedule)
+            hasModes -> stringResource(R.string.schedule_manage_modes)
+            else -> stringResource(R.string.schedule_create_mode)
+        }
+        PuckButton(action, onClick, modifier = Modifier.testTag(TestTags.Schedules.ADD), enabled = canContinue)
     }
 }
 
@@ -485,193 +377,97 @@ fun ScheduleCard(
     onActivate: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onLinkTags: (() -> Unit)? = null
+    onLinkTags: (() -> Unit)? = null,
+    now: Long? = null,
+    skipped: Set<Long> = emptySet(),
+    onNext: ((Long, Boolean) -> Unit)? = null
 ) {
+    val active = scheduleState == ScheduleState.ACTIVE
+    val linked = schedule.linkedModeIds.mapNotNull { id -> modes.find { it.id == id } }
+    val groups = remember(schedule) { schedule.dayGroups() }
+    val accent = if (active) Lime else Amber
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = GuardianTheme.BackgroundSurface
+        modifier = Modifier.fillMaxWidth().testTag(TestTags.Schedules.card(schedule.id)),
+        shape = RoundedCornerShape(24.dp), color = Panel,
+        border = if (active) BorderStroke(1.dp, Lime.copy(alpha = .6f)) else null
     ) {
-        Column(Modifier.padding(20.dp)) {
-            // Title with state indicator
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FitText(
-                    schedule.name.uppercase(),
-                    style = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                    color = GuardianTheme.TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-
-                when (scheduleState) {
-                    ScheduleState.ACTIVE -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = GuardianTheme.StatusActive
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(GuardianTheme.BackgroundPrimary)
-                                )
-                                Text(
-                                    stringResource(R.string.home_active),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = GuardianTheme.BackgroundSurface,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            AdaptiveRow(modifier = Modifier.fillMaxWidth(), spacing = 4.dp, main = {
+                Text(schedule.name, color = Cream, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 27.sp,
+                    modifier = Modifier.semantics { heading() })
+            }, trailing = {
+                Row {
+                    IconButton(onClick = onEdit, modifier = Modifier.testTag(TestTags.Schedules.edit(schedule.id))) {
+                        Icon(Icons.Default.Edit, actionLabel(R.string.modes_edit), Modifier.size(20.dp), tint = Cream)
                     }
-                    ScheduleState.DEACTIVATED -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = GuardianTheme.BackgroundSurface,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, GuardianTheme.TextDisabled)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(GuardianTheme.TextSecondary)
-                                )
-                                Text(
-                                    stringResource(R.string.sched_deactivated),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = GuardianTheme.TextSecondary,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
+                    IconButton(onClick = onDelete, modifier = Modifier.testTag(TestTags.Schedules.delete(schedule.id))) {
+                        Icon(Icons.Default.DeleteOutline, actionLabel(R.string.modes_delete), Modifier.size(21.dp), tint = Fog)
                     }
-                    ScheduleState.NONE -> {
-                        // No badge
+                }
+            })
+            if (scheduleState != ScheduleState.NONE) {
+                Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(Modifier.size(7.dp).background(accent, CircleShape))
+                    Text(actionLabel(if (active) R.string.home_active else R.string.sched_deactivated),
+                        color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+            groups.forEach { (range, days) ->
+                AdaptiveRow(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), minMainWidth = 114.dp,
+                    spacing = 6.dp, main = {
+                        Text(daysLabel(days), color = Fog, fontSize = 15.sp, lineHeight = 20.sp)
+                    }, trailing = {
+                        Text(timeLabel(range), color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    })
+            }
+            if (!schedule.hasEndTime) {
+                Text(stringResource(R.string.schedule_no_end), fontSize = 14.sp, color = Fog)
+            }
+            if (now != null && linked.isNotEmpty()) {
+                transitionLabel(schedule, active, now, skipped)?.let { label ->
+                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Schedule, null, Modifier.size(17.dp), tint = Lime)
+                        Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Lime)
+                    }
+                }
+                val next = schedule.nextStart(now)
+                if (onNext != null && next != null) {
+                    val skip = ScheduleClock.localDate(next, TimeZone.getDefault()).toEpochDay() !in skipped
+                    if (!skip) Text(stringResource(R.string.plan_skipped, startDescription(next)),
+                        color = Amber, fontSize = 14.sp, lineHeight = 20.sp,
+                        modifier = Modifier.padding(top = 6.dp))
+                    TextButton(onClick = { onNext(next, skip) },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("schedule:next:" + schedule.id)) {
+                        Icon(if (skip) Icons.Default.SkipNext else Icons.Default.Restore,
+                            null, tint = Lime, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (skip) R.string.plan_skip else R.string.plan_undo), color = Lime)
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-
-            // Show each day's time
-            schedule.timeSlot.dayTimes.sortedBy { it.day }.forEach { dayTime ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(vertical = 2.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = GuardianTheme.IconSecondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        buildString {
-                            append("${getShortDayName(dayTime.day)} ")
-                            append(String.format("%02d:%02d", dayTime.startHour, dayTime.startMinute))
-                            if (schedule.hasEndTime) {
-                                append(" - ${String.format("%02d:%02d", dayTime.endHour, dayTime.endMinute)}")
-                            }
-                        },
-                        fontSize = 11.sp,
-                        color = GuardianTheme.TextSecondary,
-                        letterSpacing = 1.sp
-                    )
+            HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 4.dp), color = Line.copy(alpha = .65f))
+            AdaptiveRow(modifier = Modifier.fillMaxWidth(), spacing = 6.dp, main = {
+                Row(Modifier.heightIn(min = 46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Tune, null, Modifier.size(19.dp), tint = Fog)
+                    Text(if (linked.isEmpty()) actionLabel(R.string.sched_no_modes_linked)
+                        else linked.joinToString(", ") { it.name }, fontSize = 15.sp, lineHeight = 20.sp,
+                        color = if (linked.isEmpty()) Amber else Cream)
                 }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            if (schedule.linkedModeIds.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    schedule.linkedModeIds.forEach { modeId ->
-                        modes.find { it.id == modeId }?.let { mode ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = GuardianTheme.TextTertiary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    mode.name.uppercase(),
-                                    fontSize = 10.sp,
-                                    color = GuardianTheme.TextTertiary,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
+            }, trailing = {
+                if (onLinkTags != null && linked.isNotEmpty()) {
+                    TextButton(onClick = onLinkTags, modifier = Modifier.testTag(TestTags.Schedules.linkTags(schedule.id))) {
+                        Icon(Icons.Default.Nfc, null, Modifier.size(16.dp), tint = Lime)
+                        Spacer(Modifier.width(6.dp))
+                        Text(actionLabel(R.string.sched_tags), color = Lime)
                     }
                 }
-            } else {
-                Text(
-                    stringResource(R.string.sched_no_modes_linked),
-                    fontSize = 10.sp,
-                    color = GuardianTheme.TextDisabled,
-                    letterSpacing = 1.sp
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Show ACTIVATE button when schedule is in time range but not active (NONE or DEACTIVATED)
-                if (isInTimeRange && scheduleState != ScheduleState.ACTIVE && schedule.linkedModeIds.isNotEmpty()) {
-                    Button(
-                        onClick = onActivate,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GuardianTheme.ButtonPrimary,
-                            contentColor = GuardianTheme.ButtonPrimaryText
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(stringResource(R.string.modes_activate), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                }
-
-                if (onLinkTags != null) {
-                    TextButton(
-                        onClick = onLinkTags,
-                        modifier = Modifier.testTag(TestTags.Schedules.linkTags(schedule.id))
-                    ) {
-                        Text(stringResource(R.string.sched_tags), fontSize = 11.sp, color = GuardianTheme.TextPrimary, letterSpacing = 1.sp)
-                    }
-                }
-                TextButton(
-                    onClick = onEdit,
-                    modifier = Modifier.testTag(TestTags.Schedules.edit(schedule.id))
-                ) {
-                    Text(stringResource(R.string.modes_edit), fontSize = 11.sp, color = GuardianTheme.TextPrimary, letterSpacing = 1.sp)
-                }
-                TextButton(
-                    onClick = onDelete,
-                    modifier = Modifier.testTag(TestTags.Schedules.delete(schedule.id))
-                ) {
-                    Text(stringResource(R.string.modes_delete), fontSize = 11.sp, color = GuardianTheme.TextSecondary, letterSpacing = 1.sp)
-                }
+            })
+            if (isInTimeRange && !active && linked.isNotEmpty()) {
+                PuckButton(actionLabel(R.string.modes_activate), onActivate)
             }
         }
     }
@@ -696,20 +492,23 @@ private fun ScheduleTagsDialog(
     onConfirm: (Set<String>) -> Unit
 ) {
     val linkedModes = modes.filter { it.id in schedule.linkedModeIds }
-    var selected by remember(schedule.id) { mutableStateOf(emptySet<String>()) }
+    val dedicated = modes.filter { it.tapToToggle }.flatMap { it.effectiveNfcTagIds }.toSet()
+    val available = tags.filterNot { it.id in dedicated }
+    var selected by rememberSaveable(schedule.id) { mutableStateOf(emptySet<String>()) }
+    val additions = selected.intersect(available.map { it.id }.toSet())
 
     GuardianDialog(
         title = stringResource(R.string.sched_unlock_tags),
         message = if (linkedModes.isEmpty()) {
             stringResource(R.string.sched_this_schedule_has_no_modes)
         } else {
-            stringResource(R.string.sched_adds_to, linkedModes.joinToString(", ") { it.name.uppercase() })
+            stringResource(R.string.sched_adds_to, linkedModes.joinToString(", ") { it.name })
         },
         detail = stringResource(R.string.sched_tags_are_linked_to_modes),
         kind = DialogKind.Edit,
         confirmLabel = stringResource(R.string.sched_add),
-        onConfirm = { onConfirm(selected) },
-        confirmEnabled = selected.isNotEmpty() && linkedModes.isNotEmpty(),
+        onConfirm = { onConfirm(additions) },
+        confirmEnabled = additions.isNotEmpty() && linkedModes.isNotEmpty(),
         confirmModifier = Modifier.testTag(TestTags.Schedules.TAGS_SAVE),
         dismissLabel = stringResource(R.string.home_cancel),
         onDismiss = onDismiss,
@@ -722,9 +521,12 @@ private fun ScheduleTagsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                tags.forEach { tag ->
+                if (available.size < tags.size) {
+                    Text(stringResource(R.string.schedule_puck_tags), color = Fog, fontSize = 14.sp)
+                }
+                available.forEach { tag ->
                     SelectableOption(
-                        label = tag.name.uppercase(),
+                        label = tag.name,
                         selected = tag.id in selected,
                         onSelect = {
                             selected = if (tag.id in selected) selected - tag.id

@@ -1,14 +1,18 @@
 package com.andebugulin.nfcguard.ui.onboarding
 
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
 import android.content.Context
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,61 +20,61 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import com.andebugulin.nfcguard.ui.GuardianTheme
-import com.andebugulin.nfcguard.ui.components.ButtonKind
-import com.andebugulin.nfcguard.ui.components.GuardianButton
-import com.andebugulin.nfcguard.ui.components.GuardianType
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.mutableStateOf
-import com.andebugulin.nfcguard.ui.components.FitText
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ui.GuardianTheme
+import com.andebugulin.nfcguard.ui.components.ButtonKind
+import com.andebugulin.nfcguard.ui.components.FitText
+import com.andebugulin.nfcguard.ui.components.GuardianButton
+import com.andebugulin.nfcguard.ui.components.GuardianType
+import kotlinx.coroutines.launch
 
 const val PREFS_NAME = "guardian_prefs"
 const val KEY_SEEN_ONBOARDING = "has_seen_onboarding"
@@ -90,10 +94,10 @@ fun needsOnboarding(context: Context): Boolean {
 }
 
 private fun markComplete(context: Context) {
-    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        .putBoolean(KEY_SEEN_ONBOARDING, true)
-        .putBoolean(KEY_SETUP_COMPLETE, true)
-        .apply()
+    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+        putBoolean(KEY_SEEN_ONBOARDING, true)
+        putBoolean(KEY_SETUP_COMPLETE, true)
+    }
 }
 
 /**
@@ -110,17 +114,7 @@ private data class Page(
     val preview: @Composable (Modifier) -> Unit
 )
 
-/**
- * First-run setup.
- *
- * Replaces a five-page prose carousel *and* a seven-dialog permission chain —
- * twelve screens of text before the user reached Home. What survives is a short
- * tour where each page animates the real component it is describing, a safety
- * page that lets the user configure the recovery challenge before they ever
- * need it, and one honest permissions list.
- *
- * [startAtPermissions] skips the tour for an install that has already seen it.
- */
+/** MainActivity starts on the permission list. The optional tour always returns here. */
 @Composable
 fun OnboardingFlow(
     onComplete: () -> Unit,
@@ -128,8 +122,25 @@ fun OnboardingFlow(
     challengeSeconds: Int = 90
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var preview by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val complete = {
+        markComplete(context)
+        onComplete()
+    }
+    if (startAtPermissions && !preview) {
+        WelcomeScreen(scroll, onTour = { preview = true }, onContinue = complete)
+    } else {
+        val closeTour = { preview = false }
+        if (preview) BackHandler(onBack = closeTour)
+        OnboardingTour(challengeSeconds, preview, if (preview) closeTour else complete)
+    }
+}
 
-    val pages = remember(challengeSeconds) {
+@Composable
+private fun OnboardingTour(challengeSeconds: Int, preview: Boolean, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pages = remember(context, challengeSeconds, preview) {
         listOf(
             Page(context.getString(R.string.app_name), context.getString(R.string.onb_apps_you_cant_open)) { PurposePreview(it) },
             Page(context.getString(R.string.home_modes), context.getString(R.string.onb_pick_whats_blocked)) { ModesPreview(it) },
@@ -140,20 +151,17 @@ fun OnboardingFlow(
             },
             Page(context.getString(R.string.stats_title), context.getString(R.string.onb_see_it_working)) { StatsPreview(it) },
             Page(context.getString(R.string.home_permissions), context.getString(R.string.onb_let_it_work)) { PermissionsPage(it) }
-        )
+        ).let { if (preview) it.dropLast(1) else it }
     }
 
     val lastIndex = pages.lastIndex
     // The pages look swipeable, so they are. The buttons stay: swiping is the
     // shortcut, not the only way through.
-    val pager = rememberPagerState(
-        initialPage = if (startAtPermissions) lastIndex else 0,
-        pageCount = { pages.size }
-    )
+    val pager = rememberPagerState(pageCount = { pages.size })
     val page = pager.currentPage
     // Only on a first-run tour, until the first NEXT or a swipe; an install
     // resuming at permissions has seen the tour already.
-    var showHint by rememberSaveable { mutableStateOf(!startAtPermissions) }
+    var showHint by rememberSaveable { mutableStateOf(!preview) }
     LaunchedEffect(page) { if (page != 0) showHint = false }
     // Where NEXT is, so the hint can leave it lit.
     var nextBounds by remember { mutableStateOf<Rect?>(null) }
@@ -167,12 +175,15 @@ fun OnboardingFlow(
             .windowInsetsPadding(WindowInsets.systemBars)
     ) {
         Column(Modifier.fillMaxSize()) {
+            if (preview) {
+                IconButton(onClick = onDone, modifier = Modifier.align(Alignment.End)) {
+                    Icon(Icons.Default.Close, stringResource(R.string.tg_welcome_exit_tour),
+                        tint = GuardianTheme.TextPrimary)
+                }
+            }
             HorizontalPager(
                 state = pager,
-                modifier = Modifier.weight(1f),
-                // Each page owns its own scrolling where it needs it; the pager
-                // must not also try to scroll vertically.
-                userScrollEnabled = !startAtPermissions
+                modifier = Modifier.weight(1f)
             ) { index ->
                 val shown = pages[index]
                 // Each page scrolls on its own and is centred when it fits. On
@@ -217,7 +228,7 @@ fun OnboardingFlow(
                 }
             }
 
-            if (!startAtPermissions) PageDots(count = pages.size, current = page)
+            PageDots(count = pages.size, current = page)
 
             Row(
                 Modifier
@@ -226,7 +237,7 @@ fun OnboardingFlow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (page > 0 && !startAtPermissions) {
+                if (page > 0) {
                     TextButton(onClick = { goTo(page - 1) }) {
                         Text(stringResource(R.string.onb_back), style = GuardianType.Label, color = GuardianTheme.TextSecondary)
                     }
@@ -235,7 +246,11 @@ fun OnboardingFlow(
                 }
 
                 GuardianButton(
-                    label = if (page < lastIndex) stringResource(R.string.onb_next) else stringResource(R.string.onb_get_started),
+                    label = stringResource(when {
+                        page < lastIndex -> R.string.onb_next
+                        preview -> R.string.tg_done
+                        else -> R.string.onb_get_started
+                    }),
                     kind = ButtonKind.Primary,
                     modifier = Modifier.onGloballyPositioned { nextBounds = it.boundsInRoot() },
                     onClick = {
@@ -246,8 +261,7 @@ fun OnboardingFlow(
                         } else if (page < lastIndex) {
                             goTo(page + 1)
                         } else {
-                            markComplete(context)
-                            onComplete()
+                            onDone()
                         }
                     }
                 )

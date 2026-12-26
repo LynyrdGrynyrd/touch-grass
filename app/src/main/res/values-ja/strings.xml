@@ -6,24 +6,15 @@
     <string name="common_more_information">詳細</string>
     <string name="common_this_mode_requires_a_specific">このモードには\n特定の NFC タグが必要です</string>
     <string name="common_wrong_tag">タグが違います</string>
-    <string name="home_accessibility_off_overlay_mode_active">ユーザー補助オフ - オーバーレイモードで動作中。強制終了を使うにはユーザー補助をオンにしてください</string>
-    <string name="home_accessibility_on_force_close_avoids">ユーザー補助オン - 強制終了で Samsung/Pixel のオーバーレイの競合を回避します</string>
     <string name="home_active">有効</string>
-    <string name="home_active_now">現在有効</string>
     <string name="home_allowed_apps">許可されたアプリ</string>
     <string name="home_anti_bypass_protection">回避防止</string>
     <string name="home_apply">適用</string>
-    <string name="home_auto">自動</string>
     <string name="home_because_this_switches_blocking_off">ブロックをオフにする操作のため、注意力チャレンジをクリアする必要があります。</string>
     <string name="home_blocked_apps">ブロック中のアプリ</string>
-    <string name="home_blocked_apps_are_force_closed">ブロック中のアプリはすぐに閉じられます</string>
-    <string name="home_blocked_apps_show_a_full">ブロック中のアプリは全画面のオーバーレイで覆われます</string>
-    <string name="home_blocking_method">ブロック方法</string>
-    <string name="home_by_schedule">スケジュール</string>
     <string name="home_cancel">キャンセル</string>
     <string name="home_challenge_duration">チャレンジの長さ</string>
     <string name="home_close">閉じる</string>
-    <string name="home_data">データ</string>
     <string name="home_done">完了</string>
     <string name="home_easy_to_edit_by_hand">手作業で編集しやすい形式です。</string>
     <string name="home_every_app_is_blocked">すべてのアプリがブロックされています。</string>
@@ -39,13 +30,12 @@
     <string name="home_imported_replaced_successfully">インポートしました（置き換え）</string>
     <string name="home_importing_a_config_while_modes">モードが有効な間に設定をインポートすると、ブロックの回避に使われる恐れがあります。本当に実行するか確認してください。</string>
     <string name="home_info">情報</string>
-    <string name="home_loading">読み込み中...</string>
+    <string name="home_loading">読み込み中…</string>
     <string name="home_lost_a_tag_tick_it">タグを紛失しましたか？チェックすると登録を削除します</string>
     <string name="home_manual">手動</string>
     <string name="home_manual_nfc_to_unlock">手動 · NFC で解除</string>
     <string name="home_merge">統合</string>
     <string name="home_min">分</string>
-    <string name="home_minimum_1_00">最小 1:00。</string>
     <string name="home_minimum_is_1_00">最小は 1:00 です</string>
     <string name="home_modes">モード</string>
     <string name="home_nfc_tags">NFC タグ</string>
@@ -59,7 +49,7 @@
     <string name="home_recover_access">アクセスを回復</string>
     <string name="home_recover_access_2">アクセスを回復</string>
     <string name="home_replace">置き換え</string>
-    <string name="home_replace_will_overwrite_all_current">「置き換え」は現在の設定をすべて上書きします。「統合」は重複しない項目を追加します。</string>
+    <string name="home_replace_will_overwrite_all_current">「置き換え」はすべての設定を上書きし、実行中のセッションを終了します。「統合」は新しい項目を追加し、ID が一致する項目を更新します。</string>
     <string name="home_risky_actions_need_a_timed">リスクのある操作には時間制のチャレンジが必要です。</string>
     <string name="home_safe_regime">セーフモード</string>
     <string name="home_schedules">スケジュール</string>
@@ -89,13 +79,8 @@
     <string name="info_not_working">うまく動かない場合</string>
     <string name="info_open_source">オープンソース</string>
     <string name="info_opening_a_blocked_app_sends">ブロック中のアプリを開くとすぐにホーム画面に戻り、アプリはバックグラウンドで終了されます。最も確実な方法です - オーバーレイがちらついたり閉じられたりする Samsung や Pixel を含め、どの端末でも同じように動作します。</string>
-    <string name="info_opens_a_github_issue_with">診断情報付きで GitHub の Issue を開きます</string>
     <string name="info_picked_automatically_settings_shows_which">自動で選ばれます。どちらが有効かは設定で確認できます。</string>
     <string name="info_report_a_problem">問題を報告</string>
-    <string name="info_report_on_github">GITHUB で報告</string>
-    <string name="info_reproduce_the_bug_first_then">先に不具合を再現してから「GITHUB で報告」をタップしてください。</string>
-    <string name="info_save_file">ファイルを保存</string>
-    <string name="info_save_log_file">ログを保存</string>
     <string name="info_star_on_github">GITHUB でスターを付ける</string>
     <string name="info_support_the_project">プロジェクトを応援</string>
     <string name="info_t_1_modes_pick_apps_to">1. モード - ブロックするアプリ、または許可するアプリを選ぶ</string>
@@ -108,8 +93,6 @@
     <string name="info_view">表示</string>
     <string name="modes_a_mode_with_this_name">同じ名前のモードがすでにあります</string>
     <string name="modes_activate">有効にする</string>
-    <string name="modes_activated_by_schedule">スケジュールで有効</string>
-    <string name="modes_all_apps">すべてのアプリ</string>
     <string name="modes_allow_only">許可のみ</string>
     <string name="modes_any_other_nfc_tag">その他の NFC タグ</string>
     <string name="modes_block">ブロック</string>
@@ -125,8 +108,6 @@
     <string name="modes_how_long_should_it_stay">どのくらい解除しますか？</string>
     <string name="modes_how_should_this_mode_end">このモードの終わり方</string>
     <string name="modes_linked_schedules_affected">影響を受けるスケジュール：</string>
-    <string name="modes_loading">読み込み中...</string>
-    <string name="modes_manual_u00b7_nfc_to_unlock">手動 · NFC で解除</string>
     <string name="modes_max_unlock">最大解除時間</string>
     <string name="modes_minutes">分</string>
     <string name="modes_mode_name">モード名</string>
@@ -137,9 +118,7 @@
     <string name="modes_mode_will_deactivate_when_a">関連付けたスケジュールが終わるか、NFC タグをかざすとモードはオフになります</string>
     <string name="modes_mode_will_stay_active_for">スケジュールが先に終わっても、この時間はモードが有効なままです</string>
     <string name="modes_new_mode">新しいモード</string>
-    <string name="modes_new_mode_2">+ 新しいモード</string>
     <string name="modes_nfc_tag_lock">NFC タグロック</string>
-    <string name="modes_no_modes">モードがありません</string>
     <string name="modes_no_permanent_unlock">無期限の解除なし</string>
     <string name="modes_optional">任意</string>
     <string name="modes_paused">一時停止中</string>
@@ -148,7 +127,6 @@
     <string name="modes_register_new_tag">新しいタグを登録</string>
     <string name="modes_save">保存</string>
     <string name="modes_save_anyway">このまま保存</string>
-    <string name="modes_search_apps">アプリを検索...</string>
     <string name="modes_select_at_least_one_app">このモードを保存するには、アプリを 1 つ以上選んでください</string>
     <string name="modes_select_modes_to_unlock">解除するモードを選択</string>
     <string name="modes_temporary_break">一時的な休憩</string>
@@ -224,14 +202,11 @@
     <string name="safety_challenge_failed">チャレンジ失敗</string>
     <string name="safety_give_up">あきらめる</string>
     <string name="safety_im_here">ここにいます</string>
-    <string name="safety_waiting">待機中...</string>
+    <string name="safety_waiting">待機中…</string>
     <string name="safety_you_didnt_press_in_time">時間内に押されませんでした。操作をキャンセルしました。</string>
     <string name="sched_a_schedule_with_this_name">同じ名前のスケジュールがすでにあります</string>
     <string name="sched_add">追加</string>
     <string name="sched_adds_to">追加先：%s</string>
-    <string name="sched_create_at_least_one_mode">先にモードを 1 つ以上作成してください</string>
-    <string name="sched_create_modes_first">先にモードを作成</string>
-    <string name="sched_create_schedule">スケジュールを作成</string>
     <string name="sched_creating_a_schedule_linked_to">有効なモードに関連付けたスケジュールを作成すると、ブロックの回避に使われる恐れがあります。</string>
     <string name="sched_currently_active">現在有効</string>
     <string name="sched_custom_end_times">終了時刻を指定</string>
@@ -242,23 +217,16 @@
     <string name="sched_edit_schedule">スケジュールを編集</string>
     <string name="sched_editing_an_active_schedule_could">有効なスケジュールを編集すると、ブロックの回避に使われる恐れがあります。</string>
     <string name="sched_end_time_must_differ_from">終了時刻は開始時刻と異なる必要があります</string>
-    <string name="sched_important">重要：</string>
     <string name="sched_linked_modes">関連付けたモード</string>
     <string name="sched_linked_modes_will_stay_active">関連付けたモードは有効なまま、手動の状態に切り替わります</string>
     <string name="sched_modifying_this_schedule_while_modes">モードが有効な間にこのスケジュールを変更すると、ブロックの回避に使われる恐れがあります。</string>
     <string name="sched_new_schedule">新しいスケジュール</string>
-    <string name="sched_new_schedule_2">+ 新しいスケジュール</string>
     <string name="sched_no_modes_created_yet">まだモードがありません</string>
     <string name="sched_no_modes_linked">モード未設定</string>
-    <string name="sched_no_schedules">スケジュールがありません</string>
-    <string name="sched_notice">お知らせ：</string>
-    <string name="sched_safe_regime_saving_will_require">セーフモード：保存には 1.5 分のチャレンジが必要です</string>
     <string name="sched_schedule_name">スケジュール名</string>
     <string name="sched_select_hour">時を選択</string>
     <string name="sched_select_minute">分を選択</string>
     <string name="sched_set">設定</string>
-    <string name="sched_set_custom_end_time_for">上で曜日ごとに終了時刻を設定してください</string>
-    <string name="sched_start_and_end_times_cannot">開始時刻と終了時刻を同じにはできません</string>
     <string name="sched_tags">タグ</string>
     <string name="sched_tags_are_linked_to_modes">タグはスケジュールではなくモードに関連付けられます。ここで選んだタグは、このスケジュールがオンにするすべてのモードに追加されます。既存のタグとその解除制限は変わりません。</string>
     <string name="sched_this_schedule_has_no_modes">このスケジュールにはまだモードがありません。</string>
@@ -267,34 +235,20 @@
     <string name="sched_until">終了</string>
     <string name="sched_until_next_day">終了（翌日）</string>
     <string name="tags_a_tag_with_this_name">同じ名前のタグがすでにあります</string>
-    <string name="tags_anti_bypass_protection">回避防止：</string>
     <string name="tags_continue">続行</string>
     <string name="tags_create_a_mode_first">先にモードを作成してください。</string>
     <string name="tags_delete_nfc_tag">NFC タグを削除しますか？</string>
-    <string name="tags_hold_your_nfc_tag_near">NFC タグを端末に近づけてください</string>
     <string name="tags_link_modes">モードを関連付け</string>
-    <string name="tags_no_nfc_tags">NFC タグがありません</string>
     <string name="tags_register">登録</string>
     <string name="tags_register_nfc_tag">NFC タグを登録</string>
     <string name="tags_register_tag">タグを登録</string>
-    <string name="tags_register_tag_2">+ タグを登録</string>
-    <string name="tags_register_tags_to_create_secure">タグを登録して確実なロックを作りましょう</string>
-    <string name="tags_rename">名前を変更</string>
     <string name="tags_rename_nfc_tag">NFC タグの名前を変更</string>
     <string name="tags_tag_already_registered">登録済みのタグです</string>
     <string name="tags_tag_detected">タグを検出しました</string>
     <string name="tags_tag_name">タグの名前</string>
-    <string name="tags_tag_name_e_g_office">タグの名前（例：「オフィスの鍵」）</string>
     <string name="tags_tap_nfc_tag">NFC タグをかざす</string>
-    <string name="tags_tapping_this_tag_will_offer">このタグをかざすと、ここで選んだモードの解除が提案されます。モード内でタグに時間制限を設定しない限り、解除は無期限です。</string>
     <string name="tags_this_nfc_tag_is_already">この NFC タグはすでに一覧にあります。別のタグを試してください。</string>
     <string name="tags_this_tag_has_active_modes">このタグには有効なモードがあります。ブロックの回避を防ぐため、追加の確認が必要です。</string>
-    <string name="tags_this_will">この操作では：</string>
-    <string name="tags_u2022_remove_the_nfc_tag">• NFC タグを削除します</string>
-    <string name="tags_u2022_unlink_from_all_modes">• すべてのモードとの関連付けを解除します</string>
-    <string name="tags_unlocks">解除対象：</string>
-    <string name="tags_unlocks_2">解除対象</string>
-    <string name="tags_unlocks_nothing_yet">解除対象なし</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="other">有効なモード %d 件をオフにします。</item>
     </plurals>
@@ -337,16 +291,12 @@
     </plurals>
     <string name="home_timed_label">%1$s · 残り %2$s · %3$s まで</string>
     <string name="home_by_schedule_until">スケジュール · %s まで</string>
-    <string name="home_reenables_in">%s 後に再度有効</string>
     <plurals name="modes_app_count">
         <item quantity="other">%d 個のアプリ</item>
     </plurals>
     <plurals name="modes_schedule_remaining_modes">
         <item quantity="other">• %1$s（残り %2$d 件のモード）</item>
     </plurals>
-    <string name="modes_card_summary">%1$d 個のアプリ · %2$s</string>
-    <string name="modes_linked_to">関連付け：%s</string>
-    <string name="modes_paused_reenables_in">一時停止中 · %s 後に再度有効</string>
     <string name="modes_paused_permanently">一時停止中 · 無期限</string>
     <string name="modes_activate_named">%s を有効にする</string>
     <string name="modes_equals_duration">= %s</string>
@@ -356,12 +306,10 @@
     <string name="modes_unlocks_limited_max">期間限定で解除（最大 %s）</string>
     <string name="modes_will_reenable_in">%s 後に再度有効になります</string>
     <string name="modes_will_reenable_in_capped">%s 後に再度有効になります（タグの制限による）</string>
-    <string name="editor_selected_count">選択済み（%d）</string>
     <plurals name="editor_used_by_other_modes">
         <item quantity="other">他の %d 件のモードで使用中</item>
     </plurals>
-    <string name="settings_export_failed">エクスポートに失敗しました：%s</string>
-    <string name="settings_import_failed">インポートに失敗しました：%s</string>
+    <string name="settings_export_failed">エクスポートに失敗しました。現在の設定を保持し、別の場所に保存してみてください。</string>
     <plurals name="settings_mode_count">
         <item quantity="other">モード %d 件</item>
     </plurals>
@@ -383,7 +331,6 @@
         <item quantity="other">関連付けたモード %d 件</item>
     </plurals>
     <string name="tags_delete_challenge">モードが有効な間に NFC タグ「%s」を削除すると、モードを通常の方法でオフにできなくなる恐れがあります。</string>
-    <string name="tags_id_prefix">ID：%s...</string>
     <string name="safety_checks_passed">クリアしたチェック：%d</string>
     <string name="safety_press_now">今すぐ押す - %d 秒</string>
     <string name="safety_next_check_in">次のチェックまで %d 秒</string>
@@ -422,10 +369,6 @@
     <string name="notif_channel_name">TOUCH GRASS サービス</string>
     <string name="notif_channel_description">TOUCH GRASS の動作を維持します</string>
     <string name="overlay_blocked">ブロック中</string>
-    <string name="overlay_to_unlock">解除するには：</string>
-    <string name="overlay_then_tap_tag">次に NFC タグをかざす</string>
-    <string name="overlay_open">開く</string>
-    <string name="toast_blocked">ブロック中 - TOUCH GRASS を開いて NFC タグをかざしてください</string>
     <string name="widget_no_modes">モードがありません</string>
     <string name="widget_create_mode">アプリでモードを作成してください</string>
     <string name="widget_open_app">アプリを開く</string>

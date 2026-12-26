@@ -16,9 +16,10 @@ class ServiceRestartReceiver : BroadcastReceiver() {
         AppLogger.log("SERVICE_RESTART", "Receiver triggered: action=${intent.action}")
 
         try {
+            ScheduleAlarmReceiver.catchUpMissedTransitions(context)
             val appState = AppStateRepository.getInstance(context).current
-            if (appState.activeModes.isEmpty()) {
-                AppLogger.log("SERVICE_RESTART", "No active modes, nothing to restart")
+            if (!StateSyncer.needsMonitoring(appState)) {
+                AppLogger.log("SERVICE_RESTART", "No pending work, nothing to restart")
                 return
             }
             if (BlockerService.isRunning()) {

@@ -1,0 +1,17 @@
+<resources>
+    <string name="session_space">You made space for yourself.</string>
+    <string name="session_brief">Less than a minute</string>
+    <string name="session_settings">After a tap</string>
+    <string name="session_home">Return to Home</string>
+    <string name="session_home_hint">Go to the launcher after focus starts. Touch the screen to stay here.</string>
+    <string name="session_recap">Session summary</string>
+    <string name="session_recap_hint">Show time and blocked attempts after the last mode ends.</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d blocked attempt</item>
+        <item quantity="other">%d blocked attempts</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d session</item>
+        <item quantity="other">%d sessions</item>
+    </plurals>
+</resources>

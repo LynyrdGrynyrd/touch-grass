@@ -55,12 +55,14 @@ class NfcTapEndToEndTest {
     }
 
     @After fun tearDown() {
+        // JUnit runs @After even when the mock-tag assumption in @Before skipped setup.
+        if (!::harness.isInitialized) return
         harness.close()
         harness.resetToOnboardedHome()
     }
 
     @Test fun aSimulatedTapRegistersANewTag() {
-        harness.launch()
+        harness.launchWithTagReader()
 
         HomeRobot(compose)
             .assertOnHome()

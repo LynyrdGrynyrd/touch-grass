@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.service
 
+import com.andebugulin.nfcguard.data.openSelectedApp
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.AppState
@@ -11,26 +12,29 @@ import com.andebugulin.nfcguard.data.InstalledApps
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import com.andebugulin.nfcguard.receiver.ServiceRestartReceiver
+import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.ui.MainActivity
 
 import android.app.*
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import android.content.pm.ServiceInfo
 
 class BlockerService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val repository by lazy { AppStateRepository.getInstance(this) }
     private lateinit var foregroundAppDetector: ForegroundAppDetector
     private lateinit var overlayEnforcer: OverlayEnforcer
     private lateinit var forceCloseEnforcer: ForceCloseEnforcer
@@ -41,35 +45,44 @@ class BlockerService : Service() {
     private var timedModeDeactivations = mapOf<String, Long>()
     private var timedModeReactivations = mapOf<String, Long>()
     private var modeNames = mapOf<String, String>()
-    private var lastCheckedApp: String? = null
     private var lastBlockedApp: String? = null
     private var lastBlockedSeenAt = 0L
 
-    // CRITICAL: Prevent multiple monitoring loops
-    private var monitoringJob: Job? = null
-    private val monitoringMutex = Mutex()
+    // A repeated set of mode IDs can belong to a *new* tap. Only a check made
+    // for the latest service command can acknowledge it to the UI.
+    @Volatile private var checkingCommand = -1L
+    private val monitor = ForegroundMonitor()
+    private var deadlineJob: Job? = null
+
+    private val systemChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                visits.reset()
+                mutableRecentBlock.value = null
+            }
+            // Recalculate delays when the wall clock changes, or after the
+            // display wakes. The watcher checks overdue timers on startup.
+            refreshDeadlines()
+            monitor.requestCheck()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
-        isRunning = true
+        mutableIdle.value = false
+        mutableRunning.value = true
+        com.andebugulin.nfcguard.widget.MeadowWidget.refresh(this)
         foregroundAppDetector = ForegroundAppDetector(this)
         forceCloseEnforcer = ForceCloseEnforcer(this)
-        overlayEnforcer = OverlayEnforcer(this) {
-            // User tapped the overlay — kick off a re-check so it can hide
-            // itself if the user has already navigated away.
-            monitoringJob?.let { job ->
-                if (job.isActive) {
-                    serviceScope.launch {
-                        lastCheckedApp = null
-                        checkCurrentApp()
-                    }
-                }
-            }
-        }
+        overlayEnforcer = OverlayEnforcer(
+            this,
+            canShow = { serviceScope.isActive && activeModeIds.isNotEmpty() && isScreenUsable() },
+            onTouch = monitor::requestCheck
+        )
         createNotificationChannel()
         AppLogger.log("SERVICE", "BlockerService CREATED")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
                 createNotification(),
@@ -78,13 +91,38 @@ class BlockerService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, createNotification())
         }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, systemChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        serviceScope.launch {
+            monitor.run {
+                try {
+                    checkCurrentApp()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    visits.reset()
+                    mutableEnforcement.value = null
+                    AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
+                    true // Retry transient detector errors on the next tick.
+                }
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        checkingCommand = -1L
+        visits.reset()
+        mutableIdle.value = false
         mutableEnforcement.value = null
         if (intent == null) {
             // Android can recreate a sticky foreground service without its original intent.
-            val state = AppStateRepository.getInstance(this).current
+            val state = repository.current
             val rule = BlockDecider.ruleFor(state)
             blockedApps = rule.apps
             blockMode = rule.blockMode
@@ -127,18 +165,26 @@ class BlockerService : Service() {
             timedModeReactivations = (it as? java.util.HashMap<String, Long>)?.toMap() ?: emptyMap()
         }
 
-        lastCheckedApp = null
-
         // FIX: When no active modes arrive, force-hide any in-flight overlay
         // immediately. This prevents the race condition where the OLD monitoring
         // loop showed the overlay using stale blocklist data right before this
         // intent was processed. Without this, the overlay flashes for ~400ms
         // and on Samsung devices that flash kills the accessibility service.
         if (activeModeIds.isEmpty()) {
+            mutableRecentBlock.value = null
             overlayEnforcer.forceHideImmediate()
+        } else {
+            // Keep the explanation if another mode still blocks this app.
+            // Once it is allowed, a later mode must not resurrect an old visit.
+            val lastApp = mutableRecentBlock.value
+            if (lastApp != null && BlockDecider.decide(lastApp, false, activeModeIds, blockedApps, blockMode) ==
+                BlockDecider.Decision.ALLOW) mutableRecentBlock.value = null
         }
 
-        startMonitoring()
+        checkingCommand = intent?.getLongExtra(COMMAND_NUMBER, latestCommand) ?: latestCommand
+        mutableIdle.value = activeModeIds.isEmpty()
+        if (deadlineJob?.isActive != true) refreshDeadlines()
+        monitor.requestCheck()
 
         // Refresh notification to reflect current mode state
         try {
@@ -152,15 +198,62 @@ class BlockerService : Service() {
     data class Enforcement(val modes: Set<String>, val rule: BlockDecider.Rule)
 
     companion object {
+        private const val COMMAND_NUMBER = "command_number"
+        private val confirmationLock = Any()
+        @Volatile private var latestCommand = 0L
+        private val mutableIdle = MutableStateFlow(true)
+        // Waiting for a scheduled start can keep the service alive with no active rules.
+        val idle = mutableIdle.asStateFlow()
         private val mutableEnforcement = MutableStateFlow<Enforcement?>(null)
         val enforcement = mutableEnforcement.asStateFlow()
+
+        // Keep just the last attempted package in memory for the return from
+        // accessibility HOME. The UI recomputes the reasons from current rules.
+        private val mutableRecentBlock = MutableStateFlow<String?>(null)
+        internal val recentBlock = mutableRecentBlock.asStateFlow()
+        private val visits = GentleVisits(android.os.SystemClock::elapsedRealtime)
+
+        // A quick switch can begin and end between the monitor's half-second ticks.
+        // Use accessibility window changes when available so leaving closes a visit.
+        internal fun observedWindow(app: String, ownPackage: String) {
+            visits.allows(app, inTouchGrass = app == ownPackage)
+        }
+
+        // Re-read configuration and the latest successful enforcement report at
+        // both ends of the pause. A stale panel must never approve another app.
+        private fun eligible(context: Context, app: String): Boolean {
+            val applied = enforcement.value ?: return false
+            if (recentBlock.value != app || !Settings.canDrawOverlays(context)) return false
+            if (!context.getSystemService(PowerManager::class.java).isInteractive ||
+                context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+            return blockReason(AppStateRepository.getInstance(context).current,
+                app, enforcement = applied)?.gentle == true
+        }
+
+        internal fun beginPause(context: Context, app: String, fromOverlay: Boolean): GentleVisits.Pause? =
+            if (eligible(context, app)) visits.begin(app, fromOverlay) else null
+
+        internal fun cancelPause(pause: GentleVisits.Pause) = visits.cancel(pause)
+        internal fun remainingPause(pause: GentleVisits.Pause) = visits.remaining(pause)
+
+        internal fun openVisit(context: Context, pause: GentleVisits.Pause): Boolean {
+            if (!eligible(context, pause.app) || !visits.enter(pause)) return false
+            if (!pause.fromOverlay && !context.openSelectedApp(pause.app)) {
+                visits.reset()
+                return false
+            }
+            mutableRecentBlock.value = null
+            return true
+        }
+
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "guardian_channel"
         /** Most app names the notification lists before switching to a count. */
         private const val NOTIFICATION_APP_LIMIT = 7
         /** Gap after which seeing the same blocked app again is a new attempt. */
         private const val ATTEMPT_GAP_MS = 5_000L
-        private var isRunning = false
+        private val mutableRunning = MutableStateFlow(false)
+        val running = mutableRunning.asStateFlow()
 
         fun start(
             context: Context,
@@ -172,13 +265,18 @@ class BlockerService : Service() {
             modeNames: Map<String, String> = emptyMap(),
             timedModeReactivations: Map<String, Long> = emptyMap()
         ) {
-            if (!Settings.canDrawOverlays(context)) {
+            val command = synchronized(confirmationLock) {
                 mutableEnforcement.value = null
+                visits.reset()
+                ++latestCommand
+            }
+            if (!Settings.canDrawOverlays(context)) {
                 AppLogger.log("SERVICE", "Overlay permission is missing")
                 return
             }
 
             val intent = Intent(context, BlockerService::class.java).apply {
+                putExtra(COMMAND_NUMBER, command)
                 putStringArrayListExtra("blocked_apps", ArrayList(blockedApps))
                 putExtra("block_mode", blockMode.name)
                 putStringArrayListExtra("active_mode_ids", ArrayList(activeModeIds))
@@ -195,11 +293,16 @@ class BlockerService : Service() {
         }
 
         fun stop(context: Context) {
+            synchronized(confirmationLock) {
+                ++latestCommand
+                mutableEnforcement.value = null
+                visits.reset()
+            }
             AppLogger.log("SERVICE", "Stop requested")
             context.stopService(Intent(context, BlockerService::class.java))
         }
 
-        fun isRunning() = isRunning
+        fun isRunning() = running.value
     }
 
     private val powerManager by lazy {
@@ -209,53 +312,30 @@ class BlockerService : Service() {
         getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     }
 
-    private fun startMonitoring() {
-        serviceScope.launch {
-            monitoringMutex.withLock {
-                monitoringJob?.cancel()
-                monitoringJob = serviceScope.launch(Dispatchers.Default) {
-                    AppLogger.log("SERVICE", "Monitoring loop started (job=${this.hashCode()})")
-                    while (isActive) {
-                        try {
-                            checkCurrentApp()
-                        } catch (e: Exception) {
-                            mutableEnforcement.value = null
-                            AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
-                        }
-                        delay(500)
-                    }
-                }
-            }
-        }
+    private fun refreshDeadlines() {
+        deadlineJob?.cancel()
+        deadlineJob = if (powerManager.isInteractive) {
+            serviceScope.launch { watchFocusDeadlines(this@BlockerService) }
+        } else null
     }
 
     /** Enforcement only makes sense while the user can actually reach an app. */
-    private fun isScreenUsable(): Boolean =
+    internal fun isScreenUsable(): Boolean =
         powerManager.isInteractive && !keyguardManager.isKeyguardLocked
 
-    private suspend fun checkCurrentApp() {
-        if (!Settings.canDrawOverlays(this)) mutableEnforcement.value = null
-        // Issue #13: with the screen off or the keyguard up, the detector
-        // falls through to its usage-stats fallback, which reports the
-        // last-used package — usually the blocked one. Enforcing on that
-        // puts the overlay over the lock screen (it carries
-        // FLAG_SHOW_WHEN_LOCKED) and holds the display awake via
-        // FLAG_KEEP_SCREEN_ON. Nothing is reachable behind the keyguard, so
-        // there is nothing to enforce.
-        if (!isScreenUsable()) {
-            overlayEnforcer.onAllowed(currentApp = "", isLauncher = false)
-            return
-        }
-
-        // FIX: If no modes are active, nothing can possibly be blocked.
-        // Skip detection entirely to avoid the race condition where we
-        // evaluate with stale blocklist data during mode transitions.
-        if (activeModeIds.isEmpty() && blockedApps.isEmpty()) {
+    /** Return true if the next foreground check needs a 500 ms timeout. */
+    internal suspend fun checkCurrentApp(): Boolean {
+        val command = checkingCommand
+        if (activeModeIds.isEmpty() || !isScreenUsable()) {
+            visits.reset()
+            // The last-used package may be blocked but there's nothing to
+            // enforce behind the keyguard. Always remove a lingering overlay.
             mutableEnforcement.value = null
-            // Still hide overlay in case one is lingering from the race
-            // (overlay can be showing even in kill mode if accessibility was off → fallback)
+            mutableRecentBlock.value = null
             overlayEnforcer.onAllowed(currentApp = "", isLauncher = false)
-            return
+            // Keep a fallback for devices that omit USER_PRESENT on unlock.
+            // SCREEN_ON and new commands explicitly wake a suspended worker.
+            return activeModeIds.isNotEmpty() && powerManager.isInteractive
         }
 
         val currentApp = foregroundAppDetector.current()
@@ -263,9 +343,10 @@ class BlockerService : Service() {
         android.util.Log.v("BLOCKER_SERVICE", "---- Current foreground app: $currentApp")
 
         if (currentApp == null) {
+            visits.reset()
             mutableEnforcement.value = null
             android.util.Log.v("BLOCKER_SERVICE", "------  Could not determine foreground app")
-            return
+            return true
         }
 
         val modes = activeModeIds
@@ -280,9 +361,9 @@ class BlockerService : Service() {
         )
         android.util.Log.d("BLOCKER_SERVICE", "---- Decision for $currentApp: $decision (launcher=$isLauncher, mode=$blockMode, inList=${blockedApps.contains(currentApp)})")
 
-        lastCheckedApp = currentApp
-
-        if (decision == BlockDecider.Decision.BLOCK) {
+        val visiting = visits.allows(currentApp, inTouchGrass = currentApp == packageName)
+        val shouldBlock = decision == BlockDecider.Decision.BLOCK && !visiting
+        val applied = if (shouldBlock) {
             // Strategy:
             //   Accessibility ON  → force-close (HOME + kill). Overlay has
             //                       bugs with accessibility (stuck-on-home
@@ -293,9 +374,11 @@ class BlockerService : Service() {
             recordAttemptIfNew(currentApp)
             AppLogger.log("SERVICE", "BLOCKING: $currentApp (mode=$blockMode, inList=${blockedApps.contains(currentApp)}, forceClose=$useForceClose)")
             if (useForceClose) {
-                forceCloseEnforcer.block(currentApp)
+                forceCloseEnforcer.block(currentApp) {
+                    blockReason(repository.current, currentApp, enforcement = Enforcement(modes, rule))?.gentle == true
+                }
             } else {
-                overlayEnforcer.block(currentApp)
+                overlayEnforcer.block(currentApp, repository.current, Enforcement(modes, rule))
             }
         } else {
             // Both enforcers' onAllowed fire — defense in depth. The cooldown
@@ -303,10 +386,22 @@ class BlockerService : Service() {
             // prior fallback" are independent concerns.
             forceCloseEnforcer.onAllowed(currentApp, isLauncher)
             overlayEnforcer.onAllowed(currentApp, isLauncher)
+            true
         }
-        mutableEnforcement.value = if (modes.isNotEmpty() && modes == activeModeIds &&
+        if (!serviceScope.isActive) return false
+        // WindowManager can refuse an overlay even with permission. Retry on
+        // the next poll and never acknowledge an action Android rejected.
+        val confirmed = if (applied && isScreenUsable() && modes.isNotEmpty() && modes == activeModeIds &&
             rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
         ) Enforcement(modes, rule) else null
+        synchronized(confirmationLock) {
+            if (command == checkingCommand && command == latestCommand && serviceScope.isActive) {
+                mutableEnforcement.value = confirmed
+                if (confirmed == null) mutableRecentBlock.value = null
+                else if (shouldBlock) mutableRecentBlock.value = currentApp
+            }
+        }
+        return true
     }
 
     /**
@@ -462,21 +557,19 @@ class BlockerService : Service() {
 
     private fun formatNotificationTime(epochMillis: Long): String {
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = epochMillis }
-        return String.format("%02d:%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND))
+        return String.format(java.util.Locale.getDefault(), "%02d:%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), cal.get(java.util.Calendar.SECOND))
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notif_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.notif_channel_description)
-            }
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notif_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.notif_channel_description)
         }
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager.createNotificationChannel(channel)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -489,7 +582,7 @@ class BlockerService : Service() {
         try {
             val appState = AppStateRepository.getInstance(applicationContext).current
 
-            if (appState.activeModes.isNotEmpty()) {
+            if (StateSyncer.needsMonitoring(appState)) {
                 val restartIntent =
                     Intent(applicationContext, ServiceRestartReceiver::class.java)
                 val pendingIntent = android.app.PendingIntent.getBroadcast(
@@ -512,22 +605,20 @@ class BlockerService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        isRunning = false
-        mutableEnforcement.value = null
+        visits.reset()
+        mutableRunning.value = false
+        synchronized(confirmationLock) {
+            checkingCommand = -1L
+            mutableRecentBlock.value = null
+            mutableEnforcement.value = null
+        }
         AppLogger.log("SERVICE", "BlockerService DESTROYED")
 
-        // Cancel monitoring first
-        runBlocking {
-            monitoringMutex.withLock {
-                monitoringJob?.cancel()
-                monitoringJob = null
-            }
-        }
-
+        unregisterReceiver(systemChanges)
+        serviceScope.cancel()
         overlayEnforcer.onDestroy()
         forceCloseEnforcer.onDestroy()
-
-        serviceScope.cancel()
+        mutableIdle.value = true
 
         scheduleServiceRestart()
     }

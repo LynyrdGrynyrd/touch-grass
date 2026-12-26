@@ -14,7 +14,28 @@ kotlinxCoroutinesTest = "1.7.3"
 turbine = "1.0.0"
 kotlinxSerializationJson = "1.6.0"
 
+composeBom = "2024.09.00"
+composeActivity = "1.8.0"
+composeViewmodel = "2.7.0"
+coroutinesAndroid = "1.7.3"
+androidRunner = "1.6.2"
+androidAutomator = "2.3.0"
+
 [libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui-core = { module = "androidx.compose.ui:ui" }
+compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
+compose-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-material = { module = "androidx.compose.material3:material3" }
+compose-activity = { module = "androidx.activity:activity-compose", version.ref = "composeActivity" }
+compose-icons = { module = "androidx.compose.material:material-icons-extended" }
+compose-viewmodel = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "composeViewmodel" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutinesAndroid" }
+compose-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+compose-junit = { module = "androidx.compose.ui:ui-test-junit4" }
+android-runner = { module = "androidx.test:runner", version.ref = "androidRunner" }
+android-automator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidAutomator" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

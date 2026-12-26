@@ -1,6 +1,66 @@
 # Testing
 
-**Current public status:** the earlier Touch Grass v5 run reported 395 passing JVM tests and no Android Lint errors. This public source snapshot has not been independently rebuilt. Physical NFC tag dispatch and blocking/unblocking on an actual phone remain unverified.
+The [Android checks workflow](.github/workflows/android.yml) runs the following checks on pull requests, pushes to main and manual dispatch. Open the workflow run to download the test and lint reports. The instrumentation APK is compiled here. Run it separately on a test device.
+
+```sh
+bash scripts/test-device-preflight.sh
+./gradlew --continue :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew -PtouchGrassUnsigned :app:assembleRelease
+scripts/check-release.sh
+```
+
+Set `ANDROID_HOME` to the Android SDK directory before running the packaging check. See the [release checklist](docs/release.md) for signing and in-place updates.
+
+## Android emulator rehearsal
+
+Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 workflow. It installs two debug builds from source on a fresh emulator with synthetic settings. Run `python3 -B scripts/test_emulator_upgrade.py` to exercise the host checks without ADB. The timing samples cover cold launches and in-memory toggle rules. Measuring tap-to-enforcement latency still requires a phone and sticker.
+
+## Physical smoke test
+
+### New flows and measurement
+
+- From NFC tags, replace a spare sticker, a shared unlock sticker with different limits, and a dedicated puck. Check mismatches, unreadable IDs, duplicate reads and cancellation. Verify the old mapping before saving. A running or paused linked mode requires the challenge. Start a schedule mid-review and check that the stale change is rejected. Finish with a separate, deliberate tap after lifting away.
+- Inspect the week preview before and after skipping one overnight start and undoing it. Reboot before a skipped start. Check the next week, a timezone change, the repeated hour and a different schedule using the same mode. A manual start should still work.
+- Use a fresh installation without an NFC reader, pick a nonessential app, and try the five-minute timer. Check missing permissions, expiry, early recovery, 200% type and TalkBack. With a paired sticker, finish setup while another rule still applies and verify the guide names that rule.
+- Preview 12, 13, 25, 50, 100 and 365 sessions by day and night. Check motion off, Battery Saver, the widget and a relaunch. Previewing or missing days must leave progress intact. Rehearse a milestone on test data and verify the discovery appears exactly once.
+- Compare the same tasks using the [read-only rendering and whole-phone battery observations](docs/device-observation.md). Use dedicated devices. The emulator also samples the cost of drawing the winter night scene to a software bitmap. Its results cannot establish frame rate or battery consumption on real phones.
+
+### Existing flows
+
+- On first launch, open **Quick tour** and return to setup. Check an explanation with TalkBack, grant one permission and confirm the progress count changes. Finish setup from **All controls → Settings & Permissions**.
+- Open **Tap check** from Home and from the pairing screen. Compare the reported location or suggested search path with the real phone. Hold one sticker in place and verify that a single tap counts once. Lift for a second between reads. Rotate after the first tap. Try a second sticker and check that the count restarts. Exit with the sticker lifted. Confirm practice never changes modes, statistics, pending unlocks or paired tags. Repeat during an active session.
+- In **Try a 10-tap check**, start each tap separately and compare ten loose attempts with ten mounted. Hold the sticker, lift it, change IDs mid-run and manually mark a missed read. Rotate while waiting. Verify that a repeat never fills an extra slot, that the comparison uses the same reference sticker, and that Back clears the comparison. Review the first ordinary tap after a full second away.
+- Start and stop a real puck with the phone warm and after a cold launch. In **Tap response**, compare the newest outcomes and both medians to observed confirmations. Try a second paired puck between echoes of the first. Force a permission interruption on a test phone. Verify that unconfirmed taps stay out of the medians, a scan here cannot change focus, and clearing the list affects neither sessions nor flowers. Record physical placement-to-feedback time separately.
+- The Android 14 emulator workflow exercises practice after an upgrade with synthetic IDs at the Activity boundary. See [the runbook](docs/device-upgrade.md) for what that covers. Physical stickers are still required for reader, vibration and placement measurements.
+- In **Meadow style**, try each season, preview day and night, then return to Home. Confirm that previewing full bloom never adds flowers. Check that the widget and overlay match. Try Battery Saver, disabled system animations and the motion switch separately. Confirm there is no recurring animation after four seconds at normal animation speed.
+- Save a **Bedtime** ritual with two sample apps and a private reminder, first without a schedule and then with a unique name and overnight hours. Save inside the current window and restart. Focus should stay off until the next start. Check both Modes and Schedules. Verify the reminder stays private on export.
+- At 200% font size on a narrow phone, use TalkBack and a keyboard to explore permissions, the Info screen, practice taps, ritual app selection and the recovery challenge. Verify the timed response is visible and focusable, and that scrolling never hides Cancel.
+- Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
+- Select one nonessential test app. Pair a bare sticker and verify the app still opens. Lift the phone for a second, tap to block, check the app, lift and tap to unblock. Repeat from the unlocked launcher.
+- Follow **Try the tap**. Open the selected app from the guide. Check the blocking screen or the return to the launcher. Return to the guide, tap again and try the app after the stop is confirmed. Repeat on an unlocked cold start and with Android haptic feedback turned off.
+- Check for a single haptic per confirmed transition on supported phones. Rotate the phone, switch away and return. Confirm the pulse never repeats. With animations disabled, the meadow should settle immediately. Confirm the first twelve completed puck sessions each add one flower, and the count survives a restart and a day off.
+- Try an unrelated sticker during a session. Look for the correct sticker name and check that focus stays on. Open **Can’t find your puck?**, verify the affected modes and challenge duration, then cancel. Confirm all tags and modes are unchanged.
+- While focus is on, check that the selected apps match your choice. Verify the counter advances after one minute. Check **Today** after a blocked attempt and confirm the count agrees with Stats.
+- In overlay mode, choose **Go to home screen**. Reopen the blocked app and choose **Open Touch Grass**. Both buttons should leave the mode on. Repeat on a short screen with large text and confirm both buttons are reachable by scrolling.
+- Set two modes that cover one test app. Confirm the overlay lists both causes, then stop one mode. Check that the remaining mode still appears with the correct end time or unlock instructions. Confirm that the recent app explanation disappears after locking the phone.
+- Set a sample reminder in a strict mode. Verify it appears on the blocking screen and recent block card. Export JSON and YAML. Search both for the sample text and confirm it is absent. Restore on a separate test device and check that the reminder is absent there too.
+- Enable **Gentle focus** on a selected-app block list. Try both the overlay and the recent block card after accessibility sends you home. Wait ten seconds without touching the final button. Check that access stays blocked until you choose **Open once**. Confirm only that app opens, and the mode stays on.
+- Repeat with a different app, a lock, a rapid switch, a restart and a second strict mode covering the same app. Check that each ends the visit. Leave the app open for five minutes and verify blocking resumes. Repeat with a clock change and confirm the wait and visit still use elapsed time.
+- Expand **Weekly reflection**, change weeks and return. Check the busiest day or tie against the chart. Check a week without attempts and use large text and TalkBack to read the prompt.
+- Add **Your meadow** from Settings and from the launcher. Cancel one placement. Check manual instructions on launchers without pin support. Place the widget next to the original control widget, resize each, tap the meadow and verify the mode remains unchanged. Look for a confirmed status and a new flower after a completed session. No app name, reminder, sticker identifier or mode name should appear in the meadow widget.
+- In **Stats**, tap today and check the app breakdown. Switch to last week and back. Confirm the same weekday is selected and future dates cannot be selected.
+- Open an inactive mode in **Modes**, search for an app and select it. Check **Selected** after rotating the phone. Save, then check the app count and preview. Confirm an active mode cannot be edited.
+- Let the screen time out while the blocker is visible. Unlock and repeat the app check. Turn off the mode and confirm the timer vanishes. Restart the app with the mode on and check the start time is preserved.
+- Open **Schedules** from **All controls**. With only a puck mode, follow **Go to modes**, create a regular mode and press Back. Set a weekday schedule from 22:30 to 07:00, copy the times and adjust one day. Check the grouped times, next-day label and next transition after rotation. When Android restricts exact alarms, try **Open alarm settings** and return.
+- In **NFC tags**, choose **Scan tag**, rotate and tap a paired sticker. Check the saved name, then **View tag**. Focus should stay unchanged until the next normal tap. Rename a separate sticker, check its break limit, then deselect it as a mode’s last tag and check the warning before saving. With NFC off, confirm you can still manage saved stickers.
+- Keep a regular mode running and turn off the puck. Home should name the remaining mode. Follow it to **All controls**, open **Settings & Permissions**, expand the checklist and try **Test challenge**. Check that cancelling leaves protection unchanged. Repeat with large text and TalkBack.
+- On a separate scheduled mode, take a temporary NFC break longer than the remaining schedule. Check the app remains accessible after both deadlines.
+- Export a backup, preview it through Import config and cancel. Confirm the mode and tag counts and check that no session changed.
+- If the phone supports split screen, change usage access in Settings beside Touch Grass, then return focus to the app. Verify the missing permission link appears after revocation and disappears after restoration.
+- Add the widget at its smallest size. With TalkBack enabled, check the previous and next arrows, duration and gear. Confirm the duration prompt goes away when that mode is active.
+- Check widget state and repeat the tap cycle after a same-signer update. Record the phone model, Android version and observed behavior without app lists or tag IDs.
+
+## Running tests locally
 
 The rest of this guide retains historical test-suite descriptions, counts and examples from earlier runs. They are not fresh execution results for the current public commit; individual suite counts and timings may differ. Record the commit, JDK/SDK, actual test counts and Lint results when running this revision.
 
@@ -21,27 +81,55 @@ Intent … androidx.activity.ComponentActivity"*. Release unit tests would re-ru
 identical sources for no extra signal — minification does not apply to unit
 tests — so the variant is disabled rather than worked around.
 
-### Instrumented suite (real device)
+## Instrumented suite (real device)
 
-Use a dedicated test device with a matching APK signer. The commands below install test builds and temporarily change device settings. They are not an update procedure for an existing personal beta install; do not uninstall a differently signed beta just to run these tests. A simulated NFC entry-point test does not prove a physical sticker works.
+**Use a dedicated test phone. The end-to-end tests replace the app’s modes, tags, schedules and preferences.** Keep the personal beta and its data on a separate phone. A configuration export cannot restore statistics or a running session.
 
-Do **not** use `./gradlew :app:connectedDebugAndroidTest`: it reinstalls the
-APK on every run, and a reinstall wipes the appops grants and the accessibility
-setting the suite depends on. Install once, then drive the runner directly:
+### Read-only preflight
+
+If the debug app and test runner are already installed, run the following check. Set `ANDROID_SERIAL` first if multiple devices are connected.
+
+```bash
+bash scripts/device-preflight.sh
+```
+
+This checks Android API 26+, the exact app and runner, NFC hardware, usage access, overlay permission, battery exemption and accessibility settings. It never launches the app, changes device settings or runs tests. A nonzero exit identifies a missing prerequisite or a setting ADB could not confirm. The check cannot verify the APK signer, whether both APKs came from the same build, real NFC dispatch or enforcement. Run `bash scripts/test-device-preflight.sh` to test the checker offline with simulated ADB responses.
+
+### Installing and testing on a dedicated phone
+
+Build both APKs together. A reinstall can reset grants, so use the instrumentation runner directly after setup. `./gradlew :app:connectedDebugAndroidTest` reinstalls the app for each run.
 
 ```bash
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+bash scripts/device-preflight.sh --installed
+```
+
+The `--installed` check stops after verifying the SDK, app and runner. Set the app language to English for the screen text assertions. Keep the phone unlocked and awake, and enable NFC.
+
+**The existing grant helper changes device settings.** It grants special app access, battery exemption, accessibility and notification permissions and changes the device-wide hidden API policy for [simulated NFC](#simulating-an-nfc-tap). Record the original policy and settings before using it. To test physical tags only, use the app’s normal permission setup and the [manual smoke test](#physical-smoke-test) instead.
+
+```bash
+adb shell settings get global hidden_api_policy
 bash scripts/grant-test-permissions.sh
+```
+
+The helper runs the preflight again at the end. Once it passes, run the environment checks separately.
+
+```bash
+adb shell am instrument -w -e class com.andebugulin.nfcguard.EnvironmentTest \
+  org.touchgrass.nfcguard.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Continue to the full suite if the environment checks report `OK`. The full run resets your configuration even if a later test fails.
+
+```bash
 adb shell am instrument -w \
   org.touchgrass.nfcguard.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-`scripts/grant-test-permissions.sh` also sets `hidden_api_policy=1`, which the
-simulated NFC taps need (see [Simulating an NFC tap](#simulating-an-nfc-tap)).
-Restore the device default afterwards with
-`adb shell settings delete global hidden_api_policy`.
+After testing or an interrupted setup, restore the original device settings. If the policy originally read `null`, restore the default with `adb shell settings delete global hidden_api_policy`. If a value was already set, restore that exact value.
 
 On Xiaomi/HyperOS `-t` matters (`adb install -r -t`); without it some builds
 reject the test APK. Older HyperOS releases gate "Install via USB" behind a
@@ -275,11 +363,13 @@ living in a composable. Extracting it into `:domain` would make the app's most
 safety-critical rules testable in milliseconds. That is a production refactor,
 not a test change, so it has not been done here.
 
-**Testing note:** `GuardianViewModel.init` starts an endless 5-second polling
-loop on `viewModelScope`. `runTest` hangs on it, because its cleanup runs
-`advanceUntilIdle` against virtual time that never drains. Use a plain
-`@Test` with `UnconfinedTestDispatcher`, and cancel the ViewModel in
-`@After`.
+### Monitoring and Home
+
+`FocusMonitoringTest` uses a virtual clock to check that the worker sleeps while idle, wakes on a signal, handles edits to timers and follows overnight schedules. `BlockerServiceScreenGateTest` checks screen and lock state. For a battery comparison, use the same device, screen brightness, Android build, permissions and test duration for both versions. Compare idle, active with screen off, and active with screen on separately. Record the duration and Android battery usage for each run. JVM tests alone cannot quantify battery savings.
+
+`PuckDashboardTest` covers the Home actions, a narrow screen with enlarged text, allow lists, permission repair and an invalid puck. `PuckStatusTest` covers NFC availability. The split-screen test changes usage access while another window has focus. These tests run in Robolectric. Verify tag dispatch with a real sticker.
+
+`BlockerServiceLifecycleTest` exercises foreground startup on Android API 26, 29, 33 and 34. The older Robolectric profiles need an explicit grant for AndroidX’s app-specific receiver permission. The [APK check](scripts/check-release.sh) verifies that the merged release manifest defines and requests this permission.
 
 ## Instrumented suite (historical inventory)
 
@@ -295,9 +385,11 @@ entry point, and the device-behaviour suites that answer what the JVM cannot.
 | `TagLinkingEndToEndTest` | 8 | the three screens that write `Mode.nfcTagIds` — the mode editor, the tag card's LINK MODES, and a schedule's TAGS shortcut |
 | `DeviceBehaviourTest` | 8 | live `UsageStatsManager` detection, real accessibility binding, the #13 gate against real `PowerManager`/`KeyguardManager`, real SharedPreferences persistence |
 | `EnvironmentTest` | 7 | preflight — every grant the suite needs, each failure naming its own `adb` fix |
+| `NfcToggleEndToEndTest` | 1 | Simulated tap on cold launch and a second tap to stop |
 | `NfcTapEndToEndTest` | 6 | simulated taps: register, unlock, wrong tag, cold start |
 | `AppNavigationEndToEndTest` | 5 | navigation, Back semantics, first-run onboarding, create/activate persistence |
-| `OnboardingEndToEndTest` | 4 | what Robolectric cannot see: permission rows against the real device, and swiping the pager |
+| `OnboardingEndToEndTest` | 3 | Permission rows, recreation during setup and persistence after completion |
+| `PuckSetupEndToEndTest` | 1 | App selection, recreation during pairing and a simulated tap cycle |
 | `OverlayEnforcerInstrumentedTest` | 4 | a real `TYPE_APPLICATION_OVERLAY` window: show, hide, double-block idempotence, teardown |
 | `MockNfcTagProbeTest` | 3 | that a `Tag` really can be fabricated on this device |
 
@@ -383,8 +475,7 @@ The gate here is a third variant, and all three are now pinned side by side:
 
 First-run setup is covered from both sides. `OnboardingFlowTest` runs the whole
 flow on the JVM against shadowed permission state; `OnboardingEndToEndTest`
-covers the two things Robolectric cannot reach — the rows read against a real
-device, and swiping the pager.
+checks permission rows on the device, activity recreation and persistence after completion.
 
 The property worth naming is *permission state is read, never assumed*. The
 previous flow was a chain of dialogs that fired `startActivity` and advanced
@@ -419,13 +510,12 @@ The clock picker the editor opens is covered on the JVM instead — see
 
 ### Simulating an NFC tap
 
-TESTS.md used to list NFC scanning as permanently uncoverable — "requires
-physically tapping a tag; no harness can simulate it". That turns out to be
-wrong. The NFC stack hands the Activity an `ACTION_TECH_DISCOVERED` intent
-carrying an `android.nfc.Tag` parcelable; everything the app does is downstream
-of that intent. `MockNfcTag` fabricates the `Tag`, and the whole flow runs
-unmodified: hex encoding, the wrong-tag guard, `MainNavigation`'s routing
-`LaunchedEffect`, the unlock dialog, and the resulting state write.
+The Android NFC stack delivers a discovery intent with an `android.nfc.Tag`.
+`MockNfcTag` provides a sample tag so instrumentation can exercise hex
+encoding, scan routing, the unlock dialog and persistence. Registration tests
+use `launchWithTagReader()` to show the scanner on emulators without NFC.
+This substitutes the reader status for that screen on that activity only.
+Physical tap detection and launcher dispatch still need a phone and sticker.
 
 Three things make it work:
 
@@ -451,18 +541,16 @@ Those belong to the platform.
 
 ### The end-to-end harness
 
-`GuardianHarness` + `Robots.kt` (in `app/src/androidTest/.../harness/`) drive
-the real app: seed a known state, launch `MainActivity`, then interact as a
-user. The Robolectric screen suites compose one screen at a time with a
-ViewModel they own, so they cannot see the seams between screens — the
-`when (currentScreen)` dispatch, the BackHandler that sends sub-screens Home
-instead of exiting, the onboarding gate, or whether a mode created through the
-UI actually survives in `AppStateRepository`. That is what these cover.
+`GuardianHarness` and `Robots.kt` in `app/src/androidTest/.../harness/`
+seed a known state, launch `MainActivity` and drive the real app.
+`ControlNavigationTest` also exercises the Compose routes on the JVM.
+It checks navigation after recreation, opening the permissions checklist,
+and how inspection and ordinary NFC taps interact. Back returns to the
+previous screen, which depends on where the user opened the current one.
 
-Robots are text-driven page objects (the app sets no `testTag`s) and encode the
-app's UI conventions once: names render uppercased, lists are `LazyColumn`s so
-off-screen rows must be scrolled into composition, and dialog controls are
-matched with `isDialog()`.
+Robots use `TestTags` for actions and visible text for content checks.
+Scroll off-screen list items into view before interacting with them.
+Scope ambiguous dialog controls to the dialog.
 
 Four things learned the hard way here, all encoded in the harness:
 
@@ -521,9 +609,10 @@ do not assume Chrome is installed and stay in step with critical-app filtering.
 
 ### Device-behaviour notes
 
-- **Never `runBlocking` inside `runOnMainSync`** when driving `OverlayEnforcer`.
-  Its show/hide animations post completion callbacks to the main looper, which
-  a blocked main thread can never drain — instant deadlock.
+- **Keep the main thread free while testing overlays.** The instrumentation
+  thread dispatches the overlay call to Main. UI Automator then waits for
+  the Touch Grass button to appear and disappear in the real window. A normal
+  return from `block()` alone can hide an Android window permission failure.
 - **Starting `BlockerService` from an instrumentation context kills the app**,
   as above. There is deliberately no instrumented test that starts the service;
   its Intent contract is asserted by `StateSyncerTest` instead.
@@ -600,3 +689,28 @@ actual launcher.
 - Use `setDetectorState("isRunning", …)` to pose as accessibility being bound
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
+
+## Candidate 33 phone pilot
+
+Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
+
+- Run 20 complete start → block → stop → reopen cycles on each of three phone families, including a Pixel, Samsung and a third vendor. Split the 20 evenly by loose or mounted sticker and case on or off. Include cold and warm starts. Count every attempt, missed read, duplicate, wrong sticker, unreadable result and unexpected state. Time detection separately from a confirmed service start. Verify actual enforcement and restored access independently.
+- With Return to Home off and on, start from the launcher and from Touch Grass Home. Only a fresh confirmed start on the ordinary Home route may send you to the launcher. Touch the screen during the pause to stay. Check TalkBack, 200% text, small screens, rotation, reduced motion, Battery Saver and revoked access.
+- Scroll to the bottom of Home at 200% text and end the last active mode. The confirmation should be visible immediately. Scroll down to Done and rotate. Check that your position is preserved. Repeat with summaries disabled and check the brief confirmation.
+- In a separate trial, leave or lock the phone immediately after the stop tap, before confirmation. Check actual app access and Tap response on return. A confirmed session should count once, without a delayed card, haptic or launcher exit. Verify the next tap works normally.
+- End session five with summaries on. Check the white hare greeting, one hop and no replay on rotation. Repeat with reduced motion and TalkBack. On a second test profile with summaries off, check the greeting in the banner. A visit at 22 should have no new greeting.
+- Set a non-English app language. Test the sticker replacement prompts, verification, cancellation, active mode check, break limits and the final practice tap. Check an unlinked spare as well. Confirm the saved summary describes what already moved.
+- Enter a short code, a wrong check digit and a letter in Move your meadow. Verify that the field keeps focus and TalkBack identifies each error. Paste a valid code with full-width digits and nonbreaking spaces. For equal and older counts, Edit code should retain the draft and Done should clear it. Verify the count and history are unchanged.
+- At 49 completed puck sessions, start, cancel a replacement, then replace the lost sticker during focus. A test read must leave the session active. Reboot, unlock Android, end with the new sticker and look for exactly one fox at 50. Repeat the launch and verify the count. Check a paused mode separately. Review restores of older backups with Merge and Replace and confirm that the current links are selected by default. Repeat a meadow transfer and verify the higher count wins.
+- Test shared overnight schedules and one skipped start across restart. Check a same-signer update with existing data. Complete the [rendering and battery comparison](docs/device-observation.md). Watch five new users try to complete a cycle from permissions ready through restored access. Record elapsed time and where help was needed.
+- Stop distribution on any lockout, unintended unlock, lost configuration, lost progress or false confirmation. Investigate misses separately. No physical results are implied by the emulator jobs or this plan.
+
+## Android image comparisons
+
+`VisualBaselineTest` uses native Robolectric graphics at API 34. It draws four deterministic meadow scenes and renders the two tap settings, then compares each image with the reviewed PNG in `app/src/test/resources/visual`. More than 0.5% of pixels changing by over 16 in any RGB channel fails the test. The same class checks that the 50th-session card remains usable at 200% text on a short screen.
+
+```sh
+./gradlew :app:testDebugUnitTest --tests '*VisualBaselineTest'
+```
+
+Inspect the actual renders in `app/build/reports/visual` or in the Android reports artifact. For intentional design changes, review each affected image at full size, copy just the approved files into the reference directory and rerun the tests. Reference images are never rewritten by the test.

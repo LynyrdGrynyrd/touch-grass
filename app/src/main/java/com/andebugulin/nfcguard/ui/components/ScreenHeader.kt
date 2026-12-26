@@ -1,10 +1,15 @@
 package com.andebugulin.nfcguard.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
@@ -12,30 +17,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GuardianTheme
 
-/**
- * Back arrow + screen title, with optional trailing [actions].
- *
- * This exact Row was copy-pasted into all five sub-screens. There is no
- * `TopAppBar` anywhere in the app and this is not one — Material's app bar
- * brings its own insets, elevation and colour behaviour that the pure-black
- * design would only have to undo.
- *
- * **The rendered title text is screen identity.** The instrumented robots in
- * `androidTest` assert which screen they are on by looking for the literal
- * "MODES" / "SCHEDULES" / "ABOUT", so [title] must keep reaching the tree
- * unchanged.
- *
- * [titleFontSize] defaults to the 24sp four of the five screens use. The mode
- * editor passes a smaller size because its title is a user-chosen mode name,
- * which can be long; the title is capped at two lines either way, so on a
- * narrow screen a long name ends in an ellipsis instead of pushing the screen
- * down one word per line. The About screen passes an empty [contentPadding]
- * because it sits inside a `LazyColumn` that already pads its content.
- */
+/** Shared, accessible back action with room for a two-line title and trailing actions. */
 @Composable
 fun ScreenHeader(
     title: String,
@@ -44,23 +35,30 @@ fun ScreenHeader(
     titleFontSize: TextUnit = GuardianType.ScreenTitle.fontSize,
     fillTitleWidth: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(16.dp),
+    backLabel: String = stringResource(R.string.tg_back),
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(contentPadding),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = GuardianTheme.IconPrimary)
+            Box(
+                Modifier.size(40.dp).background(GuardianTheme.BackgroundSurface, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, backLabel, tint = GuardianTheme.IconPrimary)
+            }
         }
         FitText(
             title,
-            style = GuardianType.ScreenTitle.copy(fontSize = titleFontSize),
+            style = GuardianType.ScreenTitle.copy(fontSize = titleFontSize, letterSpacing = 0.sp),
             color = GuardianTheme.TextPrimary,
             maxLines = 2,
-            modifier = if (fillTitleWidth) Modifier.weight(1f) else Modifier
+            modifier = Modifier.weight(1f, fill = fillTitleWidth).semantics { heading() }
         )
         actions()
     }

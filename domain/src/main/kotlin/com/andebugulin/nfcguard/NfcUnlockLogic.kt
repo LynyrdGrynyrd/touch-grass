@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard
 
+import java.util.concurrent.TimeUnit
+
 /**
  * Pure transformation logic for the NFC unlock state machine.
  *
@@ -31,7 +33,7 @@ object NfcUnlockLogic {
 
         state.activeModes.forEach { modeId ->
             val mode = state.modes.find { it.id == modeId } ?: return@forEach
-            val tagIds = mode.nfcTagIds
+            val tagIds = mode.effectiveNfcTagIds
 
             if (tagIds.isNotEmpty()) {
                 val tagMatches = tagIds.contains(tagId) || tagIds.contains("ANY")
@@ -101,7 +103,23 @@ object NfcUnlockLogic {
         currentDayOfWeek: Int,
         currentMinuteOfDay: Int
     ): UnlockResult {
-        val modeIdsToUnlock = selectedModeIds ?: pending.modeIds
+        // The dialog can outlive a schedule, another scan or a mode edit. Only
+        // unlock modes that were offered and still match the scanned tag.
+        val current = if (pending.tagId != null) {
+            computePendingUnlock(state, pending.tagId, currentDayOfWeek, currentMinuteOfDay)
+                ?: return UnlockResult(state, emptySet())
+        } else pending
+        val modeIdsToUnlock = pending.modeIds.filterTo(mutableSetOf()) { id ->
+            id in state.activeModes && id in current.modeIds &&
+                (selectedModeIds == null || id in selectedModeIds)
+        }
+        if (modeIdsToUnlock.isEmpty()) return UnlockResult(state, emptySet())
+
+        val limit = modeIdsToUnlock.mapNotNull { current.modeLimits[it] }.minOrNull()
+        val durationMs = reactivateAtMillis?.minus(now)
+        if (limit != null && (durationMs == null || durationMs > TimeUnit.MINUTES.toMillis(limit))) {
+            return UnlockResult(state, emptySet())
+        }
 
         val schedulesToDeactivate = mutableSetOf<String>()
         modeIdsToUnlock.forEach { modeId ->
@@ -118,17 +136,16 @@ object NfcUnlockLogic {
             }
         }
 
-        val newReactivations = if (reactivateAtMillis != null) {
-            state.timedModeReactivations + modeIdsToUnlock.associateWith { reactivateAtMillis }
-        } else {
-            state.timedModeReactivations
-        }
-
-        val newPausedRemaining = state.pausedModeRemainingMs.toMutableMap()
-        modeIdsToUnlock.forEach { modeId ->
-            val deadline = state.timedModeDeactivations[modeId] ?: return@forEach
-            val remaining = (deadline - now).coerceAtLeast(0)
-            if (remaining > 0) newPausedRemaining[modeId] = remaining
+        val newReactivations = (state.timedModeReactivations - modeIdsToUnlock).toMutableMap()
+        val newPausedRemaining = (state.pausedModeRemainingMs - modeIdsToUnlock).toMutableMap()
+        if (reactivateAtMillis != null) {
+            for (modeId in modeIdsToUnlock) {
+                val deadline = state.timedModeDeactivations[modeId]
+                // An expired user timer must never become an indefinite block.
+                if (deadline != null && deadline <= now) continue
+                newReactivations[modeId] = reactivateAtMillis
+                if (deadline != null) newPausedRemaining[modeId] = deadline - now
+            }
         }
 
         val newState = state.copy(
@@ -147,6 +164,7 @@ object NfcUnlockLogic {
     sealed class ReactivationResult {
         abstract val newState: AppState
 
+        data class NotPending(override val newState: AppState) : ReactivationResult()
         data class ModeNotFound(override val newState: AppState) : ReactivationResult()
         data class AlreadyActive(override val newState: AppState) : ReactivationResult()
         data class Conflict(override val newState: AppState, val modeName: String) : ReactivationResult()
@@ -172,8 +190,11 @@ object NfcUnlockLogic {
         modeId: String,
         now: Long
     ): ReactivationResult {
+        // The schedule may have ended while a resume was queued.
+        if (modeId !in state.timedModeReactivations) return ReactivationResult.NotPending(state)
         val withoutReactivationEntry = state.copy(
-            timedModeReactivations = state.timedModeReactivations - modeId
+            timedModeReactivations = state.timedModeReactivations - modeId,
+            pausedModeRemainingMs = state.pausedModeRemainingMs - modeId
         )
 
         val mode = state.modes.find { it.id == modeId }
@@ -202,11 +223,9 @@ object NfcUnlockLogic {
             .map { it.id }
             .toSet()
 
-        val newState = state.copy(
+        val newState = withoutReactivationEntry.copy(
             activeModes = state.activeModes + modeId,
-            timedModeReactivations = state.timedModeReactivations - modeId,
             timedModeDeactivations = newTimedDeactivations,
-            pausedModeRemainingMs = state.pausedModeRemainingMs - modeId,
             activeSchedules = state.activeSchedules + schedulesToRestore,
             deactivatedSchedules = state.deactivatedSchedules - schedulesToRestore
         )

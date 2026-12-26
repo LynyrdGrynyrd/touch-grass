@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d с</string>
+    <string name="replace_named">Заменить метку «%1$s»</string>
+    <string name="replace_protected">Сохраните текущий сеанс</string>
+    <string name="replace_protected_note">Эта метка связана с активным или приостановленным режимом. Перед заменой пройдите проверку для восстановления доступа (%1$s). Состояние сеанса не изменится. При повороте экрана проверка начнётся заново.</string>
+    <string name="replace_check">Начать проверку</string>
+    <string name="replace_first">Коснитесь новой метки</string>
+    <string name="replace_first_note">Старая метка не понадобится. Приложите телефон к неиспользованной метке, уберите его и снова приложите к той же метке для проверки.</string>
+    <string name="replace_second">Ещё одно касание</string>
+    <string name="replace_second_note">Уберите телефон на целую секунду, затем снова приложите его к той же метке.</string>
+    <string name="replace_in_use">Метка уже привязана</string>
+    <string name="replace_other">Результаты считывания не совпали</string>
+    <string name="replace_different_note">Попробуйте ещё раз с одной неиспользованной меткой. Если её идентификатор постоянно меняется, возьмите другую.</string>
+    <string name="replace_verified">Оба считывания совпали</string>
+    <string name="replace_verified_note">Всё готово для переноса настроек. Старая метка сохранит свои связи, пока вы не подтвердите замену.</string>
+    <string name="replace_review">Что будет перенесено</string>
+    <string name="replace_spare">Нет связанных режимов. Перенесётся только название метки.</string>
+    <string name="replace_spare_done">Нет связанных режимов. Перенесено только название метки.</string>
+    <string name="replace_apply">Использовать новую метку</string>
+    <string name="replace_cancel">Отмена</string>
+    <string name="replace_retry">Попробовать другую метку</string>
+    <string name="replace_saving">Перенос настроек…</string>
+    <string name="replace_moved">Что перенесено</string>
+    <string name="replace_wildcard">Режимы, которые принимают любую метку, по-прежнему будут принимать и старую.</string>
+    <string name="replace_restart">Ещё раз проверьте настройки</string>
+    <string name="replace_stale">Во время настройки что-то изменилось. Ни одна метка не заменена. Проверьте текущие связи и попробуйте снова.</string>
+    <string name="replace_refresh">Проверить изменения</string>
+    <string name="replace_expired">Предпросмотр больше недоступен. Проверьте список меток перед новой попыткой.</string>
+    <string name="replace_unavailable">Включите NFC для проверки новой метки.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Назад</string>
+    <string name="tg_nfc_off">NFC отключён</string>
+    <string name="tg_nfc_settings">Открыть настройки NFC</string>
+    <string name="tg_nfc_unavailable">NFC недоступен</string>
+    <string name="nfc_no_reader">На этом телефоне нельзя считывать метки. Управление сохранёнными метками по-прежнему доступно.</string>
+    <string name="tg_tag_toggle_mode">%1$s · запускает и завершает сеанс</string>
+    <string name="tg_tag_unlock_mode">%1$s · только разблокирует</string>
+    <string name="nfc_break_limit">Перерывы до %s</string>
+    <string name="tg_minutes">%1$d мин</string>
+    <string name="nfc_hours">%1$d ч</string>
+    <string name="tg_hours_minutes">%1$d ч %2$d мин</string>
+</resources>

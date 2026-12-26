@@ -1,0 +1,20 @@
+<resources>
+    <string name="meadow_journal">Carnet de découvertes</string>
+    <string name="meadow_hare">Un lièvre blanc</string>
+    <string name="meadow_first">Première fleur</string>
+    <string name="meadow_sessions">Sessions terminées avec le palet</string>
+    <string name="meadow_empty">Terminez une session avec le palet pour faire pousser votre première fleur.</string>
+    <string name="meadow_transfer">Transférer la prairie</string>
+    <string name="meadow_transfer_help">Sur le nouveau téléphone, saisissez le code de l’ancien. Seul le nombre de sessions est transféré. Le total le plus élevé est conservé.</string>
+    <string name="meadow_your_code">Code de cette prairie</string>
+    <string name="meadow_other_code">Code d’un autre téléphone</string>
+    <string name="meadow_digits_only">Utilisez uniquement des chiffres et des espaces.</string>
+    <string name="meadow_code_length">Saisissez les 6 à 12 chiffres du code, y compris les zéros au début.</string>
+    <string name="meadow_edit_code">Modifier le code</string>
+    <string name="meadow_invalid">Vérifiez chaque chiffre, y compris les zéros au début.</string>
+    <string name="meadow_review">Aperçu de la prairie</string>
+    <string name="meadow_local_count">Sur ce téléphone · %d</string>
+    <string name="meadow_restore">Restaurer la prairie</string>
+    <string name="meadow_preserved">Votre prairie est déjà aussi avancée. Rien n’a changé.</string>
+    <string name="meadow_saved">Votre prairie a trouvé un nouveau foyer.</string>
+</resources>

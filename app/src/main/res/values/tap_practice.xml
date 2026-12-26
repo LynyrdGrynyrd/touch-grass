@@ -1,0 +1,31 @@
+<resources>
+    <string name="practice_title" translatable="false">Tap check</string>
+    <string name="practice_link" translatable="false">Find the best tap spot</string>
+    <string name="practice_intro" translatable="false">Practice without changing focus</string>
+    <string name="practice_safe" translatable="false">Practice only. Taps here won’t pair a sticker, start focus or unlock apps.</string>
+    <string name="practice_ready" translatable="false">Find your sweet spot</string>
+    <string name="practice_map" translatable="false">Face the screen toward you, upright. Hold the sticker behind a marked spot on the back.</string>
+    <string name="practice_fallback" translatable="false">Move a sticker slowly down the back of your phone. Start near the camera and pause at each spot.</string>
+    <string name="practice_reported" translatable="false">Reader location from Android</string>
+    <string name="practice_guide" translatable="false">Suggested search path</string>
+    <string name="practice_first" translatable="false">First tap received</string>
+    <string name="practice_second" translatable="false">One more tap</string>
+    <string name="practice_good" translatable="false">Three taps in a row</string>
+    <string name="practice_again" translatable="false">Test again</string>
+    <string name="practice_different" translatable="false">Different sticker detected</string>
+    <string name="practice_changed_detail" translatable="false">Starting again at one. If you’re using the same sticker, it may have a changing ID. Try a sticker with a stable ID.</string>
+    <string name="practice_lift" translatable="false">Lift your phone away for a second, then tap the same spot again.</string>
+    <string name="practice_complete" translatable="false">The same sticker read three times. Lift your phone before leaving. Wait a second after practice before tapping again.</string>
+    <string name="practice_count" translatable="false">%1$d of 3 taps</string>
+    <string name="practice_help" translatable="false">No response?</string>
+    <string name="practice_tips" translatable="false">Unlock the phone. Remove a thick case or magnetic wallet, separate nearby cards and hold still for a moment. Try a different NFC sticker if needed.</string>
+    <string-array name="practice_zones" translatable="false">
+        <item>top left</item><item>top center</item><item>top right</item>
+        <item>middle left</item><item>center</item><item>middle right</item>
+        <item>bottom left</item><item>bottom center</item><item>bottom right</item>
+    </string-array>
+    <string name="tap_no_id" translatable="false">Couldn’t read this sticker</string>
+    <string name="tap_no_id_help" translatable="false">Lift the phone and try again. Use a sticker with a stable NFC ID.</string>
+    <string name="practice_done" translatable="false">Finish practice</string>
+    <string name="tap_dismiss" translatable="false">Dismiss tap message</string>
+</resources>

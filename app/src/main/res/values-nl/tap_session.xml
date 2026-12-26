@@ -1,0 +1,27 @@
+<resources>
+    <string name="session_space">Je hebt tijd voor jezelf gemaakt.</string>
+    <string name="session_brief">Minder dan een minuut</string>
+    <string name="session_settings">Na het tikken</string>
+    <string name="session_home">Terug naar startscherm</string>
+    <string name="session_home_hint">Ga na de start van de sessie naar het startscherm. Raak het scherm aan om hier te blijven.</string>
+    <string name="session_recap">Sessieoverzicht</string>
+    <string name="session_recap_hint">Toon de duur en geblokkeerde pogingen als de laatste modus stopt.</string>
+    <string name="tap_off">%1$s is afgelopen</string>
+    <string name="tg_done">Klaar</string>
+    <string name="tap_flower">Een nieuwe bloem in je wei</string>
+    <string name="tap_completed">Je wei staat in bloei</string>
+    <string name="meadow_found_hare">Er kwam een witte haas aanhuppelen</string>
+    <string name="meadow_found_fox">Er is een vosje komen wonen</string>
+    <string name="meadow_found_mushrooms">Er groeien gestippelde paddenstoelen</string>
+    <string name="meadow_found_creek">Er kronkelt een beekje door je wei</string>
+    <string name="meadow_found_bridge">Een brug met lantaarns boven je beekje</string>
+    <string name="meadow_found_sky">Overdag regenbogen, ’s nachts noorderlicht</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d geblokkeerde poging</item>
+        <item quantity="other">%d geblokkeerde pogingen</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d sessie</item>
+        <item quantity="other">%d sessies</item>
+    </plurals>
+</resources>

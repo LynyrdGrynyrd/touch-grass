@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d Sek.</string>
+    <string name="replace_named">„%1$s“ ersetzen</string>
+    <string name="replace_protected">Deine Sitzung bleibt erhalten</string>
+    <string name="replace_protected_note">Dieser Sticker ist mit einem aktiven oder pausierten Modus verknüpft. Schließe vor dem Wechsel die Wiederherstellungsprüfung ab (%1$s). Deine Sitzung bleibt unverändert. Wenn du den Bildschirm drehst, beginnt die Prüfung von vorn.</string>
+    <string name="replace_check">Prüfung starten</string>
+    <string name="replace_first">Neuen Sticker antippen</string>
+    <string name="replace_first_note">Den alten Sticker brauchst du nicht. Tippe mit dem Smartphone auf einen unbenutzten Sticker, nimm das Smartphone weg und tippe zur Bestätigung erneut auf denselben Sticker.</string>
+    <string name="replace_second">Noch einmal antippen</string>
+    <string name="replace_second_note">Halte das Smartphone eine volle Sekunde vom Sticker fern und tippe dann erneut auf denselben Sticker.</string>
+    <string name="replace_in_use">Bereits gekoppelt</string>
+    <string name="replace_other">Die Scans stimmen nicht überein</string>
+    <string name="replace_different_note">Versuche es mit einem einzigen unbenutzten Sticker. Falls sich seine ID ständig ändert, nimm einen anderen.</string>
+    <string name="replace_verified">Beide Scans stimmen überein</string>
+    <string name="replace_verified_note">Alles ist bereit für die Übertragung. Der alte Sticker behält seine Verknüpfungen, bis du bestätigst.</string>
+    <string name="replace_review">Das wird übertragen</string>
+    <string name="replace_spare">Keine verknüpften Modi. Nur der Name des Stickers wird übertragen.</string>
+    <string name="replace_spare_done">Keine verknüpften Modi. Nur der Name des Stickers wurde übertragen.</string>
+    <string name="replace_apply">Neuen Sticker verwenden</string>
+    <string name="replace_cancel">Abbrechen</string>
+    <string name="replace_retry">Anderen Sticker ausprobieren</string>
+    <string name="replace_saving">Deine Einstellungen werden übertragen…</string>
+    <string name="replace_moved">Das wurde übertragen</string>
+    <string name="replace_wildcard">Modi, die jeden Sticker akzeptieren, akzeptieren auch weiterhin den alten.</string>
+    <string name="replace_restart">Einstellungen erneut prüfen</string>
+    <string name="replace_stale">Während der Einrichtung hat sich etwas geändert. Kein Sticker wurde ersetzt. Prüfe die aktuellen Verknüpfungen, bevor du es erneut versuchst.</string>
+    <string name="replace_refresh">Änderungen prüfen</string>
+    <string name="replace_expired">Diese Vorschau ist nicht mehr verfügbar. Prüfe deine Stickerliste, bevor du neu beginnst.</string>
+    <string name="replace_unavailable">Aktiviere NFC, um einen neuen Sticker zu prüfen.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Zurück</string>
+    <string name="tg_nfc_off">NFC ist aus</string>
+    <string name="tg_nfc_settings">NFC-Einstellungen öffnen</string>
+    <string name="tg_nfc_unavailable">NFC nicht verfügbar</string>
+    <string name="nfc_no_reader">Dieses Smartphone kann keine Sticker scannen. Gespeicherte Tags kannst du weiterhin verwalten.</string>
+    <string name="tg_tag_toggle_mode">%1$s · schaltet den Fokus ein und aus</string>
+    <string name="tg_tag_unlock_mode">%1$s · entsperrt nur</string>
+    <string name="nfc_break_limit">Pausen bis zu %s</string>
+    <string name="tg_minutes">%1$d Min.</string>
+    <string name="nfc_hours">%1$d Std.</string>
+    <string name="tg_hours_minutes">%1$d Std. %2$d Min.</string>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rituals" translatable="false">Focus rituals</string>
+    <string name="rituals_open" translatable="false">Start from a ritual</string>
+    <string name="rituals_intro" translatable="false">What deserves your attention?</string>
+    <string name="rituals_hint" translatable="false">Pick a starting point. You choose the apps, and the hours are optional.</string>
+    <string name="ritual_work" translatable="false">Work</string>
+    <string name="ritual_study" translatable="false">Study</string>
+    <string name="ritual_family" translatable="false">Family</string>
+    <string name="ritual_bedtime" translatable="false">Bedtime</string>
+    <string name="ritual_work_note" translatable="false">One task at a time. The feed can wait.</string>
+    <string name="ritual_study_note" translatable="false">I want to finish this chapter.</string>
+    <string name="ritual_family_note" translatable="false">I want to hear about everyone’s day.</string>
+    <string name="ritual_bedtime_note" translatable="false">Tomorrow will feel better with a little more sleep.</string>
+    <string name="ritual_name" translatable="false">Mode name</string>
+    <string name="ritual_name_taken" translatable="false">That name is already in use. Choose another.</string>
+    <string name="ritual_apps" translatable="false">Apps to block</string>
+    <string name="ritual_apps_pick" translatable="false">Choose at least one app</string>
+    <string name="ritual_no_apps" translatable="false">No apps are available to block. Essential apps and your home screen always stay accessible.</string>
+    <string name="ritual_schedule" translatable="false">Add a schedule</string>
+    <string name="ritual_same_time" translatable="false">Choose different start and end times.</string>
+    <string name="ritual_end" translatable="false">End</string>
+    <string name="ritual_tomorrow" translatable="false">End next day</string>
+    <string name="ritual_manual" translatable="false">Start from Modes when you’re ready. Scan a regular NFC tag to unlock.</string>
+    <string name="ritual_auto" translatable="false">Starts at the next scheduled time. Scan a regular NFC tag to unlock early. Edit hours in Schedules.</string>
+    <string name="ritual_save" translatable="false">Save mode</string>
+    <string name="ritual_save_both" translatable="false">Save mode and schedule</string>
+    <string name="ritual_error" translatable="false">Couldn’t save this ritual. Check your choices and try again.</string>
+</resources>

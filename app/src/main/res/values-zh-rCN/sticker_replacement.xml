@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d 秒</string>
+    <string name="replace_named">更换“%1$s”</string>
+    <string name="replace_protected">保持当前专注状态</string>
+    <string name="replace_protected_note">这张贴纸关联了正在运行或已暂停的模式。更换前，请先完成恢复验证（%1$s）。专注状态不会改变。旋转屏幕后需要重新验证。</string>
+    <string name="replace_check">开始恢复验证</string>
+    <string name="replace_first">轻触新贴纸</string>
+    <string name="replace_first_note">无需旧贴纸。用手机轻触一张未使用过的贴纸，移开手机后再轻触同一张贴纸进行验证。</string>
+    <string name="replace_second">再轻触一次</string>
+    <string name="replace_second_note">移开手机，等足一秒后再轻触同一张贴纸。</string>
+    <string name="replace_in_use">这张贴纸已配对</string>
+    <string name="replace_other">两次读取结果不一致</string>
+    <string name="replace_different_note">请只用一张未使用过的贴纸重试。如果贴纸的 ID 一直变化，请换一张贴纸。</string>
+    <string name="replace_verified">两次读取结果一致</string>
+    <string name="replace_verified_note">设置已准备好转移。确认前，旧贴纸会保留原有的关联。</string>
+    <string name="replace_review">将要转移的内容</string>
+    <string name="replace_spare">没有关联的模式。只会转移贴纸名称。</string>
+    <string name="replace_spare_done">没有关联的模式。仅转移了贴纸名称。</string>
+    <string name="replace_apply">使用新贴纸</string>
+    <string name="replace_cancel">取消</string>
+    <string name="replace_retry">换一张贴纸试试</string>
+    <string name="replace_saving">正在转移设置…</string>
+    <string name="replace_moved">已转移的内容</string>
+    <string name="replace_wildcard">接受任意贴纸的模式仍会接受旧贴纸。</string>
+    <string name="replace_restart">重新检查设置</string>
+    <string name="replace_stale">设置过程中发生了更改，未更换任何贴纸。请先检查当前的关联，再重试。</string>
+    <string name="replace_refresh">查看更改</string>
+    <string name="replace_expired">此预览已失效。请先检查贴纸列表，再重新开始。</string>
+    <string name="replace_unavailable">请开启 NFC 以验证新贴纸。</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">返回</string>
+    <string name="tg_nfc_off">NFC 已关闭</string>
+    <string name="tg_nfc_settings">打开 NFC 设置</string>
+    <string name="tg_nfc_unavailable">NFC 不可用</string>
+    <string name="nfc_no_reader">这部手机无法读取贴纸。你仍可管理已保存的标签。</string>
+    <string name="tg_tag_toggle_mode">%1$s · 开始和结束专注</string>
+    <string name="tg_tag_unlock_mode">%1$s · 仅解锁</string>
+    <string name="nfc_break_limit">最多休息 %s</string>
+    <string name="tg_minutes">%1$d 分钟</string>
+    <string name="nfc_hours">%1$d 小时</string>
+    <string name="tg_hours_minutes">%1$d 小时 %2$d 分钟</string>
+</resources>

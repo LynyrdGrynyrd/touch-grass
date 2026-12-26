@@ -14,15 +14,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.data.ConfigManager
@@ -133,24 +130,11 @@ class ConfigFileTransferTest {
             ) {
                 MinimalistTheme {
                     val state by vm.appState.collectAsState()
-                    SettingsDialog(viewModel = vm, appState = state, importDispatcher = Dispatchers.Unconfined, onDismiss = {})
+                    SettingsDialog(viewModel = vm, appState = state, fileDispatcher = Dispatchers.Unconfined, onDismiss = {})
                 }
             }
         }
         settle()
-    }
-
-    private fun isDisplayed(text: String) = runCatching {
-        compose.onAllNodesWithText(text).onFirst().assertIsDisplayed()
-    }.isSuccess
-
-    private fun scrollTo(text: String) {
-        if (isDisplayed(text)) return
-        runCatching {
-            compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
-            compose.mainClock.advanceTimeBy(1_000)
-            settle()
-        }
     }
 
     private fun tapTag(tag: String) {
@@ -159,7 +143,6 @@ class ConfigFileTransferTest {
     }
 
     private fun tap(text: String) {
-        scrollTo(text)
         compose.onAllNodesWithText(text).onFirst().performClick()
         settle()
     }
@@ -169,24 +152,16 @@ class ConfigFileTransferTest {
     }
 
     private fun assertVisible(text: String) {
-        scrollTo(text)
         compose.onAllNodesWithText(text).onFirst().assertIsDisplayed()
     }
 
     private fun assertVisibleContaining(text: String) {
-        val match = compose.onAllNodesWithText(text, substring = true).onFirst()
-        if (!runCatching { match.assertIsDisplayed() }.isSuccess) {
-            runCatching {
-                compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text, substring = true))
-                settle()
-            }
-        }
-        match.assertIsDisplayed()
+        compose.onAllNodesWithText(text, substring = true).onFirst().assertIsDisplayed()
     }
 
     /** Surfaces the app's own failure message so a broken import names itself. */
     private fun reportedError(): String? =
-        compose.onAllNodesWithText("CONFIG NOT IMPORTED.", substring = true)
+        compose.onAllNodesWithText("Config not imported.", substring = true)
             .fetchSemanticsNodes()
             .firstOrNull()
             ?.config?.getOrNull(SemanticsProperties.Text)
@@ -243,7 +218,23 @@ class ConfigFileTransferTest {
 
         exportTo(TestTags.Settings.EXPORT_JSON)
 
-        assertVisible("EXPORTED JSON SUCCESSFULLY")   // status messages render .uppercase()
+        assertVisible("Exported JSON successfully")
+    }
+
+    @Test fun `a provider failure on close is never reported as a successful export`() {
+        seedConfig()
+        show()
+        val uri = Uri.parse("content://test/full")
+        shadowOf(app.contentResolver).registerOutputStream(uri, object : ByteArrayOutputStream() {
+            override fun close() = throw java.io.IOException("storage full")
+        })
+        tapTag(TestTags.Settings.EXPORT)
+        tapTag(TestTags.Settings.EXPORT_JSON)
+        registry.deliver(uri)
+        settle()
+
+        assertVisibleContaining("Export failed.")
+        compose.onAllNodesWithText("Exported JSON successfully").assertCountEquals(0)
     }
 
     @Test fun `cancelling the file chooser exports nothing and says nothing`() {
@@ -255,7 +246,27 @@ class ConfigFileTransferTest {
         registry.deliver(null)
         settle()
 
-        compose.onAllNodesWithText("EXPORTED JSON SUCCESSFULLY").assertCountEquals(0)
+        compose.onAllNodesWithText("Exported JSON successfully").assertCountEquals(0)
+    }
+
+    @Test fun `a cancelled second export does not keep an old success banner`() {
+        show()
+        exportTo(TestTags.Settings.EXPORT_JSON)
+        assertTagPresent(TestTags.Settings.STATUS_MESSAGE)
+        tapTag(TestTags.Settings.EXPORT)
+        tapTag(TestTags.Settings.EXPORT_JSON)
+        registry.deliver(null)
+        settle()
+        compose.onAllNodes(hasTestTag(TestTags.Settings.STATUS_MESSAGE)).assertCountEquals(0)
+    }
+
+    @Test fun `dismissing a transfer message keeps settings open`() {
+        show()
+        exportTo(TestTags.Settings.EXPORT_JSON)
+        compose.onNodeWithContentDescription("Dismiss backup message").performClick()
+        settle()
+        compose.onAllNodes(hasTestTag(TestTags.Settings.STATUS_MESSAGE)).assertCountEquals(0)
+        assertTagPresent(TestTags.Settings.EXPORT)
     }
 
     // ---------------- import ----------------
@@ -301,6 +312,74 @@ class ConfigFileTransferTest {
         assertTagPresent(TestTags.Settings.IMPORT_MERGE)
         assertTagPresent(TestTags.Settings.IMPORT_REPLACE)
         assertEquals("nothing may be applied before the user chooses", 0, vm.appState.value.modes.size)
+    }
+
+    @Test fun `cancelling an import preview leaves the original setup intact`() {
+        seedConfig()
+        show()
+        importFrom("config.json", exportedJson())
+        assertImportSucceeded()
+        tap("CANCEL")
+        compose.onAllNodes(hasTestTag(TestTags.Settings.IMPORT_REPLACE)).assertCountEquals(0)
+        assertEquals(listOf("Deep Work"), vm.appState.value.modes.map { it.name })
+    }
+
+    @Test fun `starting a mode during preview stops replacement`() {
+        seedConfig()
+        show()
+        importFrom("config.json", exportedJson())
+        vm.activateMode("m1")
+        settle()
+        tapTag(TestTags.Settings.IMPORT_REPLACE)
+        assertVisibleContaining("Config not imported.")
+        assertEquals(setOf("m1"), vm.appState.value.activeModes)
+        assertEquals(listOf("Deep Work"), vm.appState.value.modes.map { it.name })
+    }
+
+    private fun deskBackup(id: String, minutes: Long, app: String) = com.andebugulin.nfcguard.AppState(
+        modes = listOf(mode("m1", "Study", apps = listOf(app), tagIds = listOf(id), limits = mapOf(id to minutes))),
+        nfcTags = listOf(tag(id, "Desk"))
+    )
+
+    private fun previewOlderSticker() {
+        val here = deskBackup("04112233", 5, "before")
+        vm.importConfig(ConfigManager.ExportData(2, here.modes, emptyList(), here.nfcTags))
+        show()
+        importFrom("old.json", ConfigManager.exportToJson(deskBackup("04665544", 15, "after")))
+        assertImportSucceeded()
+        assertTagPresent("backup:keep")
+        compose.onAllNodesWithText("Same label, different sticker links").assertCountEquals(1)
+        compose.onAllNodesWithText("04112233", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("04665544", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `merge keeps replacement and break rule without reintroducing the old sticker`() {
+        previewOlderSticker()
+        tapTag(TestTags.Settings.IMPORT_MERGE)
+        assertEquals(deskBackup("04112233", 5, "after"), vm.appState.value)
+    }
+
+    @Test fun `replace can keep the new sticker and the rest of the file`() {
+        previewOlderSticker()
+        tapTag(TestTags.Settings.IMPORT_REPLACE)
+        assertEquals(deskBackup("04112233", 5, "after"), vm.appState.value)
+    }
+
+    @Test fun `opting into the original sticker restores its original limit`() {
+        previewOlderSticker()
+        tapTag("backup:keep")
+        tapTag(TestTags.Settings.IMPORT_REPLACE)
+        assertEquals(deskBackup("04665544", 15, "after"), vm.appState.value)
+    }
+
+    @Test fun `a stale pairing snapshot cannot overwrite a second replacement`() {
+        previewOlderSticker()
+        val updated = deskBackup("04778899", 7, "before")
+        vm.importConfig(ConfigManager.ExportData(2, updated.modes, emptyList(), updated.nfcTags))
+        settle()
+        tapTag(TestTags.Settings.IMPORT_MERGE)
+        assertVisibleContaining("Config not imported.")
+        assertEquals(updated, vm.appState.value)
     }
 
     /** The heuristic's first branch: trust the extension. */
@@ -351,7 +430,7 @@ class ConfigFileTransferTest {
 
         importFrom("config.json", "this is not a config at all")
 
-        assertVisibleContaining("CONFIG NOT IMPORTED.")
+        assertVisibleContaining("Config not imported.")
         assertEquals(
             "a bad file must never cost the user their setup",
             listOf("Deep Work"), vm.appState.value.modes.map { it.name }

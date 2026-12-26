@@ -1,0 +1,20 @@
+<resources>
+    <string name="meadow_journal">Дневник открытий</string>
+    <string name="meadow_hare">Белый заяц</string>
+    <string name="meadow_first">Первый цветок</string>
+    <string name="meadow_sessions">Сеансов завершено с помощью шайбы</string>
+    <string name="meadow_empty">Завершите сеанс фокусировки шайбой, чтобы вырос первый цветок.</string>
+    <string name="meadow_transfer">Перенести луг</string>
+    <string name="meadow_transfer_help">На новом телефоне введите код со старого телефона. Переносится только число сеансов. Сохранится большее значение.</string>
+    <string name="meadow_your_code">Код этого луга</string>
+    <string name="meadow_other_code">Код с другого телефона</string>
+    <string name="meadow_digits_only">Используйте только цифры и пробелы.</string>
+    <string name="meadow_code_length">Введите все цифры кода (от 6 до 12), включая нули в начале.</string>
+    <string name="meadow_edit_code">Изменить код</string>
+    <string name="meadow_invalid">Проверьте все цифры, включая нули в начале.</string>
+    <string name="meadow_review">Посмотреть луг</string>
+    <string name="meadow_local_count">На этом телефоне · %d</string>
+    <string name="meadow_restore">Восстановить луг</string>
+    <string name="meadow_preserved">Ваш луг уже вырос не меньше. Ничего не изменилось.</string>
+    <string name="meadow_saved">У вашего луга новый дом.</string>
+</resources>

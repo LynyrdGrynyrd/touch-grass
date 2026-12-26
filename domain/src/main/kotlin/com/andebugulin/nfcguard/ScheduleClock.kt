@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard
 
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -30,14 +32,11 @@ object ScheduleClock {
     }
 
     /** A point in time as schedules see it. */
-    data class Moment(val day: Int, val minuteOfDay: Int)
+    data class Moment(val day: Int, val minuteOfDay: Int, val epochDay: Long? = null)
 
     fun momentOf(millis: Long, timeZone: TimeZone = TimeZone.getDefault()): Moment {
-        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = millis }
-        return Moment(
-            dayOf(cal.get(Calendar.DAY_OF_WEEK)),
-            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        )
+        val local = Instant.ofEpochMilli(millis).atZone(timeZone.toZoneId())
+        return Moment(local.dayOfWeek.value, local.hour * 60 + local.minute, local.toLocalDate().toEpochDay())
     }
 
     fun previousDay(day: Int): Int = if (day == 1) 7 else day - 1
@@ -98,8 +97,19 @@ object ScheduleClock {
     fun modeHeldUntil(state: AppState, modeId: String, moment: Moment): Int? =
         state.schedules
             .filter { modeId in it.linkedModeIds }
-            .mapNotNull { runningEndMinute(it, moment.day, moment.minuteOfDay) }
+            .mapNotNull { schedule ->
+                if (!schedule.hasEndTime) return@mapNotNull null
+                val slot = occurrenceAt(schedule, moment.day, moment.minuteOfDay)?.slot ?: return@mapNotNull null
+                val startDay = moment.epochDay?.let { if (slot.day == moment.day) it else it - 1 }
+                slot.endMinuteOfDay.takeIf { endApplies(state, schedule.id, modeId, startDay) }
+            }
             .minByOrNull { (it - moment.minuteOfDay + MINUTES_PER_DAY) % MINUTES_PER_DAY }
+
+    /** A skipped start cannot claim a mode running under another schedule. */
+    internal fun endApplies(state: AppState, scheduleId: String, modeId: String, startDay: Long?): Boolean =
+        startDay == null || startDay !in state.skippedScheduleStarts[scheduleId].orEmpty() ||
+            scheduleId in state.activeSchedules || modeId in state.manuallyActivatedModes ||
+            (scheduleId in state.deactivatedSchedules && modeId in state.timedModeReactivations)
 
     /**
      * True when an end alarm of [schedule] is still ahead today: it is
@@ -125,26 +135,23 @@ object ScheduleClock {
     ): Long {
         val minute = if (end) slot.endMinuteOfDay else slot.startMinuteOfDay
         val dayOffset = if (end && slot.isOvernight) 1 else 0
-        val cal = Calendar.getInstance(timeZone).apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, minute / 60)
-            set(Calendar.MINUTE, minute % 60)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        // Eight days covers "today, already passed" plus a full week ahead.
-        repeat(8) {
-            val slotDay = Calendar.getInstance(timeZone).apply {
-                timeInMillis = cal.timeInMillis
-                add(Calendar.DAY_OF_MONTH, -dayOffset)
-            }
-            if (dayOf(slotDay.get(Calendar.DAY_OF_WEEK)) == slot.day && cal.timeInMillis > nowMillis) {
-                return cal.timeInMillis
-            }
-            cal.add(Calendar.DAY_OF_MONTH, 1)
-        }
-        error("No trigger within eight days for day ${slot.day}")
+        require(slot.day in 1..7)
+        val today = localDate(nowMillis, timeZone)
+        val days = Math.floorMod(slot.day + dayOffset - today.dayOfWeek.value, 7)
+        val date = today.plusDays(days.toLong())
+        val candidate = onDate(date, minute, timeZone)
+        return if (candidate > nowMillis) candidate else onDate(date.plusWeeks(1), minute, timeZone)
     }
+
+    fun localDate(millis: Long, zone: TimeZone): LocalDate =
+        Instant.ofEpochMilli(millis).atZone(zone.toZoneId()).toLocalDate()
+
+    // Resolve on the target date. Setting 02:30 on a spring-forward Sunday
+    // before advancing to Monday would otherwise silently move Monday to 03:30.
+    // Match Calendar's later offset when a clock moves back.
+    internal fun onDate(date: LocalDate, minute: Int, zone: TimeZone): Long =
+        date.atStartOfDay().plusMinutes(minute.toLong()).atZone(zone.toZoneId())
+            .withLaterOffsetAtOverlap().toInstant().toEpochMilli()
 
     /** "hh:mm" for a minute of day; 24:00 is shown as 00:00. */
     fun format(minuteOfDay: Int): String {

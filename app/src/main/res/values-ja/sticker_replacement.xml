@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d秒</string>
+    <string name="replace_named">「%1$s」を交換</string>
+    <string name="replace_protected">セッションをそのまま維持</string>
+    <string name="replace_protected_note">このステッカーは実行中または一時停止中のモードに紐づいています。交換前に復旧チェック（%1$s）を完了してください。セッションの状態は変わりません。画面を回転するとチェックは最初からやり直しになります。</string>
+    <string name="replace_check">復旧チェックを開始</string>
+    <string name="replace_first">新しいステッカーにタッチ</string>
+    <string name="replace_first_note">以前のステッカーは不要です。未使用のステッカーにスマートフォンをかざし、一度離してから確認のためにもう一度同じステッカーにかざしてください。</string>
+    <string name="replace_second">もう一度タッチ</string>
+    <string name="replace_second_note">スマートフォンを丸1秒離してから、同じステッカーにもう一度かざしてください。</string>
+    <string name="replace_in_use">ペアリング済みです</string>
+    <string name="replace_other">読み取り結果が一致しません</string>
+    <string name="replace_different_note">未使用のステッカーを1枚だけ使ってやり直してください。毎回IDが変わる場合は、別のステッカーをお試しください。</string>
+    <string name="replace_verified">2回の読み取り結果が一致しました</string>
+    <string name="replace_verified_note">設定を引き継ぐ準備ができました。確定するまでは以前のステッカーの紐づけが維持されます。</string>
+    <string name="replace_review">引き継ぐ内容</string>
+    <string name="replace_spare">紐づいたモードはありません。ステッカーの名前だけを引き継ぎます。</string>
+    <string name="replace_spare_done">紐づいたモードはありません。ステッカーの名前だけを引き継ぎました。</string>
+    <string name="replace_apply">新しいステッカーを使う</string>
+    <string name="replace_cancel">キャンセル</string>
+    <string name="replace_retry">別のステッカーを試す</string>
+    <string name="replace_saving">設定を引き継いでいます…</string>
+    <string name="replace_moved">引き継いだ内容</string>
+    <string name="replace_wildcard">すべてのステッカーに対応するモードでは、以前のステッカーも引き続き使えます。</string>
+    <string name="replace_restart">設定をもう一度確認</string>
+    <string name="replace_stale">設定中に変更がありました。ステッカーは交換されていません。現在の紐づけを確認してから、やり直してください。</string>
+    <string name="replace_refresh">変更を確認</string>
+    <string name="replace_expired">この確認画面はもう使えません。ステッカーの一覧を確認してから、やり直してください。</string>
+    <string name="replace_unavailable">新しいステッカーを確認するにはNFCをオンにしてください。</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">戻る</string>
+    <string name="tg_nfc_off">NFCはオフです</string>
+    <string name="tg_nfc_settings">NFC設定を開く</string>
+    <string name="tg_nfc_unavailable">NFCを利用できません</string>
+    <string name="nfc_no_reader">このスマートフォンではステッカーを読み取れません。保存済みのタグは引き続き管理できます。</string>
+    <string name="tg_tag_toggle_mode">%1$s · 集中の開始と終了</string>
+    <string name="tg_tag_unlock_mode">%1$s · ロック解除のみ</string>
+    <string name="nfc_break_limit">休憩は最長%s</string>
+    <string name="tg_minutes">%1$d分</string>
+    <string name="nfc_hours">%1$d時間</string>
+    <string name="tg_hours_minutes">%1$d時間%2$d分</string>
+</resources>

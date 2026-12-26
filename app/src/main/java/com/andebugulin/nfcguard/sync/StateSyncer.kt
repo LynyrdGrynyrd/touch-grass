@@ -35,6 +35,11 @@ import android.content.Context
  */
 object StateSyncer {
 
+    /** A paused session still needs its resume alarm even with no active modes. */
+    internal fun needsMonitoring(state: AppState): Boolean =
+        state.schedules.isNotEmpty() || state.timedModeReactivations.isNotEmpty() ||
+            state.modes.any { it.id in state.activeModes }
+
     /**
      * Apply side effects when no prior state is meaningful (boot,
      * watchdog, service restart). Re-schedules every per-mode alarm
@@ -97,9 +102,7 @@ object StateSyncer {
             // Keep the service alive while there's still something to wait
             // for (a schedule that might fire, or a paused mode that should
             // reactivate). Stop entirely when there is truly nothing left.
-            val keepAlive = state.schedules.isNotEmpty() ||
-                state.timedModeReactivations.isNotEmpty()
-            if (keepAlive) {
+            if (needsMonitoring(state)) {
                 AppLogger.log("SYNC", "No active modes - keeping service alive for ${state.schedules.size} schedules / ${state.timedModeReactivations.size} pending reactivations")
                 BlockerService.start(
                     context = context,

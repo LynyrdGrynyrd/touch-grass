@@ -1,0 +1,29 @@
+<resources>
+    <string name="session_space">Has reservado tiempo para ti.</string>
+    <string name="session_brief">Menos de un minuto</string>
+    <string name="session_settings">Después de tocar</string>
+    <string name="session_home">Volver al inicio</string>
+    <string name="session_home_hint">Ir a la pantalla de inicio al comenzar la sesión. Toca la pantalla para quedarte aquí.</string>
+    <string name="session_recap">Resumen de sesión</string>
+    <string name="session_recap_hint">Ver el tiempo y los intentos bloqueados al terminar el último modo.</string>
+    <string name="tap_off">Terminó %1$s</string>
+    <string name="tg_done">Listo</string>
+    <string name="tap_flower">Una flor nueva en tu prado</string>
+    <string name="tap_completed">Tu prado está en flor</string>
+    <string name="meadow_found_hare">Una liebre blanca llegó de un salto</string>
+    <string name="meadow_found_fox">Un zorrito se ha instalado en tu prado</string>
+    <string name="meadow_found_mushrooms">Han brotado setas con manchas</string>
+    <string name="meadow_found_creek">Un arroyo serpentea por tu prado</string>
+    <string name="meadow_found_bridge">Un puente con faroles cruza el arroyo</string>
+    <string name="meadow_found_sky">Arcoíris de día y auroras de noche</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d intento bloqueado</item>
+        <item quantity="many">%d de intentos bloqueados</item>
+        <item quantity="other">%d intentos bloqueados</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d sesión</item>
+        <item quantity="many">%d de sesiones</item>
+        <item quantity="other">%d sesiones</item>
+    </plurals>
+</resources>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Regole diverse</string>
+    <string name="sticker_import_any">Qualsiasi adesivo</string>
+    <string name="sticker_import_missing">Adesivo sconosciuto</string>
+    <string name="sticker_import_here">Sul telefono · %1$s</string>
+    <string name="sticker_import_file">Nel file · %1$s</string>
+    <string name="sticker_import_same_name">Stesso nome, adesivi diversi</string>
+    <string name="sticker_import_limits">Limiti di pausa diversi</string>
+    <string name="sticker_import_toggle">Azione al tocco diversa</string>
+    <string name="sticker_import_all">Mostra tutte le modalità · %1$d</string>
+    <string name="sticker_import_keep">Mantieni i miei adesivi</string>
+    <string name="sticker_import_local_note">Entrambe le opzioni conservano gli adesivi, i limiti di pausa e le azioni al tocco di questo telefono per le modalità elencate.</string>
+    <string name="sticker_import_file_note">Entrambe le opzioni usano le regole del file. Potrebbe servirti il vecchio adesivo.</string>
+    <string name="replace_title">Sostituisci adesivo</string>
+    <string name="replace_done">%1$s è pronto</string>
+    <string name="replace_done_note">Il nuovo adesivo mantiene nome e regole. Provalo qui o scegli Fine. Dopo aver chiuso, attendi un secondo prima del prossimo tocco.</string>
+    <string name="replace_test">Prova il nuovo adesivo</string>
+    <string name="replace_test_tap">Fai una prova</string>
+    <string name="replace_test_note">Allontana il telefono per un secondo e tocca il nuovo adesivo una volta. Puoi scegliere Fine in ogni momento.</string>
+    <string name="replace_test_offline">Nuovo adesivo salvato. Termina ora o provalo quando NFC sarà disponibile.</string>
+    <string name="replace_test_other">Questo è un altro adesivo</string>
+    <string name="replace_test_passed">Adesivo riconosciuto · %1$s</string>
+    <string name="replace_test_passed_note">È lo stesso adesivo che hai salvato. La sessione e il prato restano invariati. Scegli Fine e allontana il telefono per un secondo prima del prossimo tocco.</string>
+    <string name="replace_back">Fine</string>
+    <string name="replace_early">Ancora troppo vicino. Allontana il telefono per un secondo.</string>
+    <string name="replace_unreadable">ID illeggibile</string>
+    <string name="replace_original">Questo è il vecchio adesivo</string>
+    <string name="replace_safe">Questi tocchi non cambiano né la sessione né il prato.</string>
+</resources>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Las reglas son distintas</string>
+    <string name="sticker_import_any">Cualquier pegatina</string>
+    <string name="sticker_import_missing">Pegatina desconocida</string>
+    <string name="sticker_import_here">En este teléfono · %1$s</string>
+    <string name="sticker_import_file">En el archivo · %1$s</string>
+    <string name="sticker_import_same_name">Mismo nombre, distintas pegatinas</string>
+    <string name="sticker_import_limits">Cambian los límites de pausa</string>
+    <string name="sticker_import_toggle">Cambia la acción al tocar</string>
+    <string name="sticker_import_all">Ver todos los modos · %1$d</string>
+    <string name="sticker_import_keep">Conservar mis pegatinas actuales</string>
+    <string name="sticker_import_local_note">Ambas opciones conservan las pegatinas, los límites de pausa y la acción al tocar de estos modos en tu teléfono.</string>
+    <string name="sticker_import_file_note">Ambas opciones usan las reglas del archivo. Puede que vuelvas a necesitar la pegatina anterior.</string>
+    <string name="replace_title">Cambiar pegatina</string>
+    <string name="replace_done">%1$s ya está lista</string>
+    <string name="replace_done_note">Tu nueva pegatina conserva el nombre y las reglas. Pruébala aquí o pulsa Listo. Espera un segundo al salir antes de volver a tocarla.</string>
+    <string name="replace_test">Probar mi nueva pegatina</string>
+    <string name="replace_test_tap">Haz una prueba</string>
+    <string name="replace_test_note">Aleja el teléfono un segundo y toca la nueva pegatina una vez. Puedes pulsar Listo cuando quieras.</string>
+    <string name="replace_test_offline">Se guardó la nueva pegatina. Termina ahora o pruébala cuando tengas NFC.</string>
+    <string name="replace_test_other">Es otra pegatina</string>
+    <string name="replace_test_passed">Pegatina reconocida · %1$s</string>
+    <string name="replace_test_passed_note">La pegatina coincide con la guardada. Tu sesión y tu prado siguen igual. Pulsa Listo y aleja el teléfono un segundo antes del siguiente toque.</string>
+    <string name="replace_back">Listo</string>
+    <string name="replace_early">Todavía está muy cerca. Aleja el teléfono un segundo.</string>
+    <string name="replace_unreadable">No se pudo leer el identificador</string>
+    <string name="replace_original">Es la pegatina anterior</string>
+    <string name="replace_safe">Aquí los toques no cambian la sesión ni el prado.</string>
+</resources>

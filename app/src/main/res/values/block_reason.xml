@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="block_app_title" translatable="false">%s is blocked</string>
+    <string name="block_puck" translatable="false">%1$s · Tap %2$s to end</string>
+    <string name="block_untimed" translatable="false">%s · Until unlocked</string>
+    <string name="block_still_active" translatable="false">%s · Still active</string>
+    <string name="block_timer" translatable="false">%1$s · Timer ends at %2$s</string>
+    <string name="block_schedule" translatable="false">%1$s · Scheduled until %2$s</string>
+    <string name="block_not_allowed" translatable="false">This app is outside the allowed apps for these modes.</string>
+    <string name="block_multiple" translatable="false">Each of these modes needs to end or pause before you can open this app.</string>
+    <string name="block_keep_going" translatable="false">Go home to keep focusing.</string>
+    <string name="block_why" translatable="false">Why this app was blocked</string>
+</resources>

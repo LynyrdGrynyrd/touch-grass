@@ -1,0 +1,73 @@
+name: Android checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Ensure Android SDK packages are available
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" || ! -x "$tools/aapt" || ! -x "$tools/zipalign" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          fi
+      - name: Test the device preflight script with simulated ADB responses
+        run: bash scripts/test-device-preflight.sh
+      - name: Check frame and battery measurements with simulated device responses
+        run: python3 -B scripts/test_observe_device.py
+      - name: Compare matched phone samples using synthetic data
+        run: python3 -B scripts/test_compare_observations.py
+      - name: Test signed update policy with synthetic APK metadata
+        run: bash scripts/test-check-update.sh
+      - name: Run JVM tests and Android lint
+        run: >-
+          ./gradlew --init-script .github/android-ci.init.gradle.kts --continue
+          :domain:test :app:testDebugUnitTest :app:lintDebug
+      - name: Package the debug app and instrumentation APKs
+        run: >-
+          ./gradlew --init-script .github/android-ci.init.gradle.kts --stacktrace
+          :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify the local-only app has no Internet permission
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          permissions=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk")
+          if grep -Fq "android.permission.INTERNET" <<< "$permissions"; then
+            echo "::error::The packaged app requests Internet access"
+            exit 1
+          fi
+      - name: Build and inspect the unsigned release APK
+        run: |
+          ./gradlew --init-script .github/android-ci.init.gradle.kts -PtouchGrassUnsigned :app:assembleRelease
+          scripts/check-release.sh
+      - name: Collect reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reports
+          path: |
+            domain/build/reports/tests/
+            app/build/reports/tests/
+            app/build/reports/visual/
+            app/build/reports/lint-results-debug.*
+          retention-days: 7

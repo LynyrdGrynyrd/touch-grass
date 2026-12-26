@@ -1,0 +1,25 @@
+<resources>
+    <string name="session_space">自分のための時間ができました。</string>
+    <string name="session_brief">1分未満</string>
+    <string name="session_settings">タッチした後</string>
+    <string name="session_home">ホームに戻る</string>
+    <string name="session_home_hint">集中開始後にホーム画面に戻ります。ここに留まるには画面に触れてください。</string>
+    <string name="session_recap">セッションのまとめ</string>
+    <string name="session_recap_hint">最後のモードが終了したら時間とブロック回数を表示します。</string>
+    <string name="tap_off">%1$s が終了しました</string>
+    <string name="tg_done">完了</string>
+    <string name="tap_flower">草原に新しい花が咲きました</string>
+    <string name="tap_completed">草原は花盛りです</string>
+    <string name="meadow_found_hare">白い野ウサギがぴょんとやってきました</string>
+    <string name="meadow_found_fox">小さなキツネが仲間入りしました</string>
+    <string name="meadow_found_mushrooms">まだら模様のキノコが生えました</string>
+    <string name="meadow_found_creek">草原に小川が流れています</string>
+    <string name="meadow_found_bridge">小川に灯りのともる橋が架かりました</string>
+    <string name="meadow_found_sky">昼は虹、夜はオーロラ</string>
+    <plurals name="session_blocks">
+        <item quantity="other">ブロック %d 回</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="other">セッション %d 回</item>
+    </plurals>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <string name="meadow_pin_title" translatable="false">Home screen widget</string>
+    <string name="meadow_pin_add" translatable="false">Add to Home screen</string>
+    <string name="meadow_pin_hint" translatable="false">See your meadow grow without opening the app. The widget shows only focus status and flowers.</string>
+    <string name="meadow_pin_manual" translatable="false">Touch and hold a blank spot on your Home screen. Choose Widgets, then Touch Grass and Your meadow.</string>
+    <string name="meadow_pin_preview" translatable="false">Widget preview. %1$s. %2$s.</string>
+</resources>

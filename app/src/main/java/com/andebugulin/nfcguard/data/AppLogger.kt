@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -80,7 +81,7 @@ object AppLogger {
     /** Blank issue only: no device or app data in the URL. */
     fun openGitHubIssue(context: Context) {
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(GITHUB_ISSUES_URL))
+            context.startActivity(Intent(Intent.ACTION_VIEW, GITHUB_ISSUES_URL.toUri())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

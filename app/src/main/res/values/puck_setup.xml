@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tg_nfc_off">NFC is off</string>
+    <string name="tg_nfc_off_hint" translatable="false">Turn on NFC in Android settings, then come back to scan your puck.</string>
+    <string name="tg_nfc_settings">Open NFC settings</string>
+    <string name="tg_nfc_unavailable">NFC unavailable</string>
+    <string name="tg_nfc_unavailable_hint" translatable="false">This device can’t read NFC tags. You can still use modes and schedules in All controls.</string>
+    <string name="tg_nfc_recovery_hint" translatable="false">This device can’t read NFC tags. Open All controls and choose Recover access for help.</string>
+    <string name="tg_safe_first_pick" translatable="false">Start with one nonessential app. Keep your phone, messages and launcher available.</string>
+    <string name="tg_clear_search" translatable="false">Clear search</string>
+    <string name="tg_today" translatable="false">Today</string>
+    <string name="tg_elapsed" translatable="false">Mode duration</string>
+    <string name="tg_just_started" translatable="false">Just started</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="tg_hours_minutes">%1$d h %2$d min</string>
+    <string name="tg_allow_selection" translatable="false">Apps this mode allows</string>
+    <string name="tg_block_selection" translatable="false">Apps this mode blocks</string>
+    <plurals name="tg_attempts" translatable="false">
+        <item quantity="one">%d blocked attempt</item>
+        <item quantity="other">%d blocked attempts</item>
+    </plurals>
+    <string name="tg_week_counts" translatable="false">Blocked attempts over the last seven days, oldest to newest, %1$s</string>
+</resources>

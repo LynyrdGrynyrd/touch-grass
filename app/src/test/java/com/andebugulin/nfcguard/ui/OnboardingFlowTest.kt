@@ -2,15 +2,22 @@ package com.andebugulin.nfcguard.ui
 
 import android.app.Application
 import android.content.Context
+import android.provider.Settings
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
@@ -218,6 +225,56 @@ class OnboardingFlowTest {
         show(startAtPermissions = true)
         compose.onNodeWithText("PERMISSIONS").assertIsDisplayed()
         compose.onNodeWithText("GET STARTED").assertIsDisplayed()
+    }
+
+    @Test fun `closing the optional tour returns to setup without completing it`() {
+        show(startAtPermissions = true)
+        compose.onNodeWithText("Focus with a tap").assertIsDisplayed()
+        compose.onNodeWithText("Your activity stays on this device.").assertIsDisplayed()
+        compose.onNodeWithTag("tg_tour").performClick()
+        compose.onNodeWithText("APPS YOU CAN'T OPEN").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back to setup").performClick()
+        compose.onNodeWithText("PERMISSIONS").assertIsDisplayed()
+        assertTrue(needsOnboarding(app))
+        assertEquals(0, completions)
+    }
+
+    @Test fun `optional permissions never hold back the setup counter`() {
+        grantUsageAccess()
+        grantOverlayPermission()
+        shadowOf(app.getSystemService(android.os.PowerManager::class.java))
+            .setIgnoringBatteryOptimizations(app.packageName, true)
+        show(startAtPermissions = true)
+        compose.onNodeWithText("3 of 3 ready").assertIsDisplayed()
+        compose.onNodeWithText("OPTIONAL").assertExists()
+        assertTrue(needsOnboarding(app))
+    }
+
+    @Test fun `accessibility requires affirmative consent before launching Android settings`() {
+        show(startAtPermissions = true)
+        val grant = compose.onNodeWithContentDescription("GRANT ACCESSIBILITY")
+        grant.performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.onb_nfcguard_uses_androids_accessibility_api)).assertExists()
+        tap("DON'T ALLOW")
+        assertEquals(null, shadowOf(app).nextStartedActivity)
+        grant.performScrollTo().performClick()
+        tap("ALLOW")
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(app).nextStartedActivity.action)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h540dp")
+    fun `small phones keep the last setting and continue action reachable with large text`() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                MinimalistTheme {
+                    OnboardingFlow(onComplete = { completions++ }, startAtPermissions = true)
+                }
+            }
+        }
+        compose.onNodeWithText("PAUSE IF UNUSED").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("tg_get_started").assertIsDisplayed().performClick()
+        assertEquals(1, completions)
     }
 
     // ---------------- completion ----------------

@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Règles différentes</string>
+    <string name="sticker_import_any">Tout autocollant</string>
+    <string name="sticker_import_missing">Autocollant inconnu</string>
+    <string name="sticker_import_here">Sur ce téléphone · %1$s</string>
+    <string name="sticker_import_file">Dans le fichier · %1$s</string>
+    <string name="sticker_import_same_name">Même nom, autocollants différents</string>
+    <string name="sticker_import_limits">Les limites de pause diffèrent</string>
+    <string name="sticker_import_toggle">Le contact a un effet différent</string>
+    <string name="sticker_import_all">Voir tous les modes · %1$d</string>
+    <string name="sticker_import_keep">Garder mes autocollants actuels</string>
+    <string name="sticker_import_local_note">Les deux options gardent les autocollants, les limites de pause et les actions au contact de ce téléphone pour les modes indiqués.</string>
+    <string name="sticker_import_file_note">Les deux options utilisent les règles du fichier. Vous pourriez avoir besoin de votre ancien autocollant.</string>
+    <string name="replace_title">Remplacer un autocollant</string>
+    <string name="replace_done">Tout est prêt pour %1$s</string>
+    <string name="replace_done_note">Le nouvel autocollant garde le nom et les règles. Testez-le ici ou touchez Terminé. Attendez une seconde après avoir quitté cet écran avant un autre contact.</string>
+    <string name="replace_test">Tester mon nouvel autocollant</string>
+    <string name="replace_test_tap">Faites un essai</string>
+    <string name="replace_test_note">Éloignez le téléphone une seconde puis touchez le nouvel autocollant une fois. Vous pouvez choisir Terminé à tout moment.</string>
+    <string name="replace_test_offline">Le nouvel autocollant est enregistré. Terminez maintenant ou testez-le quand le NFC sera disponible.</string>
+    <string name="replace_test_other">C’est un autre autocollant</string>
+    <string name="replace_test_passed">Autocollant reconnu · %1$s</string>
+    <string name="replace_test_passed_note">Le contact correspond à l’autocollant enregistré. La session et la prairie restent intactes. Touchez Terminé et éloignez le téléphone une seconde avant le prochain contact.</string>
+    <string name="replace_back">Terminé</string>
+    <string name="replace_early">Encore trop près. Éloignez le téléphone une seconde.</string>
+    <string name="replace_unreadable">Identifiant illisible</string>
+    <string name="replace_original">C’est l’ancien autocollant</string>
+    <string name="replace_safe">Ici, les contacts ne changent ni la session ni la prairie.</string>
+</resources>

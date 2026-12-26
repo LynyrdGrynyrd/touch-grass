@@ -55,7 +55,10 @@ object ConfigManager {
             distinctIds(data.modes.map { it.id }) &&
             distinctIds(data.nfcTags.map { it.id }) &&
             distinctIds(data.schedules.map { it.id }) &&
-            data.modes.all { it.blockedApps.none(String::isBlank) && it.tagUnlockLimits.values.all { n -> n == null || n > 0 } } &&
+            data.modes.all {
+                (!it.gentle || it.blockMode == BlockMode.BLOCK_SELECTED) &&
+                    it.blockedApps.none(String::isBlank) && it.tagUnlockLimits.values.all { n -> n == null || n > 0 }
+            } &&
             data.schedules.all { schedule ->
                 val days = schedule.timeSlot.dayTimes
                 days.map { it.day }.distinct().size == days.size &&
@@ -84,16 +87,17 @@ object ConfigManager {
 
     /** Require a recognized backup shape; arbitrary text must not become an empty replacement. */
     fun readImport(content: String, isYaml: Boolean): ExportData {
-        val sections = setOf("modes", "schedules", "nfcTags")
-        val matches = if (isYaml) {
-            val headings = Regex("(?m)^(modes|schedules|nfcTags):").findAll(content)
-                .map { it.groupValues[1] }.toSet()
-            headings.containsAll(sections)
+        val data = if (isYaml) {
+            importFromYaml(content)
         } else {
-            Json.parseToJsonElement(content).jsonObject.keys.containsAll(sections)
+            val root = Json.parseToJsonElement(content).jsonObject
+            require(listOf("modes", "schedules", "nfcTags").all { root[it] is JsonArray })
+            // Never reinterpret a malformed current backup as a legacy export.
+            val version = root["version"]?.let { requireNotNull(it.jsonPrimitive.intOrNull) } ?: 1
+            require(version in 1..2)
+            if (version == 1) importFromJson(content)
+            else migrateExportData(json.decodeFromJsonElement(ExportData.serializer(), root))
         }
-        require(matches) { "Not a Touch Grass configuration export." }
-        val data = if (isYaml) importFromYaml(content) else importFromJson(content)
         require(validStructure(data)) { "Configuration data is not valid." }
         return data
     }
@@ -102,7 +106,7 @@ object ConfigManager {
 
     fun exportToJson(appState: AppState): String {
         val data = ExportData(
-            modes = appState.modes,
+            modes = appState.modes.map { it.copy(intention = "") },
             schedules = appState.schedules,
             nfcTags = appState.nfcTags
         )
@@ -143,7 +147,8 @@ object ConfigManager {
             } ?: emptyMap()
 
             Mode(id, name, blockedApps, blockMode, nfcTagId = null, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits,
-                tapToToggle = obj["tapToToggle"]?.jsonPrimitive?.booleanOrNull ?: false)
+                tapToToggle = obj["tapToToggle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                gentle = obj["gentle"]?.jsonPrimitive?.booleanOrNull ?: false)
         }
 
         val schedules = schedulesArray.map { el ->
@@ -186,10 +191,8 @@ object ConfigManager {
     /** Normalize imported data: migrate legacy fields, ensure consistent state */
     private fun migrateExportData(data: ExportData): ExportData {
         val migratedModes = data.modes.map { mode ->
-            val effectiveIds = mode.effectiveNfcTagIds
-            if (effectiveIds != mode.nfcTagIds || @Suppress("DEPRECATION") mode.nfcTagId != null) {
-                mode.copy(nfcTagId = null, nfcTagIds = effectiveIds)
-            } else mode
+            // A backup can never set the user's private reminder.
+            mode.copy(nfcTagId = null, nfcTagIds = mode.effectiveNfcTagIds, intention = "")
         }
         return data.copy(modes = migratedModes)
     }
@@ -202,7 +205,7 @@ object ConfigManager {
         val sb = StringBuilder()
         sb.appendLine("# NFCGUARD Configuration Export")
         sb.appendLine()
-        sb.appendLine("version: 1")
+        sb.appendLine("version: 2")
         sb.appendLine()
 
         // Modes
@@ -215,11 +218,12 @@ object ConfigManager {
                 sb.appendLine("    name: \"${escapeYaml(mode.name)}\"")
                 sb.appendLine("    blockMode: ${mode.blockMode.name}")
                 if (mode.tapToToggle) sb.appendLine("    tapToToggle: true")
+                if (mode.gentle) sb.appendLine("    gentle: true")
                 sb.appendLine("    nfcTagIds:")
-                if (mode.nfcTagIds.isEmpty()) {
+                if (mode.effectiveNfcTagIds.isEmpty()) {
                     sb.appendLine("      []")
                 } else {
-                    for (tagId in mode.nfcTagIds) {
+                    for (tagId in mode.effectiveNfcTagIds) {
                         sb.appendLine("      - \"${escapeYaml(tagId)}\"")
                     }
                 }
@@ -288,7 +292,20 @@ object ConfigManager {
     }
 
     fun importFromYaml(content: String): ExportData {
-        val lines = content.lines()
+        // This reader understands the block layout produced by exportToYaml.
+        // Missing sections or a truncated list must not be interpreted as an
+        // explicit empty list when the user chooses Replace.
+        val lines = content.lines().filterNot { it.isBlank() || it.trimStart().startsWith("#") }
+        val versions = lines.filter { it.startsWith("version:") }
+        require(versions.size <= 1)
+        val version = versions.singleOrNull()?.substringAfter(':')?.trim()?.toInt() ?: 1
+        require(version in 1..2)
+        for (name in listOf("modes", "schedules", "nfcTags")) {
+            val index = lines.indices.singleOrNull { lines[it].startsWith("$name:") }
+            require(index != null && lines[index].trimEnd() == "$name:")
+            val first = lines.getOrNull(index + 1)?.trim()
+            require(first == "[]" || first?.startsWith("- id:") == true)
+        }
         var i = 0
 
         fun currentLine(): String? = if (i < lines.size) lines[i].trimEnd() else null
@@ -298,7 +315,7 @@ object ConfigManager {
         fun parseQuotedString(value: String): String {
             val trimmed = value.trim()
             return if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
-                trimmed.substring(1, trimmed.length - 1).replace("\\\"", "\"").replace("\\\\", "\\")
+                json.decodeFromString<String>(trimmed)
             } else {
                 trimmed
             }
@@ -352,6 +369,7 @@ object ConfigManager {
                     var nfcTagIds = listOf<String>(); var blockedApps = listOf<String>()
                     var tagUnlockLimits = mapOf<String, Long?>()
                     var tapToToggle = false
+                    var gentle = false
                     id = parseQuotedString(trimmed.removePrefix("- id:"))
                     advance()
                     while (currentLine() != null) {
@@ -383,6 +401,10 @@ object ConfigManager {
                                 tapToToggle = mt.removePrefix("tapToToggle:").trim() == "true"
                                 advance()
                             }
+                            mt.startsWith("gentle:") -> {
+                                gentle = mt.removePrefix("gentle:").trim().toBooleanStrict()
+                                advance()
+                            }
                             mt.startsWith("tagUnlockLimits:") -> {
                                 advance()
                                 val limits = mutableMapOf<String, Long?>()
@@ -394,11 +416,11 @@ object ConfigManager {
                                         if (ll.isBlank()) { advance(); continue }
                                         if (indent(ll) < 6) break
                                         val lt = ll.trim()
-                                        val colonIdx = lt.indexOf(":")
+                                        val colonIdx = lt.lastIndexOf(":")
                                         if (colonIdx != -1) {
                                             val tid = parseQuotedString(lt.substring(0, colonIdx).trim())
                                             val valStr = lt.substring(colonIdx + 1).trim()
-                                            val limit = if (valStr == "null") null else valStr.toLongOrNull()
+                                            val limit = if (valStr == "null") null else valStr.toLong()
                                             limits[tid] = limit
                                             advance()
                                         } else {
@@ -415,7 +437,7 @@ object ConfigManager {
                             else -> advance()
                         }
                     }
-                    modes.add(Mode(id, name, blockedApps, blockMode, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle))
+                    modes.add(Mode(id, name, blockedApps, blockMode, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle, gentle = gentle))
                 } else {
                     advance()
                 }
@@ -547,10 +569,9 @@ object ConfigManager {
             }
         }
 
-        return ExportData(modes = modes, schedules = schedules, nfcTags = nfcTags)
+        return ExportData(version, modes, schedules, nfcTags)
     }
 
-    private fun escapeYaml(value: String): String {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"")
-    }
+    // JSON string escapes are valid inside double-quoted YAML scalars.
+    private fun escapeYaml(value: String): String = json.encodeToString(value).removeSurrounding("\"")
 }

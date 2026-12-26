@@ -18,6 +18,7 @@ object ScheduleTransitions {
 
         /** Schedule with the given id does not exist in state. No-op. */
         data class ScheduleNotFound(override val newState: AppState) : ScheduleActivationResult()
+        data class Skipped(override val newState: AppState) : ScheduleActivationResult()
 
         /**
          * Schedule applied. [activatedModeIds] are the modes that actually
@@ -56,10 +57,31 @@ object ScheduleTransitions {
     fun applyScheduleActivation(
         state: AppState,
         scheduleId: String,
-        now: Long
+        now: Long,
+        startDay: Long? = null,
+        timeZone: TimeZone = TimeZone.getDefault(),
+        alarmWeekday: Int? = null
     ): ScheduleActivationResult {
         val schedule = state.schedules.find { it.id == scheduleId }
             ?: return ScheduleActivationResult.ScheduleNotFound(state)
+
+        val skipped = state.skippedScheduleStarts[scheduleId].orEmpty()
+        if (skipped.isNotEmpty() || alarmWeekday != null) {
+            val moment = ScheduleClock.momentOf(now, timeZone)
+            val slot = ScheduleClock.occurrenceAt(schedule, moment.day, moment.minuteOfDay)?.slot
+            val today = ScheduleClock.localDate(now, timeZone)
+            val date = if (slot != null && slot.day != moment.day) today.minusDays(1) else today
+            if ((startDay ?: date.toEpochDay()) in skipped) return ScheduleActivationResult.Skipped(state)
+            // In-flight alarms can outlive an edit, a completed window, a time-zone
+            // change or an NFC unlock. Only the actual occurrence may start once.
+            if (alarmWeekday != null) {
+                if (slot == null || slot.day != alarmWeekday || (startDay != null && date.toEpochDay() != startDay))
+                    return ScheduleActivationResult.Skipped(state)
+                val start = ScheduleClock.onDate(date, slot.startHour * 60 + slot.startMinute, timeZone)
+                if (start > now || (state.scheduleLastStartedAt[scheduleId] ?: Long.MIN_VALUE) >= start)
+                    return ScheduleActivationResult.Skipped(state)
+            }
+        }
 
         val currentlyActive = state.modes.filter { state.activeModes.contains(it.id) }
 
@@ -112,23 +134,30 @@ object ScheduleTransitions {
         state: AppState,
         day: Int,
         minuteOfDay: Int,
-        now: Long
+        now: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
     ): List<String> = state.schedules.filter { schedule ->
         if (schedule.id in state.activeSchedules) return@filter false
         val occurrence = ScheduleClock.occurrenceAt(schedule, day, minuteOfDay)
             ?: return@filter false
 
+        val today = ScheduleClock.localDate(now, timeZone)
+        val date = if (occurrence.slot.day == day) today else today.minusDays(1)
+        if (date.toEpochDay() in state.skippedScheduleStarts[schedule.id].orEmpty()) return@filter false
+
+        // Resolve the same instant as AlarmManager. Subtracting wall-clock minutes
+        // can replay an unlocked overnight schedule when the clocks move back.
+        val slot = occurrence.slot
+        val start = ScheduleClock.onDate(date, slot.startHour * 60 + slot.startMinute, timeZone)
+        if (now < start) return@filter false
         val lastStarted = state.scheduleLastStartedAt[schedule.id]
             ?: return@filter schedule.id !in state.deactivatedSchedules
-        // Start of the occurrence's start minute; a start since then means
-        // this occurrence already ran.
-        val occurrenceStart = now - occurrence.minutesSinceStart * 60_000L - now % 60_000L
-        lastStarted < occurrenceStart
+        lastStarted < start
     }.map { it.id }
 
     /**
-     * Active schedules whose end alarm should have fired but did not: the
-     * mirror image of [missedScheduleStarts]. Apply
+     * Active or temporarily paused schedules whose end alarm should have
+     * fired but did not. Apply
      * [applyScheduleDeactivation] to each result.
      *
      * A schedule counts as missed when it has an end time, is not running
@@ -144,7 +173,10 @@ object ScheduleTransitions {
         now: Long,
         timeZone: TimeZone = TimeZone.getDefault()
     ): List<String> = state.schedules.filter { schedule ->
-        if (schedule.id !in state.activeSchedules || !schedule.hasEndTime) return@filter false
+        if (!schedule.hasEndTime) return@filter false
+        val paused = schedule.id in state.deactivatedSchedules &&
+            schedule.linkedModeIds.any { it in state.timedModeReactivations }
+        if (schedule.id !in state.activeSchedules && !paused) return@filter false
         if (ScheduleClock.isRunning(schedule, day, minuteOfDay)) return@filter false
         val lastStarted = state.scheduleLastStartedAt[schedule.id] ?: return@filter false
         schedule.timeSlot.dayTimes.any { slot ->
@@ -172,28 +204,34 @@ object ScheduleTransitions {
     }
 
     /**
-     * End a schedule. Linked modes are removed from active UNLESS they
-     * have an entry in `timedModeDeactivations` — a user-set timer
-     * takes priority over the schedule's end time.
+     * End a schedule. A user-set timer takes priority over the schedule's
+     * end time, including when that timer is paused for an NFC break.
+     * Otherwise the end also cancels the break's pending reactivation.
      *
      * The schedule itself is removed from both activeSchedules and
      * deactivatedSchedules (the schedule cycle ends cleanly either way).
      */
     fun applyScheduleDeactivation(
         state: AppState,
-        scheduleId: String
+        scheduleId: String,
+        startDay: Long? = null
     ): ScheduleDeactivationResult {
         val schedule = state.schedules.find { it.id == scheduleId }
             ?: return ScheduleDeactivationResult.ScheduleNotFound(state)
 
-        val (deactivate, keep) = schedule.linkedModeIds.partition {
-            !state.timedModeDeactivations.containsKey(it)
+        val owned = schedule.linkedModeIds.filter { ScheduleClock.endApplies(state, scheduleId, it, startDay) }
+        val (keep, deactivate) = owned.partition {
+            it in state.timedModeDeactivations ||
+                (it in state.timedModeReactivations && it in state.pausedModeRemainingMs)
         }
         val deactivateSet = deactivate.toSet()
         val keepSet = keep.toSet()
 
         val newState = state.copy(
             activeModes = state.activeModes - deactivateSet,
+            manuallyActivatedModes = state.manuallyActivatedModes - deactivateSet,
+            timedModeReactivations = state.timedModeReactivations - deactivateSet,
+            pausedModeRemainingMs = state.pausedModeRemainingMs - deactivateSet,
             activeSchedules = state.activeSchedules - scheduleId,
             deactivatedSchedules = state.deactivatedSchedules - scheduleId
         )

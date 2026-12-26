@@ -3,6 +3,8 @@ package com.andebugulin.nfcguard.ui
 import com.andebugulin.nfcguard.ActivationResult
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.DayTime
+import com.andebugulin.nfcguard.FocusRitual
+import com.andebugulin.nfcguard.RitualWindow
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.data.ConfigManager
@@ -61,8 +63,6 @@ class GuardianViewModelTest {
     }
 
     @After fun tearDown() {
-        // init starts an endless 5s polling loop on viewModelScope; leaving it
-        // alive stops the test JVM from settling.
         runCatching {
             val clear = androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("clear")
             clear.isAccessible = true
@@ -72,6 +72,73 @@ class GuardianViewModelTest {
     }
 
     // ─── modes ────────────────────────────────────────────────────────────
+
+    @Test fun `recovery leaves every tag and mode untouched when another mode starts during the wait`() {
+        vm.importConfig(ConfigManager.ExportData(2,
+            listOf(mode("m1", tagIds = listOf("a")), mode("m2")), emptyList(), listOf(tag("a", "Desk"))))
+        vm.activateMode("m1")
+        val preview = vm.appState.value
+        vm.activateMode("m2")
+        var applied: Boolean? = null
+        vm.recoverAccess(preview, setOf("a")) { applied = it }
+        assertEquals(false, applied)
+        assertEquals(setOf("m1", "m2"), vm.appState.value.activeModes)
+        assertEquals("Desk", vm.appState.value.nfcTags.single().name)
+    }
+
+    @Test fun `recovery stops requests and only forgets the reviewed tag`() {
+        vm.importConfig(ConfigManager.ExportData(2,
+            listOf(mode("m1", tagIds = listOf("a")).copy(tapToToggle = true),
+                mode("m2", tagIds = listOf("b"))), emptyList(), listOf(tag("a", "Desk"), tag("b", "Bag"))))
+        vm.activateMode("m1")
+        vm.activateMode("m2")
+        val preview = vm.appState.value
+        val completions = vm.statsLog.value.completedPuckSessions
+        var applied: Boolean? = null
+        vm.recoverAccess(preview, setOf("a")) { applied = it }
+        assertEquals(true, applied)
+        val after = vm.appState.value
+        assertTrue(after.activeModes.isEmpty())
+        assertEquals("Bag", after.nfcTags.single().name)
+        assertEquals(listOf("b"), after.modes.single { it.id == "m2" }.effectiveNfcTagIds)
+        assertFalse(after.modes.single { it.id == "m1" }.tapToToggle)
+        assertEquals(completions, vm.statsLog.value.completedPuckSessions)
+    }
+
+    @Test fun `the meadow count survives daily stats changes and older logs default to zero`() {
+        val log = kotlinx.serialization.json.Json.decodeFromString<com.andebugulin.nfcguard.StatsLog>("""{"days":{}}""")
+        assertEquals(0, log.completedPuckSessions)
+        val stats = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app)
+        val before = stats.log.value.completedPuckSessions
+        stats.recordPuckCompletion()
+        stats.recordNfcUnlock()
+        stats.recordRecovery()
+        assertEquals(before + 1, stats.log.value.completedPuckSessions)
+        val raw = app.getSharedPreferences("guardian_stats", Context.MODE_PRIVATE).getString("stats_log", null)!!
+        assertEquals(stats.log.value,
+            kotlinx.serialization.json.Json.decodeFromString<com.andebugulin.nfcguard.StatsLog>(raw))
+    }
+
+    @Test fun `saving a ritual persists both choices once and keeps the reminder out of backups`() {
+        val draft = FocusRitual("Study", "Read the private letter", listOf("example.news"),
+            RitualWindow(setOf(2, 4), 15 * 60, 16 * 60))
+        val results = mutableListOf<Boolean>()
+        vm.addRitual(draft.copy(apps = listOf(app.packageName))) { results.add(it) }
+        assertTrue(vm.appState.value.modes.isEmpty())
+        assertTrue(vm.appState.value.schedules.isEmpty())
+
+        repeat(2) { vm.addRitual(draft) { results.add(it) } }
+
+        assertEquals(listOf(false, true, false), results)
+        val saved = vm.appState.value
+        val mode = saved.modes.single()
+        assertEquals(draft.intention, mode.intention)
+        assertEquals(listOf(mode.id), saved.schedules.single().linkedModeIds)
+        assertTrue(saved.activeModes.isEmpty())
+        assertTrue(saved.activeSchedules.isEmpty())
+        assertFalse(ConfigManager.exportToJson(saved).contains(draft.intention))
+        assertFalse(ConfigManager.exportToYaml(saved).contains(draft.intention))
+    }
 
     @Test fun `addMode persists a mode`() {
         vm.addMode("Focus", listOf("com.a"))
@@ -156,6 +223,13 @@ class GuardianViewModelTest {
         vm.addMode("Old", listOf("com.old"))
         val oldId = AppStateRepository.getInstance(app).current.modes.single().id
         vm.activateMode(oldId)
+        vm.handleNfcTag("old-tag")
+        assertNotNull(vm.pendingUnlock.value)
+        kotlinx.coroutines.runBlocking {
+            AppStateRepository.getInstance(app).update {
+                it.copy(scheduleLastStartedAt = mapOf("old-schedule" to 123L))
+            }
+        }
 
         vm.importConfig(ConfigManager.ExportData(
             1, listOf(mode(id = "new", name = "New")), emptyList(), emptyList()
@@ -164,6 +238,8 @@ class GuardianViewModelTest {
         val state = AppStateRepository.getInstance(app).current
         assertEquals(listOf("new"), state.modes.map { it.id })
         assertTrue("runtime state must reset on replace", state.activeModes.isEmpty())
+        assertTrue(state.scheduleLastStartedAt.isEmpty())
+        assertNull(vm.pendingUnlock.value)
     }
 
     @Test fun `merge import replaces matching ids and appends new ones`() {
@@ -194,6 +270,19 @@ class GuardianViewModelTest {
         assertEquals("orphan tag reference must be cleaned up", listOf("real-tag"), m.nfcTagIds)
     }
 
+    @Test fun `an import cannot turn a specific sticker into any sticker by removing all references`() {
+        val existing = vm.appState.value
+        for (merge in listOf(true, false)) {
+            var accepted: Boolean? = null
+            vm.importConfig(ConfigManager.ExportData(
+                modes = listOf(mode("m1", tagIds = listOf("missing"))),
+                schedules = emptyList(), nfcTags = emptyList()
+            ), mergeMode = merge) { accepted = it }
+            assertEquals(false, accepted)
+            assertEquals(existing, vm.appState.value)
+        }
+    }
+
     // ─── schedules and tags ───────────────────────────────────────────────
 
     @Test fun `addSchedule persists it`() {
@@ -221,6 +310,22 @@ class GuardianViewModelTest {
         assertNull(vm.pendingUnlock.value)
     }
 
+    @Test fun `a second paired puck starts its mode without a wrong tag warning`() {
+        val modes = listOf("a", "b").map {
+            mode(id = it, apps = listOf("com.example.$it"), tagIds = listOf(it)).copy(tapToToggle = true)
+        }
+        vm.importConfig(ConfigManager.ExportData(2, modes, emptyList(), listOf(tag(id = "a"), tag(id = "b"))))
+        var warnings = 0
+        vm.handleNfcTag("a") { warnings++ }
+        vm.handleNfcTag("b") { warnings++ }
+        assertEquals(setOf("a", "b"), vm.appState.value.activeModes)
+        assertEquals(0, warnings)
+
+        vm.handleNfcTag("unknown") { warnings++ }
+        assertEquals(1, warnings)
+        assertNull(vm.pendingUnlock.value)
+    }
+
     @Test fun `scanning a linked tag on an active mode raises a pending unlock`() {
         vm.importConfig(ConfigManager.ExportData(
             1, listOf(mode(id = "m1", tagIds = listOf("t1"))), emptyList(), listOf(tag(id = "t1"))
@@ -244,5 +349,37 @@ class GuardianViewModelTest {
 
         assertNull(vm.pendingUnlock.value)
         assertFalse(AppStateRepository.getInstance(app).current.activeModes.contains("m1"))
+    }
+
+    @Test fun `saving a note keeps one line and a whole code point at the length limit`() {
+        val note = "A\n" + "a".repeat(117) + "🌱"
+        vm.addMode("Study", listOf("com.a"), gentle = true, intention = note + "extra")
+        val saved = vm.appState.value.modes.single()
+        assertEquals("A " + "a".repeat(117) + "🌱", saved.intention)
+        assertTrue(saved.gentle)
+        vm.updateMode(saved.id, saved.name, saved.blockedApps, BlockMode.ALLOW_SELECTED, emptyList(), gentle = true)
+        val changed = vm.appState.value.modes.single()
+        assertFalse(changed.gentle)
+        assertEquals(saved.intention, changed.intention)
+    }
+
+    @Test fun `restoring on this phone only keeps reminders for matching modes`() {
+        vm.addMode("Focus", listOf("com.a"), intention = "Read a page")
+        val local = vm.appState.value.modes.single()
+        val backup = ConfigManager.ExportData(2, listOf(local.copy(intention = "External")), emptyList(), emptyList())
+        for (merge in listOf(true, false)) {
+            vm.importConfig(backup, mergeMode = merge)
+            assertEquals("Read a page", vm.appState.value.modes.single().intention)
+        }
+        vm.importConfig(backup.copy(modes = listOf(local.copy(name = "Different"))))
+        assertEquals("", vm.appState.value.modes.single().intention)
+    }
+
+    @Test fun `a late editor save cannot make a running mode gentle`() {
+        vm.addMode("Work", listOf("com.a"))
+        val local = vm.appState.value.modes.single()
+        vm.activateMode(local.id)
+        vm.updateMode(local.id, local.name, local.blockedApps, local.blockMode, emptyList(), gentle = true)
+        assertFalse(vm.appState.value.modes.single().gentle)
     }
 }

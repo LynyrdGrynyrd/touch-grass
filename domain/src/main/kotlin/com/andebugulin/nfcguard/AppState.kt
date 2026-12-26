@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 /**
@@ -32,6 +34,7 @@ data class TimeSlot(
     fun getTimeForDay(day: Int): DayTime? = dayTimes.find { it.day == day }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Mode(
     val id: String,
@@ -43,8 +46,32 @@ data class Mode(
     val nfcTagIds: List<String> = emptyList(),
     /** tagId -> max unlock duration in minutes (null = permanent). Key "ANY" matches any tag. */
     val tagUnlockLimits: Map<String, Long?> = emptyMap(),
-    val tapToToggle: Boolean = false
+    val tapToToggle: Boolean = false,
+    /** Stored in local app state. Configuration backups always omit this private note. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val intention: String = "",
+    /** Offer one deliberate visit only for selected-app block lists. */
+    val gentle: Boolean = false
 ) {
+    companion object {
+        const val MAX_INTENTION_LENGTH = 120
+
+        /** Keep a single line and never split a surrogate pair when clipping a paste. */
+        fun intentionDraft(value: String): String = buildString {
+            var index = 0
+            var remaining = MAX_INTENTION_LENGTH
+            while (index < value.length && remaining-- > 0) {
+                val codePoint = value.codePointAt(index)
+                if (Character.isISOControl(codePoint) || codePoint == 0x2028 || codePoint == 0x2029) {
+                    append(' ')
+                } else {
+                    appendCodePoint(codePoint)
+                }
+                index += Character.charCount(codePoint)
+            }
+        }
+    }
+
     /** Resolved tag list: migrates the legacy single-tag field automatically. */
     val effectiveNfcTagIds: List<String>
         get() = if (nfcTagIds.isNotEmpty()) nfcTagIds
@@ -112,7 +139,11 @@ data class AppState(
      * [ScheduleTransitions.missedScheduleStarts] tell a start that never ran
      * from one the user has since unlocked.
      */
-    val scheduleLastStartedAt: Map<String, Long> = emptyMap()
+    val scheduleLastStartedAt: Map<String, Long> = emptyMap(),
+    /** Start of each currently active puck mode. Absent on sessions started before this field existed. */
+    val puckStartedAt: Map<String, Long> = emptyMap(),
+    /** Local start dates (epoch days) to skip once, keyed by schedule ID. Never included in a config export. */
+    val skippedScheduleStarts: Map<String, Set<Long>> = emptyMap()
 )
 
 /** Pending NFC unlock awaiting user duration choice. Not persisted; UI-only. */

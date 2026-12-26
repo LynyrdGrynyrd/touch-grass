@@ -153,6 +153,35 @@ class ConfigManagerTest {
         }
     }
 
+    @Test fun `yaml preserves multiline labels and tag IDs containing colons`() {
+        val label = "Desk\\work\n\"Focus\""
+        val state = AppState(
+            modes = listOf(mode(id = "work", name = label, tagIds = listOf("aa:bb"), limits = mapOf("aa:bb" to 5L))),
+            nfcTags = listOf(tag(id = "aa:bb", name = label))
+        )
+        val restored = ConfigManager.readImport(ConfigManager.exportToYaml(state), isYaml = true)
+        assertEquals(state.modes, restored.modes)
+        assertEquals(state.nfcTags, restored.nfcTags)
+    }
+
+    @Test fun `missing YAML lists and unsupported versions cannot be used to replace a setup`() {
+        val empty = ConfigManager.exportToYaml(AppState())
+        for (invalid in listOf(empty.substringBeforeLast("  []"), empty.replace("version: 2", "version: 9"),
+            empty.replaceFirst("  []", "  broken"), empty + "modes:\n  []")) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                ConfigManager.readImport(invalid, isYaml = true)
+            }
+        }
+        assertTrue(ConfigManager.readImport(empty.replace("version: 2", "version: 1"), true).modes.isEmpty())
+    }
+
+    @Test fun `invalid current JSON limits never fall back to permanent legacy unlocks`() {
+        val invalid = ConfigManager.exportToJson(fullState()).replace(": 30", ": \"broken\"")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ConfigManager.readImport(invalid, isYaml = false)
+        }
+    }
+
     @Test fun `duplicate ids and oversized documents are rejected`() {
         val backup = fullState()
         assertFalse(ConfigManager.validStructure(
@@ -161,6 +190,31 @@ class ConfigManagerTest {
         ))
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             ConfigManager.readBounded(java.io.StringReader("x".repeat(ConfigManager.MAX_IMPORT_CHARS + 1)))
+        }
+    }
+
+    @Test fun `gentle survives both backup formats while reminders remain device local`() {
+        val state = AppState(modes = listOf(mode().copy(gentle = true, intention = "Read a book.")))
+        val json = ConfigManager.exportToJson(state)
+        val yaml = ConfigManager.exportToYaml(state)
+        for ((text, isYaml) in listOf(json to false, yaml to true)) {
+            assertFalse(text.contains("Read a book."))
+            assertFalse(text.contains("intention"))
+            val restored = ConfigManager.readImport(text, isYaml).modes.single()
+            assertTrue(restored.gentle)
+            assertEquals("", restored.intention)
+        }
+        val modified = json.replace("\"gentle\": true", "\"gentle\": true, \"intention\": \"Not mine\"")
+        assertTrue(modified.contains("Not mine"))
+        assertEquals("", ConfigManager.readImport(modified, false).modes.single().intention)
+    }
+
+    @Test fun `a gentle allowlist is rejected on import in both formats`() {
+        val state = AppState(modes = listOf(mode(blockMode = BlockMode.ALLOW_SELECTED).copy(gentle = true)))
+        for ((text, isYaml) in listOf(ConfigManager.exportToJson(state) to false, ConfigManager.exportToYaml(state) to true)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                ConfigManager.readImport(text, isYaml)
+            }
         }
     }
 }

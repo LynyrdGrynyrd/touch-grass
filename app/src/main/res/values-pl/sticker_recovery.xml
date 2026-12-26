@@ -1,0 +1,29 @@
+<resources>
+    <string name="sticker_import_title">Różne reguły naklejek</string>
+    <string name="sticker_import_any">Dowolna naklejka</string>
+    <string name="sticker_import_missing">Nieznana naklejka</string>
+    <string name="sticker_import_here">Na telefonie · %1$s</string>
+    <string name="sticker_import_file">W pliku · %1$s</string>
+    <string name="sticker_import_same_name">Ta sama nazwa, inne naklejki</string>
+    <string name="sticker_import_limits">Inne limity przerw</string>
+    <string name="sticker_import_toggle">Inna reakcja na dotknięcie</string>
+    <string name="sticker_import_all">Pokaż wszystkie tryby · %1$d</string>
+    <string name="sticker_import_keep">Zachowaj moje naklejki</string>
+    <string name="sticker_import_local_note">Obie opcje zachowują naklejki, limity przerw i reakcje na dotknięcie z tego telefonu dla wskazanych trybów.</string>
+    <string name="sticker_import_file_note">Obie opcje użyją reguł z pliku. Może być znów potrzebna stara naklejka.</string>
+    <string name="replace_title">Wymień naklejkę</string>
+    <string name="replace_done">Gotowe · %1$s</string>
+    <string name="replace_done_note">Nowa naklejka zachowuje nazwę i reguły. Wypróbuj ją lub wybierz Gotowe. Po zamknięciu odczekaj sekundę przed kolejnym dotknięciem.</string>
+    <string name="replace_test">Sprawdź nową naklejkę</string>
+    <string name="replace_test_tap">Spróbuj dotknąć</string>
+    <string name="replace_test_note">Odsuń telefon na sekundę i dotknij nim nowej naklejki raz. W każdej chwili możesz wybrać Gotowe.</string>
+    <string name="replace_test_offline">Zapisano nową naklejkę. Zakończ teraz lub przetestuj ją, gdy NFC będzie dostępne.</string>
+    <string name="replace_test_other">To inna naklejka</string>
+    <string name="replace_test_passed">Rozpoznano · %1$s</string>
+    <string name="replace_test_passed_note">To zapisana naklejka. Sesja i łąka pozostały bez zmian. Wybierz Gotowe i odsuń telefon na sekundę przed kolejnym dotknięciem.</string>
+    <string name="replace_back">Gotowe</string>
+    <string name="replace_early">Wciąż zbyt blisko. Odsuń telefon na sekundę.</string>
+    <string name="replace_unreadable">Nie można odczytać ID</string>
+    <string name="replace_original">To stara naklejka</string>
+    <string name="replace_safe">Tutaj dotknięcia nie zmieniają sesji ani łąki.</string>
+</resources>

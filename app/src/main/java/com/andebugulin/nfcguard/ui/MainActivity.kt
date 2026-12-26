@@ -1,72 +1,79 @@
 package com.andebugulin.nfcguard.ui
 
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Bundle
+import android.os.SystemClock
+import androidx.activity.viewModels
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
-import com.andebugulin.nfcguard.Schedule
-import com.andebugulin.nfcguard.service.ForegroundDetectorService
+import com.andebugulin.nfcguard.service.BlockerService
+import com.andebugulin.nfcguard.service.watchFocusDeadlines
 import com.andebugulin.nfcguard.ui.home.HomeScreen
+import com.andebugulin.nfcguard.ui.home.LocalMeadowPreferences
+import com.andebugulin.nfcguard.ui.puck.LocalTapOptions
+import com.andebugulin.nfcguard.ui.puck.TapOptions
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowMotion
+import com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences
+import com.andebugulin.nfcguard.ui.home.SettingsDialog
 import com.andebugulin.nfcguard.ui.info.InfoScreen
 import com.andebugulin.nfcguard.ui.modes.ModesScreen
 import com.andebugulin.nfcguard.ui.modes.UnlockDurationDialog
 import com.andebugulin.nfcguard.ui.modes.UnlockModeInfo
 import com.andebugulin.nfcguard.ui.nfc.NfcTagsScreen
+import com.andebugulin.nfcguard.ui.nfc.TapCheckScreen
+import com.andebugulin.nfcguard.ui.nfc.StickerTrialScreen
+import com.andebugulin.nfcguard.ui.nfc.TapResponsesScreen
+import com.andebugulin.nfcguard.ui.puck.NfcAvailability
+import com.andebugulin.nfcguard.ui.puck.LocalTagReader
+import com.andebugulin.nfcguard.ui.puck.TapFeedbackHost
+import com.andebugulin.nfcguard.ui.home.RecoveryFlow
+import com.andebugulin.nfcguard.ui.puck.rememberNfcAvailability
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
 import com.andebugulin.nfcguard.ui.stats.StatsScreen
-
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.nfc.NfcAdapter
-import android.nfc.Tag
-import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import androidx.lifecycle.lifecycleScope
-import androidx.compose.runtime.saveable.rememberSaveable
 
 enum class Screen {
-    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO
+    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO, TAP_CHECK, TAP_RESPONSES, REPLACE_STICKER
 }
 
 class MainActivity : ComponentActivity() {
     private var nfcAdapter: NfcAdapter? = null
     private var pendingIntent: PendingIntent? = null
-    private var scannedNfcTagId = mutableStateOf<String?>(null)
-    private var wrongTagScanned = mutableStateOf(false)
+    private var readerStatus by mutableStateOf<NfcAvailability?>(null)
+    private val guardian by viewModels<GuardianViewModel>()
     var nfcRegistrationMode = mutableStateOf(false)
-
+    // The registration tests supply a simulated reader on emulators without an NFC adapter.
+    internal var tagReaderStatus by mutableStateOf<NfcAvailability?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val receivedAt = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
 
         // Initialize logger first
@@ -81,7 +88,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
 
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         pendingIntent = PendingIntent.getActivity(
             this, 0,
             Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -90,13 +96,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MinimalistTheme {
-                val viewModel: GuardianViewModel = viewModel()
-                MainNavigation(
-                    viewModel = viewModel,
-                    scannedNfcTagId = scannedNfcTagId,
-                    wrongTagScanned = wrongTagScanned,
-                    nfcRegistrationMode = nfcRegistrationMode
-                )
+                val meadow = rememberMeadowPreferences()
+                CompositionLocalProvider(
+                    LocalTapOptions provides remember { TapOptions(applicationContext) },
+                    LocalMeadowPreferences provides meadow,
+                    LocalMeadowSeason provides meadow.effectiveSeason,
+                    LocalMeadowMotion provides meadow.motion
+                ) {
+                    MainNavigation(
+                        viewModel = guardian,
+                        nfcRegistrationMode = nfcRegistrationMode,
+                        tagReaderStatus = tagReaderStatus ?: readerStatus
+                    )
+                }
             }
         }
 
@@ -104,61 +116,104 @@ class MainActivity : ComponentActivity() {
         // optional step inside the permission onboarding flow — not fired
         // blindly at launch, where it lands before the user knows what it's for.
 
-        if (savedInstanceState == null) handleNfcIntent(intent)
+        // Only cover deadlines while the UI is visible and the service is absent.
+        // The service and AlarmManager own background recovery.
+        lifecycleScope.launch(Dispatchers.Default) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                BlockerService.running.collectLatest { running ->
+                    if (!running) watchFocusDeadlines(applicationContext)
+                }
+            }
+        }
+        if (savedInstanceState == null) handleNfcIntent(intent, receivedAt)
     }
 
     override fun onNewIntent(intent: Intent?) {
+        val receivedAt = SystemClock.elapsedRealtime()
         super.onNewIntent(intent)
         setIntent(intent)
-        handleNfcIntent(intent)
+        handleNfcIntent(intent, receivedAt)
     }
 
     override fun onResume() {
         super.onResume()
-        nfcAdapter?.enableForegroundDispatch(this, pendingIntent, null, null)
+        ContextCompat.registerReceiver(this, adapterChanges,
+            IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        refreshReader()
         val state = AppStateRepository.getInstance(this).current
         com.andebugulin.nfcguard.sync.StateSyncer.reconcileRunningBlock(this, state)
     }
 
-    override fun onPause() {
-        super.onPause()
-        nfcAdapter?.disableForegroundDispatch(this)
+    override fun onStop() {
+        if (!isChangingConfigurations) guardian.taps.onBackground()
+        super.onStop()
     }
 
-    private fun handleNfcIntent(intent: Intent?) {
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        guardian.taps.stayHere()
+    }
+
+    override fun onPause() {
+        guardian.taps.stayHere()
+        unregisterReceiver(adapterChanges)
+        runCatching { nfcAdapter?.disableForegroundDispatch(this) }
+        nfcAdapter = null
+        super.onPause()
+    }
+
+    private val adapterChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshReader()
+        }
+    }
+
+    private fun refreshReader() {
+        // The NFC service can restart while the screen stays open, including from Quick Settings.
+        readerStatus = runCatching {
+            val adapter = NfcAdapter.getDefaultAdapter(this)
+            when {
+                adapter == null -> NfcAvailability.UNAVAILABLE
+                !adapter.isEnabled -> {
+                    runCatching { nfcAdapter?.disableForegroundDispatch(this) }
+                    nfcAdapter = null
+                    NfcAvailability.OFF
+                }
+                else -> {
+                    if (adapter !== nfcAdapter) adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+                    nfcAdapter = adapter
+                    NfcAvailability.READY
+                }
+            }
+        }.getOrElse {
+            nfcAdapter = null
+            AppLogger.log("NFC", "Reader unavailable")
+            NfcAvailability.UNAVAILABLE
+        }
+    }
+
+    internal fun deliverTagId(id: ByteArray?, receivedAt: Long = SystemClock.elapsedRealtime()) {
+        guardian.scans.deliver(id?.joinToString("") { "%02x".format(it) }.orEmpty(), receivedAt)
+    }
+
+    private fun handleNfcIntent(intent: Intent?, receivedAt: Long) {
         if (intent?.action == NfcAdapter.ACTION_TAG_DISCOVERED ||
             intent?.action == NfcAdapter.ACTION_TECH_DISCOVERED ||
             intent?.action == NfcAdapter.ACTION_NDEF_DISCOVERED
         ) {
-            val tag: Tag? = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG)
-            tag?.let {
-                val tagId = it.id.joinToString("") { byte -> "%02x".format(byte) }
-                android.util.Log.d("NFC_SCAN", "NFC tag received")
-                AppLogger.log("NFC", "NFC tag received")
-
-                // Check if this is a valid tag for current active modes
-                try {
-                    val appState = AppStateRepository.getInstance(this).current
-                    val activeModes = appState.modes.filter { appState.activeModes.contains(it.id) }
-                    val hasNfcLockedMode = activeModes.any { it.nfcTagIds.isNotEmpty() }
-
-                    if (hasNfcLockedMode && !nfcRegistrationMode.value) {
-                        val validTag = activeModes.any { it.nfcTagIds.contains(tagId) || it.nfcTagIds.isEmpty() || it.nfcTagIds.contains("ANY") }
-                        if (!validTag && appState.activeModes.isNotEmpty()) {
-                            // Wrong tag scanned!
-                            AppLogger.log("NFC", "Tag did not match current modes")
-                            wrongTagScanned.value = true
-                            this@MainActivity.lifecycleScope.launch {
-                                kotlinx.coroutines.delay(2000)
-                                wrongTagScanned.value = false
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("NFC_SCAN", "Error validating tag: ${e.message}")
+            val tag = runCatching {
+                IntentCompat.getParcelableExtra(intent, NfcAdapter.EXTRA_TAG, Tag::class.java)
+            }.getOrNull()
+            val id = tag?.id
+            deliverTagId(id, receivedAt)
+            // An NFC launch is consumed once. Do not retain the raw Tag in the Activity.
+            setIntent(Intent(this, MainActivity::class.java))
+            if (tag != null && id != null && id.isNotEmpty()) {
+                // Ask the controller to wait for removal. Some devices only support the software gate.
+                runCatching {
+                    // A cold launch or onNewIntent can precede onResume.
+                    (nfcAdapter ?: NfcAdapter.getDefaultAdapter(this))?.ignore(tag, 300, null, null)
                 }
-
-                scannedNfcTagId.value = tagId
             }
         }
     }
@@ -185,28 +240,76 @@ fun MinimalistTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun MainNavigation(
+internal fun MainNavigation(
     viewModel: GuardianViewModel,
-    scannedNfcTagId: MutableState<String?>,
-    wrongTagScanned: MutableState<Boolean>,
-    nfcRegistrationMode: MutableState<Boolean>
+    nfcRegistrationMode: MutableState<Boolean>,
+    tagReaderStatus: NfcAvailability? = null
 ) {
     val context = LocalContext.current
     var setupPending by rememberSaveable {
         mutableStateOf(com.andebugulin.nfcguard.ui.onboarding.needsOnboarding(context))
     }
-    // Survives rotation: a plain `remember` sent the user back to Home (and,
-    // before that, back into onboarding) on every configuration change.
-    var currentScreen by rememberSaveable { mutableStateOf(Screen.HOME) }
+    // Modes is reachable from Home, All controls, Schedules and Tags. Keep
+    // the path and the previous screen's scroll position across rotation.
+    var route by rememberSaveable { mutableStateOf(listOf(Screen.HOME)) }
+    val screenState = rememberSaveableStateHolder()
+    val currentScreen = route.last()
+    val registrationScan = remember { mutableStateOf<String?>(null) }
+    fun discardPracticeReads() {
+        viewModel.scans.discard()?.let(viewModel.practice::ignoreRead)
+    }
+    fun navigate(screen: Screen) {
+        viewModel.taps.closeFinish()
+        if (screen == Screen.TAP_RESPONSES) discardPracticeReads()
+        if (screen == Screen.TAP_CHECK) {
+            viewModel.scans.discard()
+            registrationScan.value = null
+            viewModel.practice.begin()
+            viewModel.taps.dismiss()
+        }
+        if (screen != route.last()) route = route + screen
+    }
+    fun goBack() {
+        if (route.size <= 1) return
+        if (route.last() == Screen.REPLACE_STICKER && !viewModel.closeReplacement()) return
+        if (route.last() == Screen.TAP_RESPONSES) discardPracticeReads()
+        if (route.last() == Screen.TAP_CHECK) {
+            discardPracticeReads()
+            viewModel.practice.finish(SystemClock.elapsedRealtime())
+        }
+        screenState.removeState(route.last().name)
+        route = route.dropLast(1)
+    }
     val appState by viewModel.appState.collectAsState()
     val pendingUnlock by viewModel.pendingUnlock.collectAsState()
+    val log by viewModel.statsLog.collectAsState()
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var recoveryOpen by remember { mutableStateOf(false) }
 
-    // Consume the scan even when nothing is active: it may start a toggle mode.
-    LaunchedEffect(scannedNfcTagId.value) {
-        val tagId = scannedNfcTagId.value
-        if (tagId != null && !nfcRegistrationMode.value) {
-            scannedNfcTagId.value = null
-            if (!setupPending) viewModel.handleNfcTag(tagId)
+    val completed by viewModel.taps.finish.collectAsState()
+    val clearHome = !setupPending && currentScreen == Screen.HOME && !settingsOpen && !recoveryOpen &&
+        pendingUnlock == null && !nfcRegistrationMode.value
+    val showEnd = clearHome && appState.activeModes.isEmpty() && LocalTapOptions.current?.recap != false
+    LaunchedEffect(completed, showEnd) {
+        if (!showEnd && completed != null) viewModel.taps.closeFinish()
+    }
+
+    // Consume distinct events in receipt order. Gaps use Android delivery time,
+    // even if a slow composition or service update delayed handling the scan.
+    LaunchedEffect(viewModel, nfcRegistrationMode) {
+        viewModel.scans.collect { id, now ->
+            if (setupPending) return@collect
+            val practice = viewModel.practice
+            when {
+                route.last() == Screen.REPLACE_STICKER -> viewModel.replacement.value?.read(id, now)
+                route.last() == Screen.TAP_CHECK ->
+                    practice.read(id, viewModel.appState.value.nfcTags.find { it.id == id }?.name, now)
+                route.last() == Screen.TAP_RESPONSES -> practice.ignoreRead(now)
+                practice.consumeExitEcho(now) -> Unit
+                id.isBlank() -> viewModel.taps.unreadable()
+                nfcRegistrationMode.value -> registrationScan.value = id
+                else -> viewModel.handleNfcTag(id, receivedAt = now)
+            }
         }
     }
 
@@ -217,20 +320,19 @@ fun MainNavigation(
             if (mode != null) UnlockModeInfo(id, mode.name, pending.modeLimits[id])
             else null
         }
-        UnlockDurationDialog(
-            modes = unlockModes,
-            onDismiss = { viewModel.dismissUnlock() },
-            onConfirm = { reactivateAtMillis, selectedModeIds ->
-                viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
-            }
-        )
+        // A new scan must not inherit the previous tag's duration or selected modes.
+        key(pending) {
+            UnlockDurationDialog(
+                modes = unlockModes,
+                onDismiss = { viewModel.dismissUnlock() },
+                onConfirm = { reactivateAtMillis, selectedModeIds ->
+                    viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
+                }
+            )
+        }
     }
 
-    // Back from a sub-screen returns to Home instead of exiting to the
-    // launcher. On Home, Back is left unhandled so the system exits normally.
-    BackHandler(enabled = !setupPending && currentScreen != Screen.HOME) {
-        currentScreen = Screen.HOME
-    }
+    BackHandler(enabled = !setupPending && route.size > 1, onBack = ::goBack)
 
     Box(modifier = Modifier.fillMaxSize().background(GuardianTheme.BackgroundPrimary)) {
         if (setupPending) {
@@ -241,96 +343,117 @@ fun MainNavigation(
                 challengeSeconds = challengeSeconds
             )
         } else {
-            when (currentScreen) {
-                Screen.HOME -> com.andebugulin.nfcguard.ui.puck.PuckHome(
-                    state = appState,
-                    onSetup = { currentScreen = Screen.PUCK_SETUP },
-                    onModes = { currentScreen = Screen.MODES },
-                    onControls = { currentScreen = Screen.CONTROLS }
-                )
-                Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
-                    viewModel = viewModel,
-                    state = appState,
-                    scannedTag = scannedNfcTagId,
-                    isRegistering = nfcRegistrationMode,
-                    onClose = { currentScreen = Screen.HOME }
-                )
-                Screen.CONTROLS -> HomeScreen(
-                    viewModel = viewModel,
-                    onNavigate = { screen -> currentScreen = screen }
-                )
-                Screen.MODES -> ModesScreen(
-                    viewModel = viewModel,
-                    onBack = { currentScreen = Screen.HOME },
-                    scannedNfcTagId = scannedNfcTagId,
-                    nfcRegistrationMode = nfcRegistrationMode
-                )
-                Screen.SCHEDULES -> SchedulesScreen(
-                    viewModel = viewModel,
-                    onBack = { currentScreen = Screen.HOME }
-                )
-                Screen.NFC_TAGS -> NfcTagsScreen(
-                    viewModel = viewModel,
-                    scannedNfcTagId = scannedNfcTagId,
-                    nfcRegistrationMode = nfcRegistrationMode,
-                    onBack = { currentScreen = Screen.HOME }
-                )
-                Screen.STATS -> StatsScreen(
-                    viewModel = viewModel,
-                    onBack = { currentScreen = Screen.HOME }
-                )
-                Screen.INFO -> InfoScreen(
-                    onBack = { currentScreen = Screen.HOME }
-                )
+            CompositionLocalProvider(LocalTagReader provides tagReaderStatus) {
+                screenState.SaveableStateProvider(currentScreen.name) {
+                    when (currentScreen) {
+                        Screen.HOME -> {
+                            com.andebugulin.nfcguard.ui.puck.PuckHome(
+                                state = appState,
+                                log = log,
+                                finish = completed.takeIf { showEnd },
+                                onDone = viewModel.taps::dismiss,
+                                onSetup = { navigate(Screen.PUCK_SETUP) },
+                                onModes = { navigate(Screen.MODES) },
+                                onStats = { navigate(Screen.STATS) },
+                                onSettings = { settingsOpen = true },
+                                onRecover = { recoveryOpen = true },
+                                onPractice = { navigate(Screen.TAP_CHECK) },
+                                onControls = { navigate(Screen.CONTROLS) }
+                            )
+                        }
+                        Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
+                            viewModel = viewModel,
+                            state = appState,
+                            scannedTag = registrationScan,
+                            onPractice = { navigate(Screen.TAP_CHECK) },
+                            isRegistering = nfcRegistrationMode,
+                            onReviewPermissions = { settingsOpen = true },
+                            onRecover = { recoveryOpen = true },
+                            onClose = ::goBack
+                        )
+                        Screen.CONTROLS -> HomeScreen(
+                            viewModel = viewModel,
+                            onNavigate = { screen -> if (screen == Screen.HOME) goBack() else navigate(screen) }
+                        )
+                        Screen.MODES -> ModesScreen(
+                            viewModel = viewModel,
+                            onBack = ::goBack,
+                            scannedNfcTagId = registrationScan,
+                            nfcRegistrationMode = nfcRegistrationMode
+                        )
+                        Screen.SCHEDULES -> SchedulesScreen(
+                            viewModel = viewModel,
+                            onModes = { navigate(Screen.MODES) },
+                            onBack = ::goBack
+                        )
+                        Screen.TAP_CHECK -> {
+                            val practice = viewModel.practice
+                            val reader = rememberNfcAvailability()
+                            if (practice.trial.active) {
+                                fun leaveTrial() {
+                                    discardPracticeReads()
+                                    practice.endTrial()
+                                }
+                                BackHandler(onBack = ::leaveTrial)
+                                StickerTrialScreen(practice.trial, reader, onBack = ::leaveTrial)
+                            } else {
+                                TapCheckScreen(
+                                    result = practice.result,
+                                    nfc = reader,
+                                    onReset = practice::clear,
+                                    onBack = ::goBack,
+                                    onTrial = {
+                                        discardPracticeReads()
+                                        practice.beginTrial()
+                                    },
+                                    onResponses = { navigate(Screen.TAP_RESPONSES) }
+                                )
+                            }
+                        }
+                        Screen.TAP_RESPONSES -> {
+                            val responses by viewModel.taps.responses.collectAsState()
+                            TapResponsesScreen(responses, viewModel.taps::clearResponses, ::goBack)
+                        }
+                        Screen.REPLACE_STICKER -> {
+                            val swap by viewModel.replacement.collectAsState()
+                            val duration by viewModel.challengeDurationSeconds.collectAsState()
+                            com.andebugulin.nfcguard.ui.nfc.ReplaceStickerScreen(
+                                swap, rememberNfcAvailability(), duration, ::goBack,
+                                onSave = viewModel::saveReplacement,
+                                onRefresh = viewModel::beginReplacement
+                            )
+                        }
+                        Screen.NFC_TAGS -> NfcTagsScreen(
+                            onReplace = { id ->
+                                registrationScan.value = null
+                                viewModel.beginReplacement(id)
+                                navigate(Screen.REPLACE_STICKER)
+                            },
+                            onPractice = { navigate(Screen.TAP_CHECK) },
+                            nfc = rememberNfcAvailability(),
+                            viewModel = viewModel,
+                            onModes = { navigate(Screen.MODES) },
+                            scannedNfcTagId = registrationScan,
+                            nfcRegistrationMode = nfcRegistrationMode,
+                            onBack = ::goBack
+                        )
+                        Screen.STATS -> StatsScreen(
+                            viewModel = viewModel,
+                            onBack = ::goBack
+                        )
+                        Screen.INFO -> InfoScreen(
+                            onBack = ::goBack
+                        )
+                    }
+                }
             }
-
-            // Show wrong tag feedback
-            if (wrongTagScanned.value) {
-                WrongTagFeedback()
+            if (settingsOpen) SettingsDialog(viewModel, appState, initialPermissions = true) {
+                settingsOpen = false
             }
-        }
-    }
-}
-
-@Composable
-fun WrongTagFeedback() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GuardianTheme.OverlayBackground),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = GuardianTheme.ErrorDark,
-            modifier = Modifier.padding(48.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.Default.Error,
-                    contentDescription = null,
-                    tint = GuardianTheme.TextPrimary,
-                    modifier = Modifier.size(64.dp)
-                )
-                Text(
-                    stringResource(R.string.common_wrong_tag),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GuardianTheme.TextPrimary,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    stringResource(R.string.common_this_mode_requires_a_specific),
-                    fontSize = 14.sp,
-                    color = Color(0xFFFFCCCC),
-                    textAlign = TextAlign.Center,
-                    letterSpacing = 1.sp
-                )
-            }
+            if (recoveryOpen) RecoveryFlow(viewModel, appState) { recoveryOpen = false }
+            TapFeedbackHost(viewModel.taps, log.completedPuckSessions,
+                allowHome = clearHome && LocalTapOptions.current?.returnHome == true,
+                showingFinish = showEnd && completed != null) { settingsOpen = true }
         }
     }
 }

@@ -1,54 +1,61 @@
 package com.andebugulin.nfcguard.ui.modes
 
-import com.andebugulin.nfcguard.ui.formatDuration
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.platform.LocalContext
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
-import com.andebugulin.nfcguard.ScheduleClock
-import com.andebugulin.nfcguard.ActivationResult
-import com.andebugulin.nfcguard.BlockMode
-import com.andebugulin.nfcguard.Mode
-import com.andebugulin.nfcguard.NfcTag
-import com.andebugulin.nfcguard.Schedule
-import com.andebugulin.nfcguard.ui.GrassPalette.Night
-import com.andebugulin.nfcguard.ui.GrassPalette.Panel
-import com.andebugulin.nfcguard.ui.GrassPalette.Lime
-import com.andebugulin.nfcguard.ui.GrassPalette.Cream
-import com.andebugulin.nfcguard.ui.GrassPalette.Fog
-import com.andebugulin.nfcguard.ui.GrassPalette.OnLimeMuted
-import com.andebugulin.nfcguard.ui.GuardianTheme
-import com.andebugulin.nfcguard.ui.GuardianViewModel
-import com.andebugulin.nfcguard.ui.TestTags
-import com.andebugulin.nfcguard.ui.home.HomeScreen
-
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.TextStyle
-import com.andebugulin.nfcguard.ui.components.GuardianType
-import com.andebugulin.nfcguard.ui.components.AdaptiveRow
-import com.andebugulin.nfcguard.ui.components.FitText
-import kotlinx.coroutines.launch
-import com.andebugulin.nfcguard.ui.components.ScreenHeader
-import com.andebugulin.nfcguard.ui.components.EmptyState
-import com.andebugulin.nfcguard.ui.components.GuardianButton
+import com.andebugulin.nfcguard.ActivationResult
+import com.andebugulin.nfcguard.BlockDecider
+import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.NfcTag
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.ui.BLOCK_MODE_CONFLICT_MESSAGE
-import androidx.compose.runtime.MutableState
+import com.andebugulin.nfcguard.ui.GrassPalette.Amber
+import com.andebugulin.nfcguard.ui.GrassPalette.Cream
+import com.andebugulin.nfcguard.ui.GrassPalette.Fog
+import com.andebugulin.nfcguard.ui.GrassPalette.Lime
+import com.andebugulin.nfcguard.ui.GrassPalette.Line
+import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Panel
+import com.andebugulin.nfcguard.ui.GuardianTheme
+import com.andebugulin.nfcguard.ui.remainingMinutes
+import com.andebugulin.nfcguard.ui.visibleClock
+import com.andebugulin.nfcguard.ui.GuardianViewModel
+import com.andebugulin.nfcguard.ui.TestTags
+import com.andebugulin.nfcguard.ui.components.AdaptiveRow
+import com.andebugulin.nfcguard.ui.components.ScreenHeader
+import com.andebugulin.nfcguard.ui.formatDuration
+import com.andebugulin.nfcguard.ui.home.BlockedAppsDialog
+import com.andebugulin.nfcguard.ui.puck.PuckButton
+import com.andebugulin.nfcguard.ui.puck.PuckLandscape
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,19 +71,78 @@ fun ModesScreen(
     val context = LocalContext.current
     val appState by viewModel.appState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
-    var selectedMode by remember { mutableStateOf<Mode?>(null) }
+    val listState = rememberLazyListState()
+    var choosingRitual by rememberSaveable { mutableStateOf(false) }
+    var ritual by rememberSaveable { mutableStateOf<RitualPreset?>(null) }
+    if (choosingRitual) {
+        val choice = ritual
+        if (choice == null) {
+            RitualPicker(onBack = { choosingRitual = false }, onPick = { ritual = it })
+        } else {
+            RitualEditor(choice, appState, onBack = { ritual = null }, onCreate = { draft, onResult ->
+                viewModel.addRitual(draft) { saved ->
+                    onResult(saved)
+                    if (saved) {
+                        ritual = null
+                        choosingRitual = false
+                        listState.requestScrollToItem(viewModel.appState.value.modes.size)
+                    }
+                }
+            })
+        }
+        return
+    }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var newName by rememberSaveable { mutableStateOf<String?>(null) }
+    fun closeEditor() {
+        selectedId = null
+        newName = null
+    }
     var showDeleteDialog by remember { mutableStateOf<Mode?>(null) }
     var showActivationOptionsDialog by remember { mutableStateOf<Mode?>(null) }
 
-    // Tick every 30s so timer countdowns in ModeCards stay fresh
-    var timeTick by remember { mutableStateOf(0L) }
-    LaunchedEffect(appState.timedModeDeactivations, appState.timedModeReactivations) {
-        while (appState.timedModeDeactivations.isNotEmpty() || appState.timedModeReactivations.isNotEmpty()) {
-            kotlinx.coroutines.delay(30_000)
-            timeTick = System.currentTimeMillis()
-        }
+    // A schedule, widget or NFC tap may start a mode while its editor
+    // or confirmation dialog is visible. Never keep editing a running mode.
+    val locked = appState.activeModes + appState.timedModeReactivations.keys
+    LaunchedEffect(locked) {
+        if (selectedId in locked) closeEditor()
+        if (showDeleteDialog?.id in locked) showDeleteDialog = null
+        if (showActivationOptionsDialog?.id in locked) showActivationOptionsDialog = null
     }
-    val now = timeTick.let { System.currentTimeMillis() }
+    val editing = selectedId?.let { id ->
+        newName?.let { Mode(id, it, emptyList()) } ?: appState.modes.find { it.id == id }
+    }
+    if (editing != null && editing.id !in locked) {
+        BackHandler(onBack = ::closeEditor)
+        key(editing.id) {
+            val mode = editing
+            ModeEditorScreen(
+                mode = mode,
+                availableNfcTags = appState.nfcTags,
+                allModes = appState.modes,
+                isScheduled = appState.schedules.any { mode.id in it.linkedModeIds },
+                onBack = ::closeEditor,
+                onSave = { draft ->
+                    with(draft) {
+                        if (newName != null) {
+                            viewModel.addMode(name, blockedApps, blockMode, nfcTagIds, tagUnlockLimits,
+                                tapToToggle, intention, gentle)
+                        } else {
+                            viewModel.updateMode(id, name, blockedApps, blockMode, nfcTagIds, tagUnlockLimits,
+                                tapToToggle, intention, gentle)
+                        }
+                    }
+                    closeEditor()
+                },
+                scannedNfcTagId = scannedNfcTagId,
+                nfcRegistrationMode = nfcRegistrationMode,
+                onRegisterTag = viewModel::addNfcTag
+            )
+        }
+        return
+    }
+
+    val now by visibleClock(appState)
 
     // FIX #2: Snackbar for block mode conflict feedback
     val snackbarHostState = remember { SnackbarHostState() }
@@ -101,24 +167,46 @@ fun ModesScreen(
                 .padding(paddingValues)
                 .background(Night)
         ) {
-            Column(Modifier.fillMaxSize()) {
-                ScreenHeader(title = stringResource(R.string.home_modes), onBack = onBack)
-
-                // Modes list
-                if (appState.modes.isEmpty()) {
-                    EmptyState(label = stringResource(R.string.modes_no_modes)) {
-                        GuardianButton(
-                            label = stringResource(R.string.modes_create_mode),
+            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxSize()) {
+                ScreenHeader(title = stringResource(R.string.home_modes), onBack = onBack) {
+                    if (appState.modes.isNotEmpty()) {
+                        TextButton(
                             onClick = { showAddDialog = true },
-                            modifier = Modifier.testTag(TestTags.Modes.ADD)
-                        )
+                            modifier = Modifier.testTag(TestTags.Modes.ADD).heightIn(min = 48.dp)
+                        ) {
+                            Icon(Icons.Default.Add, null, tint = Lime)
+                            Spacer(Modifier.width(4.dp))
+                            Text(actionLabel(R.string.modes_new_mode), color = Cream, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                if (appState.modes.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Surface(shape = RoundedCornerShape(28.dp), color = Panel) {
+                            Column {
+                                Column(Modifier.padding(22.dp, 22.dp, 22.dp, 6.dp)) {
+                                    Text(stringResource(R.string.mode_empty_title), color = Cream, fontSize = 30.sp,
+                                        lineHeight = 35.sp, fontWeight = FontWeight.Black)
+                                    Spacer(Modifier.height(10.dp))
+                                    Text(stringResource(R.string.mode_empty_detail), color = Fog, fontSize = 17.sp, lineHeight = 23.sp)
+                                }
+                                PuckLandscape(daylight = false)
+                            }
+                        }
+                        PuckButton(actionLabel(R.string.modes_create_mode), { showAddDialog = true },
+                            modifier = Modifier.testTag(TestTags.Modes.ADD))
+                        RitualLink { choosingRitual = true }
                     }
                 } else {
                     LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                        Modifier.fillMaxSize(), state = listState,
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        item { RitualLink { choosingRitual = true } }
                         items(appState.modes, key = { it.id }) { mode ->
                             // Compute schedule end time for this mode
                             val scheduleEndStr = ScheduleClock.modeHeldUntil(
@@ -133,37 +221,17 @@ fun ModesScreen(
                                 timedUntil = appState.timedModeDeactivations[mode.id],
                                 pausedUntil = appState.timedModeReactivations[mode.id],
                                 now = now,
-                                nfcTags = (appState.nfcTags + NfcTag("ANY", "ANY")).filter { mode.nfcTagIds.contains(it.id) },
+                                nfcTags = appState.nfcTags.filter { it.id in mode.effectiveNfcTagIds },
                                 scheduleEndTime = scheduleEndStr,
                                 onActivate = {
                                     showActivationOptionsDialog = mode
                                 },
-                                onEdit = { selectedMode = mode },
+                                onEdit = { selectedId = mode.id },
                                 onDelete = { showDeleteDialog = mode },
                                 onUnpause = { viewModel.reactivateMode(mode.id) }
                             )
                         }
 
-                        item {
-                            Button(
-                                onClick = { showAddDialog = true },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GuardianTheme.BackgroundSurface,
-                                    contentColor = GuardianTheme.ButtonSecondaryText
-                                ),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .testTag(TestTags.Modes.ADD)
-                            ) {
-                                Text(
-                                    stringResource(R.string.modes_new_mode_2),
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -176,11 +244,12 @@ fun ModesScreen(
             onDismiss = { showAddDialog = false }
         ) { name ->
             showAddDialog = false
-            selectedMode = Mode(java.util.UUID.randomUUID().toString(), name, emptyList())
+            newName = name
+            selectedId = java.util.UUID.randomUUID().toString()
         }
     }
 
-    showDeleteDialog?.let { mode ->
+    showDeleteDialog?.takeUnless { it.id in locked }?.let { mode ->
         // FIX #9: Find linked schedules to warn user
         val linkedSchedules = appState.schedules.filter { it.linkedModeIds.contains(mode.id) }
 
@@ -214,7 +283,7 @@ fun ModesScreen(
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = GuardianTheme.BackgroundSurface
@@ -314,7 +383,7 @@ fun ModesScreen(
     }
 
     // Activation Options Dialog (Feature 3)
-    showActivationOptionsDialog?.let { mode ->
+    showActivationOptionsDialog?.takeUnless { it.id in locked }?.let { mode ->
         ActivationOptionsDialog(
             mode = mode,
             hasLinkedSchedules = run {
@@ -340,28 +409,6 @@ fun ModesScreen(
         )
     }
 
-    selectedMode?.let { mode ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            ModeEditorScreen(
-                mode = mode,
-                availableNfcTags = appState.nfcTags,
-                allModes = appState.modes,
-                isScheduled = appState.schedules.any { mode.id in it.linkedModeIds },
-                onBack = { selectedMode = null },
-                onSave = { apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle ->
-                    if (appState.modes.any { it.id == mode.id }) {
-                        viewModel.updateMode(mode.id, mode.name, apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle)
-                    } else {
-                        viewModel.addMode(mode.name, apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle)
-                    }
-                    selectedMode = null
-                },
-                scannedNfcTagId = scannedNfcTagId,
-                nfcRegistrationMode = nfcRegistrationMode,
-                onRegisterTag = viewModel::addNfcTag
-            )
-        }
-    }
 }
 
 @Composable
@@ -380,201 +427,162 @@ fun ModeCard(
     onDelete: () -> Unit,
     onUnpause: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = when {
-            isActive -> Lime
-            isPaused -> GuardianTheme.Warning // Match HomeScreen yellow panel
-            else -> Panel
+    var preview by remember(mode.id) { mutableStateOf(false) }
+    val accent = if (isPaused) Amber else Lime
+    val count = mode.blockedApps.distinct().size
+    val summary = if (mode.blockMode == BlockMode.BLOCK_SELECTED) R.plurals.mode_block_summary
+        else R.plurals.mode_allow_summary
+    val tagNames = buildList {
+        addAll(nfcTags.map { it.name })
+        if ("ANY" in mode.effectiveNfcTagIds || (mode.effectiveNfcTagIds.isEmpty() && !mode.tapToToggle)) {
+            add(stringResource(R.string.mode_any_tag))
         }
+    }.joinToString(", ")
+    val lockLabel = when {
+        mode.tapToToggle && tagNames.isNotEmpty() -> stringResource(R.string.mode_toggle_tag, tagNames)
+        tagNames.isEmpty() -> stringResource(R.string.tg_review_puck)
+        else -> tagNames
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag(TestTags.Modes.card(mode.id)),
+        shape = RoundedCornerShape(24.dp),
+        color = Panel,
+        border = if (isActive || isPaused) BorderStroke(1.dp, accent.copy(alpha = .55f)) else null
     ) {
-        Column(Modifier.padding(20.dp)) {
-            // ACTIVATE / ACTIVE / PAUSED moves under the text on a narrow
-            // screen rather than squeezing the name to one word per line.
-            AdaptiveRow(main = {
-                Column {
-                    FitText(
-                        mode.name.uppercase(),
-                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
-                        color = if (isActive || isPaused) Night else Cream
-                    )
-                    Spacer(Modifier.height(4.dp))
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            AdaptiveRow(
+                modifier = Modifier.fillMaxWidth(),
+                spacing = 6.dp,
+                main = {
                     Text(
-                        stringResource(R.string.modes_card_summary, mode.blockedApps.size, stringResource(if (mode.blockMode == BlockMode.BLOCK_SELECTED) R.string.modes_block else R.string.modes_allow_only)),
-                        fontSize = 10.sp,
-                        color = if (isActive) OnLimeMuted else if (isPaused) GuardianTheme.WarningAccentDim else Fog,
-                        letterSpacing = 1.sp
+                        mode.name, color = Cream, fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp, lineHeight = 27.sp, modifier = Modifier.semantics { heading() }
                     )
-                    if (mode.tapToToggle) {
-                        Text(
-                            stringResource(R.string.touch_grass_toggle),
-                            style = GuardianType.Meta,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isActive || isPaused) Night else Lime,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    if (nfcTags.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Nfc,
-                                contentDescription = null,
-                                modifier = Modifier.size(10.dp),
-                                tint = if (isActive) OnLimeMuted else if (isPaused) GuardianTheme.WarningAccentDim else Fog
-                            )
-                            Text(
-                                stringResource(R.string.modes_linked_to, nfcTags.joinToString(", ") { it.name.uppercase() }),
-                                fontSize = 10.sp,
-                                color = if (isActive) OnLimeMuted else if (isPaused) GuardianTheme.WarningAccentDim else Fog,
-                                letterSpacing = 1.sp
-                            )
-                        }
-                    }
-
+                },
+                trailing = {
                     if (isActive || isPaused) {
-                        Spacer(Modifier.height(4.dp))
-
-                        if (isActive) {
-                            val isTimed = timedUntil != null
-                            val sourceLabel = when {
-                                isTimed -> {
-                                    val remaining = ((timedUntil ?: 0) - now) / 60000
-                                    val endCal = java.util.Calendar.getInstance().apply {
-                                        timeInMillis = timedUntil ?: 0
-                                    }
-                                    val endStr = ScheduleClock.format(endCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + endCal.get(java.util.Calendar.MINUTE))
-                                    val prefix = if (isManual) stringResource(R.string.home_manual) else stringResource(R.string.home_active)
-                                    stringResource(R.string.home_timed_label, prefix, formatDuration(remaining), endStr)
-                                }
-                                mode.tapToToggle -> stringResource(R.string.tg_mode_end_with_puck)
-                                isManual -> stringResource(R.string.modes_manual_u00b7_nfc_to_unlock)
-                                else -> {
-                                    if (scheduleEndTime != null) stringResource(R.string.home_by_schedule_until, scheduleEndTime)
-                                    else stringResource(R.string.modes_activated_by_schedule)
-                                }
-                            }
-                            val sourceIcon = when {
-                                isTimed -> Icons.Default.Timer
-                                isManual -> Icons.Default.TouchApp
-                                else -> Icons.Default.Schedule
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    sourceIcon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = GuardianTheme.OnLightSurfaceSecondaryText
-                                )
-                                Text(
-                                    sourceLabel,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GuardianTheme.OnLightSurfaceSecondaryText,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        } else if (isPaused) {
-                            val remaining = if (pausedUntil != null) ((pausedUntil - now) / 60000) else null
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.LockOpen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = Color.Black
-                                )
-                                Text(
-                                    if (remaining != null) stringResource(R.string.modes_paused_reenables_in, formatDuration(remaining)) else stringResource(R.string.modes_paused_permanently),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GuardianTheme.WarningAccentDim,
-                                    letterSpacing = 1.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }, trailing = {
-                if (!isActive && !isPaused) {
-                    Button(
-                        onClick = onActivate,
-                        modifier = Modifier.testTag(TestTags.Modes.activate(mode.id)),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Lime,
-                            contentColor = Night
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
-                    ) {
-                        Text(stringResource(R.string.modes_activate), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                } else if (isActive) {
-                    Text(
-                        stringResource(R.string.home_active),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GuardianTheme.BackgroundSurface,
-                        letterSpacing = 1.sp
-                    )
-                } else if (isPaused) {
-                    Text(
-                        stringResource(R.string.modes_paused),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = GuardianTheme.WarningAccentDim,
-                        letterSpacing = 1.sp
-                    )
-                }
-            })
-
-            if (!isActive) {
-                Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (isPaused) {
-                        TextButton(
-                            onClick = onUnpause,
-                            contentPadding = PaddingValues(0.dp)
+                        Row(
+                            Modifier.background(accent.copy(alpha = .1f), CircleShape).padding(12.dp, 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(
-                                Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = Color.Black
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(R.string.home_re_enable),
-                                fontSize = 11.sp,
-                                color = Color.Black,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
+                            Box(Modifier.size(7.dp).background(accent, CircleShape))
+                            Text(stringResource(if (isActive) R.string.home_active else R.string.modes_paused),
+                                color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                     } else {
-                        TextButton(
-                            onClick = onEdit,
-                            modifier = Modifier.testTag(TestTags.Modes.edit(mode.id))
-                        ) {
-                            Text(stringResource(R.string.modes_edit), fontSize = 11.sp, color = GuardianTheme.TextPrimary, letterSpacing = 1.sp)
-                        }
-                        TextButton(
-                            onClick = onDelete,
-                            modifier = Modifier.testTag(TestTags.Modes.delete(mode.id))
-                        ) {
-                            Text(stringResource(R.string.modes_delete), fontSize = 11.sp, color = GuardianTheme.TextSecondary, letterSpacing = 1.sp)
+                        Row {
+                            IconButton(onClick = onEdit, modifier = Modifier.testTag(TestTags.Modes.edit(mode.id))) {
+                                Icon(Icons.Default.Edit, actionLabel(R.string.modes_edit), Modifier.size(20.dp), tint = Cream)
+                            }
+                            IconButton(onClick = onDelete, modifier = Modifier.testTag(TestTags.Modes.delete(mode.id))) {
+                                Icon(Icons.Default.DeleteOutline, actionLabel(R.string.modes_delete), Modifier.size(21.dp), tint = Fog)
+                            }
                         }
                     }
                 }
+            )
+            if (mode.gentle && mode.blockMode == BlockMode.BLOCK_SELECTED) {
+                Row(
+                    Modifier.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Spa, null, Modifier.size(17.dp), tint = Lime)
+                    Text(stringResource(R.string.mode_gentle_summary), color = Lime, fontSize = 14.sp, lineHeight = 19.sp)
+                }
             }
+            Row(
+                Modifier.padding(top = 4.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.Nfc, null, Modifier.size(17.dp), tint = Fog)
+                Text(lockLabel, color = Fog, fontSize = 14.sp, lineHeight = 19.sp)
+            }
+            if (isActive || isPaused) {
+                val status = when {
+                    isPaused && pausedUntil != null -> stringResource(R.string.home_remaining,
+                        formatDuration(remainingMinutes(pausedUntil, now)))
+                    isPaused -> stringResource(R.string.modes_paused_permanently)
+                    timedUntil != null -> {
+                        val end = java.util.Calendar.getInstance().apply { timeInMillis = timedUntil }
+                        val until = ScheduleClock.format(end.get(java.util.Calendar.HOUR_OF_DAY) * 60 + end.get(java.util.Calendar.MINUTE))
+                        val prefix = stringResource(if (isManual) R.string.home_manual else R.string.home_active)
+                        stringResource(R.string.home_timed_label, prefix, formatDuration(remainingMinutes(timedUntil, now)), until)
+                    }
+                    mode.tapToToggle -> stringResource(R.string.tg_mode_end_with_puck)
+                    isManual -> stringResource(R.string.mode_end_manually)
+                    scheduleEndTime != null -> stringResource(R.string.home_by_schedule_until, scheduleEndTime)
+                    else -> stringResource(R.string.home_tap_nfc_to_unlock)
+                }
+                Row(
+                    Modifier.padding(bottom = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val icon = when {
+                        isPaused -> Icons.Default.LockOpen
+                        timedUntil != null -> Icons.Default.Timer
+                        isManual || mode.tapToToggle || scheduleEndTime == null -> Icons.Default.TouchApp
+                        else -> Icons.Default.Schedule
+                    }
+                    Icon(icon, null, Modifier.size(17.dp), tint = accent)
+                    Text(status, color = accent, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider(color = Line.copy(alpha = .65f))
+            AdaptiveRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                minMainWidth = 154.dp, spacing = 6.dp,
+                main = {
+                    Surface(
+                        color = Panel,
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = { preview = true },
+                        modifier = Modifier.testTag("mode:apps:${mode.id}")
+                    ) {
+                        Row(
+                            Modifier.heightIn(min = 48.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Apps, null, Modifier.size(19.dp), tint = Lime)
+                            Text(pluralStringResource(summary, count, count), color = Cream,
+                                fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp,
+                                modifier = Modifier.weight(1f, fill = false))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Fog)
+                        }
+                    }
+                },
+                trailing = {
+                    if (!isActive) {
+                        Button(
+                            onClick = if (isPaused) onUnpause else onActivate,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag(
+                                if (isPaused) "mode:resume:${mode.id}" else TestTags.Modes.activate(mode.id)
+                            ),
+                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Night),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isPaused) stringResource(R.string.mode_resume) else actionLabel(R.string.modes_activate),
+                                fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            )
         }
     }
+    if (preview) BlockedAppsDialog(BlockDecider.ruleFor(listOf(mode)), previewMode = mode.name) { preview = false }
+}
+
+/** Keep translated action labels intact. The original English resources are in capitals. */
+@Composable
+internal fun actionLabel(@androidx.annotation.StringRes id: Int): String {
+    val label = stringResource(id)
+    return if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "en") {
+        label.lowercase().replaceFirstChar { it.titlecase() }
+    } else label
 }

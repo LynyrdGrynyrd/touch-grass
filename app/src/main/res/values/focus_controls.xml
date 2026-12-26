@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tg_block_home" translatable="false">Go to home screen</string>
+    <string name="tg_block_fallback" translatable="false">Use your phone’s Home button or gesture to leave this app.</string>
+</resources>

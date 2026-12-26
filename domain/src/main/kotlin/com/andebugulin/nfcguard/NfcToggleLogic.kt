@@ -29,13 +29,13 @@ object NfcToggleLogic {
 
 /** Ignore duplicate Android dispatches; measure gaps with a monotonic clock. */
 class NfcScanGate(private val quietMs: Long = 950) {
-    private var lastTag: String? = null
-    private var lastAt = 0L
+    // A second puck coming into range must not reset the first puck’s quiet period.
+    // Only the short window of recently seen, configured pucks is needed.
+    private val latest = mutableMapOf<String, Long>()
 
     fun accept(tagId: String, nowMs: Long): Boolean {
-        val duplicate = lastTag == tagId && nowMs - lastAt in 0 until quietMs
-        lastTag = tagId
-        lastAt = nowMs
-        return !duplicate
+        if (latest[tagId]?.let { nowMs < it } == true) return false
+        latest.entries.removeAll { nowMs - it.value >= quietMs }
+        return latest.put(tagId, nowMs) == null
     }
 }

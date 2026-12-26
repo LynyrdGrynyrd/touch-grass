@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Cambiar «%1$s»</string>
+    <string name="replace_protected">Mantén tu sesión en marcha</string>
+    <string name="replace_protected_note">La pegatina está vinculada a un modo activo o en pausa. Antes de cambiarla, completa la comprobación de recuperación de %1$s. Tu sesión seguirá igual. Si giras la pantalla, tendrás que empezar la comprobación de nuevo.</string>
+    <string name="replace_check">Iniciar comprobación</string>
+    <string name="replace_first">Toca la nueva pegatina</string>
+    <string name="replace_first_note">No necesitas la anterior. Toca con el teléfono una pegatina sin usar, aléjalo y vuelve a tocar la misma pegatina para verificarla.</string>
+    <string name="replace_second">Un toque más</string>
+    <string name="replace_second_note">Aleja el teléfono durante un segundo entero y vuelve a tocar la misma pegatina.</string>
+    <string name="replace_in_use">Ya está emparejada</string>
+    <string name="replace_other">Las lecturas no coinciden</string>
+    <string name="replace_different_note">Prueba de nuevo con una sola pegatina sin usar. Si su identificador sigue cambiando, prueba con otra.</string>
+    <string name="replace_verified">Ambos toques coinciden</string>
+    <string name="replace_verified_note">Todo listo para transferir estos ajustes. La pegatina anterior conserva sus vínculos hasta que confirmes el cambio.</string>
+    <string name="replace_review">Qué se transferirá</string>
+    <string name="replace_spare">No hay modos vinculados. Solo se transferirá el nombre de la pegatina.</string>
+    <string name="replace_spare_done">No hay modos vinculados. Solo se ha transferido el nombre de la pegatina.</string>
+    <string name="replace_apply">Usar la nueva pegatina</string>
+    <string name="replace_cancel">Cancelar</string>
+    <string name="replace_retry">Probar otra pegatina</string>
+    <string name="replace_saving">Transfiriendo tus ajustes…</string>
+    <string name="replace_moved">Qué se ha transferido</string>
+    <string name="replace_wildcard">Los modos que aceptan cualquier pegatina seguirán aceptando la anterior.</string>
+    <string name="replace_restart">Revisa tus ajustes</string>
+    <string name="replace_stale">Algo ha cambiado durante la configuración. No se ha cambiado ninguna pegatina. Revisa los vínculos actuales antes de volver a intentarlo.</string>
+    <string name="replace_refresh">Revisar cambios</string>
+    <string name="replace_expired">Esta vista previa ya no está disponible. Revisa tu lista de pegatinas antes de volver a empezar.</string>
+    <string name="replace_unavailable">Activa NFC para verificar una nueva pegatina.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Atrás</string>
+    <string name="tg_nfc_off">NFC desactivado</string>
+    <string name="tg_nfc_settings">Abrir ajustes de NFC</string>
+    <string name="tg_nfc_unavailable">NFC no disponible</string>
+    <string name="nfc_no_reader">Este teléfono no puede leer pegatinas. Puedes seguir gestionando las etiquetas guardadas.</string>
+    <string name="tg_tag_toggle_mode">%1$s · inicia y termina la sesión</string>
+    <string name="tg_tag_unlock_mode">%1$s · solo desbloquea</string>
+    <string name="nfc_break_limit">Pausas de hasta %s</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d h</string>
+    <string name="tg_hours_minutes">%1$d h %2$d min</string>
+</resources>

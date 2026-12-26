@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.andebugulin.nfcguard.ui.schedules.ModernTimePickerDialog
@@ -81,6 +82,14 @@ class ModernTimePickerDialogTest {
         compose.onNodeWithText("SET").performClick()
 
         assertEquals(9 to 30, confirmed)
+    }
+
+    @Test fun `minute steps reach arbitrary minutes without dragging and wrap at zero`() {
+        show(hour = 23, minute = 0)
+        compose.onAllNodesWithText("00").onFirst().performClick()
+        compose.onNodeWithContentDescription("Decrease by one").performClick()
+        compose.onNodeWithText("SET").performClick()
+        assertEquals(23 to 59, confirmed)
     }
 
     @Test fun `CANCEL dismisses without confirming a time`() {

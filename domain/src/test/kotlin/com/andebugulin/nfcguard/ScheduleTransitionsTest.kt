@@ -295,7 +295,7 @@ class ScheduleTransitionsTest {
         today + minuteOfDay * 60_000L + seconds * 1_000L
 
     private fun missed(state: AppState, minuteOfDay: Int, day: Int = 1) =
-        ScheduleTransitions.missedScheduleStarts(state, day, minuteOfDay, at(minuteOfDay))
+        ScheduleTransitions.missedScheduleStarts(state, day, minuteOfDay, at(minuteOfDay), java.util.TimeZone.getTimeZone("UTC"))
 
     private val nine = 9 * 60
 

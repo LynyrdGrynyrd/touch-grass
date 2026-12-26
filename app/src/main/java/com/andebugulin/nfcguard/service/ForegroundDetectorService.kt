@@ -75,6 +75,7 @@ class ForegroundDetectorService : AccessibilityService() {
             // can return a previously-blocked app → spurious force-close.
             // The old overlay concern (overlay window triggering TYPE_WINDOW_STATE_CHANGED)
             // is moot: when accessibility is ON, we use force-close mode (no overlay).
+            if (pkg != lastDetectedPackage) BlockerService.observedWindow(pkg, packageName)
             lastDetectedPackage = pkg
             lastDetectedTime = System.currentTimeMillis()
             healIfDue(lastDetectedTime)
@@ -96,8 +97,7 @@ class ForegroundDetectorService : AccessibilityService() {
         try {
             ScheduleAlarmReceiver.catchUpMissedTransitions(this)
             val state = AppStateRepository.getInstance(this).current
-            val hasWork = state.activeModes.isNotEmpty() || state.schedules.isNotEmpty()
-            if (hasWork && !BlockerService.isRunning()) {
+            if (StateSyncer.needsMonitoring(state) && !BlockerService.isRunning()) {
                 AppLogger.log("SERVICE", "Blocker service missing on app switch, restoring")
                 StateSyncer.sync(this, state)
             }

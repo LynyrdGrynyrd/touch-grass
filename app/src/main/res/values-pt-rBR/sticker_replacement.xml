@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d s</string>
+    <string name="replace_named">Trocar “%1$s”</string>
+    <string name="replace_protected">Mantenha sua sessão em andamento</string>
+    <string name="replace_protected_note">Este adesivo está vinculado a um modo ativo ou em pausa. Antes da troca, conclua a verificação de recuperação (%1$s). Sua sessão não muda. Se você girar a tela, a verificação recomeça.</string>
+    <string name="replace_check">Iniciar verificação</string>
+    <string name="replace_first">Toque no novo adesivo</string>
+    <string name="replace_first_note">Você não precisa do adesivo antigo. Encoste o celular em um adesivo sem uso, afaste o celular e encoste de novo no mesmo adesivo para verificar.</string>
+    <string name="replace_second">Mais um toque</string>
+    <string name="replace_second_note">Afaste o celular por um segundo inteiro e encoste de novo no mesmo adesivo.</string>
+    <string name="replace_in_use">Já pareado</string>
+    <string name="replace_other">As leituras não coincidem</string>
+    <string name="replace_different_note">Tente de novo com um único adesivo sem uso. Se o ID continuar mudando, tente outro adesivo.</string>
+    <string name="replace_verified">As duas leituras coincidem</string>
+    <string name="replace_verified_note">Tudo pronto para transferir as configurações. O adesivo antigo mantém os vínculos até você confirmar.</string>
+    <string name="replace_review">O que será transferido</string>
+    <string name="replace_spare">Nenhum modo vinculado. Só o nome do adesivo será transferido.</string>
+    <string name="replace_spare_done">Nenhum modo vinculado. Só o nome do adesivo foi transferido.</string>
+    <string name="replace_apply">Usar o novo adesivo</string>
+    <string name="replace_cancel">Cancelar</string>
+    <string name="replace_retry">Testar outro adesivo</string>
+    <string name="replace_saving">Transferindo suas configurações…</string>
+    <string name="replace_moved">O que foi transferido</string>
+    <string name="replace_wildcard">Os modos que aceitam qualquer adesivo continuarão aceitando o antigo.</string>
+    <string name="replace_restart">Confira suas configurações</string>
+    <string name="replace_stale">Algo mudou durante a configuração. Nenhum adesivo foi trocado. Confira os vínculos atuais antes de tentar de novo.</string>
+    <string name="replace_refresh">Revisar alterações</string>
+    <string name="replace_expired">Esta prévia não está mais disponível. Confira a lista de adesivos antes de recomeçar.</string>
+    <string name="replace_unavailable">Ative o NFC para verificar um novo adesivo.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">Voltar</string>
+    <string name="tg_nfc_off">NFC desativado</string>
+    <string name="tg_nfc_settings">Abrir configurações de NFC</string>
+    <string name="tg_nfc_unavailable">NFC indisponível</string>
+    <string name="nfc_no_reader">Este celular não consegue ler adesivos. Você ainda pode gerenciar as etiquetas salvas.</string>
+    <string name="tg_tag_toggle_mode">%1$s · ativa e desativa o foco</string>
+    <string name="tg_tag_unlock_mode">%1$s · apenas desbloqueia</string>
+    <string name="nfc_break_limit">Pausas de até %s</string>
+    <string name="tg_minutes">%1$d min</string>
+    <string name="nfc_hours">%1$d h</string>
+    <string name="tg_hours_minutes">%1$d h %2$d min</string>
+</resources>

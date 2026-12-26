@@ -2,18 +2,14 @@ package com.andebugulin.nfcguard.ui
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -24,6 +20,7 @@ import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.schedule
+import com.andebugulin.nfcguard.ui.modes.ModeCard
 import com.andebugulin.nfcguard.ui.modes.ModesScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -75,34 +72,33 @@ class ModesScreenTest {
 
     @Test fun `offers mode creation when the list is empty`() {
         show()
-        compose.onNodeWithText("CREATE MODE").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Modes.ADD).assertIsDisplayed()
+        compose.onNodeWithText("Your first mode").assertIsDisplayed()
     }
 
     @Test fun `lists an existing mode by name`() {
         seed(mode(id = "m1", name = "Deep Work"))
         show()
-        compose.onNodeWithText("DEEP WORK").assertIsDisplayed()   // rendered .uppercase()
+        compose.onNodeWithText("Deep Work").assertIsDisplayed()
     }
 
     @Test fun `lists several modes`() {
         seed(mode(id = "m1", name = "Deep Work"), mode(id = "m2", name = "Sleep"))
         show()
-        compose.onNodeWithText("DEEP WORK").assertIsDisplayed()   // rendered .uppercase()
-        compose.onNodeWithText("SLEEP").assertIsDisplayed()
+        compose.onNodeWithText("Deep Work").assertIsDisplayed()
+        compose.onNodeWithText("Sleep").assertIsDisplayed()
     }
 
     @Test fun `shows the polarity of an allowlist mode`() {
         seed(mode(id = "m1", name = "Allowlist", blockMode = BlockMode.ALLOW_SELECTED))
         show()
-        // Rendered as one string, e.g. "1 APPS · ALLOW ONLY".
-        compose.onNodeWithText("ALLOW ONLY", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Allows only 1 app").assertIsDisplayed()
     }
 
     @Test fun `shows the polarity of a blocklist mode`() {
         seed(mode(id = "m1", name = "Blocklist", blockMode = BlockMode.BLOCK_SELECTED))
         show()
-        // "BLOCK" occurs in several nodes; the badge is enough.
-        compose.onAllNodesWithText("BLOCK", substring = true).onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Blocks 1 app").assertIsDisplayed()
     }
 
     @Test fun `marks an active mode as active`() {
@@ -110,34 +106,64 @@ class ModesScreenTest {
         vm.activateMode("m1")
         show()
         compose.onNodeWithText("ACTIVE").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Modes.edit("m1")).assertDoesNotExist()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).assertDoesNotExist()
+        compose.onNodeWithTag("mode:apps:m1").performClick()
+        compose.onNodeWithText("Apps this mode blocks").assertIsDisplayed()
+    }
+
+    @Test fun `an allow list offers an accurate read-only preview`() {
+        seed(mode(id = "m1", name = "Focus", blockMode = BlockMode.ALLOW_SELECTED))
+        show()
+        compose.onNodeWithText("Allows only 1 app").performClick()
+        compose.onNodeWithText("Apps this mode allows").assertIsDisplayed()
+        assertEquals(emptySet<String>(), vm.appState.value.activeModes)
+    }
+
+    @Test fun `resumed modes without a schedule do not claim a scheduled start`() {
+        compose.setContent {
+            MinimalistTheme {
+                ModeCard(mode("m1", "Study"), isActive = true, isManual = false, nfcTags = emptyList(),
+                    onEdit = {}, onActivate = {}, onDelete = {}, onUnpause = {})
+            }
+        }
+        compose.onNodeWithText("TAP NFC TO UNLOCK").assertIsDisplayed()
+    }
+
+    @Test fun `a break keeps editing locked and offers immediate resume`() {
+        var resumes = 0
+        compose.setContent {
+            MinimalistTheme {
+                ModeCard(mode("m1", "Study"), isActive = false, isPaused = true,
+                    now = 5_000, pausedUntil = 15_000, nfcTags = emptyList(), onEdit = {}, onActivate = {},
+                    onDelete = {}, onUnpause = { resumes++ })
+            }
+        }
+        compose.onNodeWithText("PAUSED").assertIsDisplayed()
+        compose.onNodeWithText("1M REMAINING").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Modes.edit("m1")).assertDoesNotExist()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).assertDoesNotExist()
+        compose.onNodeWithTag("mode:resume:m1").performClick()
+        assertEquals(1, resumes)
+    }
+
+    @Test fun `external activation closes an open delete confirmation`() {
+        seed(mode(id = "m1", name = "Study"))
+        show()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).performClick()
+        compose.onNodeWithTag(TestTags.Modes.DELETE_CONFIRM).assertIsDisplayed()
+        compose.runOnIdle { vm.activateMode("m1") }
+        compose.onNodeWithTag(TestTags.Modes.DELETE_CONFIRM).assertDoesNotExist()
+        compose.onNodeWithText("ACTIVE").assertIsDisplayed()
     }
 
     @Test fun `back navigates away`() {
         var backs = 0
         seed(mode(id = "m1", name = "Deep Work"))
         show(onBack = { backs++ })
-        compose.onNodeWithText("MODES").assertIsDisplayed()
-        assertEquals(0, backs)
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, backs)
     }
-
-    // ---------------- dialog branches ----------------
-    //
-    // The suites above assert each screen renders and its primary controls
-    // work. The create/edit/delete dialogs and their validation were the
-    // "largely unexercised" gap in TESTS.md.
-    //
-    // Two mechanics these need:
-    //
-    //  - **Dialogs holding a text field never reach idle.** The field's cursor
-    //    blink is an endless animation, so the auto-advancing clock spins until
-    //    Espresso throws AppNotIdleException. Same fix as HomeScreen's endless
-    //    LaunchedEffect loops: drive the clock by hand.
-    //  - **The add-mode button has two forms.** "CREATE MODE" in the empty
-    //    state, "+ NEW MODE" at the foot of the list once modes exist — and the
-    //    latter is below the fold in a LazyColumn.
-    //  - Dialog controls are matched with `isDialog()` because their labels are
-    //    reused by the screen behind them: the mode card's own DELETE sits
-    //    under the delete dialog's DELETE.
 
     // A dialog containing an OutlinedTextField never reaches idle under
     // Robolectric — Compose spins recomposing until Espresso gives up with
@@ -168,7 +194,7 @@ class ModesScreenTest {
             emptyList()
         ))
         show()
-        compose.onNodeWithText("DELETE").performClick()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).performClick()
 
         compose.onNodeWithText("LINKED SCHEDULES AFFECTED:").assertIsDisplayed()
         compose.onAllNodesWithText("WORK HOURS", substring = true).onFirst().assertIsDisplayed()
@@ -177,7 +203,7 @@ class ModesScreenTest {
     @Test fun `confirming the delete dialog removes the mode`() {
         seed(mode(id = "m1", name = "Deep Work"))
         show()
-        compose.onNodeWithText("DELETE").performClick()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).performClick()
 
         inDialog("DELETE").performClick()
 
@@ -187,7 +213,7 @@ class ModesScreenTest {
     @Test fun `cancelling the delete dialog keeps the mode`() {
         seed(mode(id = "m1", name = "Deep Work"))
         show()
-        compose.onNodeWithText("DELETE").performClick()
+        compose.onNodeWithTag(TestTags.Modes.delete("m1")).performClick()
 
         inDialog("CANCEL").performClick()
 
@@ -197,7 +223,7 @@ class ModesScreenTest {
     @Test fun `activating offers both an NFC-held and a timed option`() {
         seed(mode(id = "m1", name = "Deep Work"))
         showManualClock()
-        compose.onNodeWithText("ACTIVATE").performClick()
+        compose.onNodeWithTag(TestTags.Modes.activate("m1")).performClick()
         settle()
 
         compose.onNodeWithText("UNTIL NFC TAG").assertIsDisplayed()
@@ -207,7 +233,7 @@ class ModesScreenTest {
     @Test fun `the activation dialog does not activate anything until confirmed`() {
         seed(mode(id = "m1", name = "Deep Work"))
         showManualClock()
-        compose.onNodeWithText("ACTIVATE").performClick()
+        compose.onNodeWithTag(TestTags.Modes.activate("m1")).performClick()
         settle()
 
         assertEquals(emptySet<String>(), vm.appState.value.activeModes)

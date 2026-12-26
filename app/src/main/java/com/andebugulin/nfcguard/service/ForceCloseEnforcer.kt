@@ -27,17 +27,22 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
     private var lastClosedApp: String? = null
     private var lastCloseTime: Long = 0L
+    private var lastHomeAccepted = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    override suspend fun block(packageName: String) {
-        val now = System.currentTimeMillis()
+    override suspend fun block(packageName: String): Boolean = block(packageName) { false }
+
+    internal fun block(packageName: String, gentle: () -> Boolean): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
         if (lastClosedApp == packageName && (now - lastCloseTime) < COOLDOWN_MS) {
             android.util.Log.d(TAG, "Cooldown active for $packageName, skipping")
-            return
+            // Suppress duplicate launches without turning a failed launch into success.
+            return lastHomeAccepted
         }
-        forceClose(packageName)
+        lastHomeAccepted = forceClose(packageName, gentle())
         lastClosedApp = packageName
         lastCloseTime = now
+        return lastHomeAccepted
     }
 
     override suspend fun onAllowed(currentApp: String, isLauncher: Boolean) {
@@ -59,7 +64,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
         // Nothing to release
     }
 
-    private fun forceClose(packageName: String) {
+    private fun forceClose(packageName: String, gentle: Boolean): Boolean {
         android.util.Log.d(TAG, "FORCE-CLOSING: $packageName")
         AppLogger.log("SERVICE", "FORCE-CLOSE: $packageName")
 
@@ -80,6 +85,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
                 android.util.Log.d(TAG, "Sent HOME via Intent fallback")
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Failed to launch home: ${e.message}")
+                return false
             }
         }
 
@@ -101,13 +107,14 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
             try {
                 android.widget.Toast.makeText(
                     context,
-                    context.getString(R.string.tg_block_toast),
+                    context.getString(if (gentle) R.string.gentle_visit_toast else R.string.tg_block_toast),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Toast failed: ${e.message}")
             }
         }
+        return true
     }
 
     private companion object {

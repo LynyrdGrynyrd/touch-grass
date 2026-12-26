@@ -3,7 +3,9 @@ package com.andebugulin.nfcguard.service
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.PowerManager
+import android.view.WindowManager.LayoutParams
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,10 +35,19 @@ class BlockerServiceScreenGateTest {
         shadowOf(pm).setIsInteractive(interactive)
         shadowOf(km).setKeyguardLocked(locked)
 
-        val service = Robolectric.buildService(BlockerService::class.java).create().get()
-        val method = BlockerService::class.java.getDeclaredMethod("isScreenUsable")
-        method.isAccessible = true
-        return method.invoke(service) as Boolean
+        val controller = Robolectric.buildService(BlockerService::class.java).create()
+        try {
+            return controller.get().isScreenUsable()
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun `the overlay cannot hold the display awake or show over the lock screen`() {
+        val params = OverlayEnforcer(context) {}.windowParams()
+        assertEquals(LayoutParams.TYPE_APPLICATION_OVERLAY, params.type)
+        assertEquals(0, params.flags and (LayoutParams.FLAG_KEEP_SCREEN_ON or LayoutParams.FLAG_SHOW_WHEN_LOCKED))
     }
 
     @Test fun `enforces while the screen is on and unlocked`() {

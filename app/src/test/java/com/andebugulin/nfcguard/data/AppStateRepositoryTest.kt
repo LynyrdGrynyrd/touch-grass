@@ -55,6 +55,36 @@ class AppStateRepositoryTest {
         assertEquals("m9", reloaded.current.modes.single().id)
     }
 
+    @Test fun `puck clock survives edits and process death and ends with the session`() = runTest {
+        val repo = AppStateRepository.getInstance(context)
+        val modes = listOf("a", "b").map { mode(id = it).copy(tapToToggle = true) }
+        val active = repo.update { it.copy(modes = modes, activeModes = setOf("a")) }
+        val start = active.puckStartedAt.getValue("a")
+        assertTrue(start > 0)
+        repo.updateWith { it.copy(activeModes = setOf("a", "b")) to Unit }
+
+        resetAppStateRepository()
+        val reloaded = AppStateRepository.getInstance(context)
+        assertEquals(setOf("a", "b"), reloaded.current.puckStartedAt.keys)
+        assertEquals(start, reloaded.current.puckStartedAt["a"])
+        assertTrue("runtime clocks must stay out of backups",
+            !ConfigManager.exportToJson(reloaded.current).contains("puckStartedAt"))
+
+        reloaded.update { it.copy(activeModes = setOf("b")) }
+        assertEquals(setOf("b"), reloaded.current.puckStartedAt.keys)
+        reloaded.updateWith { it.copy(activeModes = emptySet()) to Unit }
+        assertTrue(reloaded.current.puckStartedAt.isEmpty())
+    }
+
+    @Test fun `older active sessions do not get made up start times`() = runTest {
+        seedPersistedState(context, """
+            {"modes":[{"id":"old","name":"Study","blockedApps":[],"tapToToggle":true}],"activeModes":["old"]}
+        """.trimIndent())
+        val repo = AppStateRepository.getInstance(context)
+        repo.update { it.copy(manuallyActivatedModes = setOf("old")) }
+        assertTrue(repo.current.puckStartedAt.isEmpty())
+    }
+
     @Test fun `writing an identical state is a silent no-op`() = runTest {
         val repo = AppStateRepository.getInstance(context)
         repo.update { it }   // transform returns the same value
@@ -129,5 +159,23 @@ class AppStateRepositoryTest {
             {"modes":[],"somethingFromTheFuture":42}
         """.trimIndent())
         assertEquals(0, AppStateRepository.getInstance(context).current.modes.size)
+    }
+
+    @Test fun `older modes default to strict and local edits survive process restart`() = runTest {
+        seedPersistedState(context, """{"modes":[{"id":"a","name":"Books","blockedApps":["reader"]}]}""")
+        val repo = AppStateRepository.getInstance(context)
+        val original = repo.current.modes.single()
+        assertEquals(false, original.gentle)
+        assertEquals("", original.intention)
+        val edited = original.copy(gentle = true, intention = "Read a chapter")
+        repo.update { it.copy(modes = listOf(edited)) }
+        resetAppStateRepository()
+        assertEquals(edited, AppStateRepository.getInstance(context).current.modes.single())
+    }
+
+    @Test fun `a malformed local file cannot send a note to the log`() {
+        seedPersistedState(context, """{"modes":[{"intention":"private-note-123","gentle":BAD}]}""")
+        AppStateRepository.getInstance(context)
+        assertTrue(!AppLogger.getLogText().contains("private-note-123"))
     }
 }

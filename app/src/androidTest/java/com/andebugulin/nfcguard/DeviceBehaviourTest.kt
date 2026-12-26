@@ -57,7 +57,7 @@ class DeviceBehaviourTest {
 
     @Test fun accessibilityServiceIsEnabledInSettings() {
         assertTrue(
-            "enable NFCGUARD under Settings > Accessibility",
+            "enable Touch Grass under Settings > Accessibility",
             ForegroundDetectorService.isEnabled(context)
         )
     }

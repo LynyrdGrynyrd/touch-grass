@@ -1,0 +1,30 @@
+<resources>
+    <string name="meadow_bloom" translatable="false">Full bloom</string>
+    <string name="meadow_mushrooms" translatable="false">Spotted mushrooms</string>
+    <string name="meadow_creek" translatable="false">A winding creek</string>
+    <string name="meadow_fox" translatable="false">A curious fox</string>
+    <string name="meadow_fox_night" translatable="false">A sleepy fox</string>
+    <string name="meadow_bridge" translatable="false">Lantern bridge</string>
+    <string name="meadow_rainbow" translatable="false">A rainbow</string>
+    <string name="meadow_aurora" translatable="false">Northern lights</string>
+    <string name="meadow_found_mushrooms">Spotted mushrooms have sprung up</string>
+    <string name="meadow_found_creek">A creek now winds through your meadow</string>
+    <string name="meadow_found_hare">A white hare hopped in</string>
+    <string name="meadow_found_fox">A little fox has moved in</string>
+    <string name="meadow_found_bridge">A lantern bridge spans your creek</string>
+    <string name="meadow_found_sky">Rainbows by day, northern lights by night</string>
+    <string name="meadow_preview_previous" translatable="false">Previous milestone</string>
+    <string name="meadow_preview_next" translatable="false">Next milestone</string>
+    <plurals name="meadow_preview_count" translatable="false">
+        <item quantity="one">Preview · %d session</item>
+        <item quantity="other">Preview · %d sessions</item>
+    </plurals>
+    <string name="meadow_progress_hint" translatable="false">Puck sessions grow your meadow. Preview any milestone. Nothing fades when you take a break.</string>
+    <plurals name="meadow_progress_total" translatable="false">
+        <item quantity="one">%d puck session completed. Preview any milestone. Nothing fades when you take a break.</item>
+        <item quantity="other">%d puck sessions completed. Preview any milestone. Nothing fades when you take a break.</item>
+    </plurals>
+    <string name="meadow_art" translatable="false">Your meadow. %1$s.</string>
+    <string name="meadow_preview_art" translatable="false">%1$s. %2$s.</string>
+    <string name="meadow_announce_discovery" translatable="false">%1$s. %2$s. %3$s. Open Touch Grass.</string>
+</resources>

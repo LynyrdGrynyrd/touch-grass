@@ -1,0 +1,31 @@
+<resources>
+    <string name="session_space">Время для себя.</string>
+    <string name="session_brief">Меньше минуты</string>
+    <string name="session_settings">После касания</string>
+    <string name="session_home">На главный экран</string>
+    <string name="session_home_hint">Вернуться на главный экран после начала сеанса. Коснитесь экрана, чтобы остаться здесь.</string>
+    <string name="session_recap">Итоги сеанса</string>
+    <string name="session_recap_hint">Показывать время и заблокированные попытки после завершения последнего режима.</string>
+    <string name="tap_off">Режим «%1$s» завершён</string>
+    <string name="tg_done">Готово</string>
+    <string name="tap_flower">Новый цветок на лугу</string>
+    <string name="tap_completed">Ваш луг цветёт</string>
+    <string name="meadow_found_hare">На луг прискакал белый заяц</string>
+    <string name="meadow_found_fox">На лугу поселился лисёнок</string>
+    <string name="meadow_found_mushrooms">Выросли пятнистые грибы</string>
+    <string name="meadow_found_creek">По лугу вьётся ручей</string>
+    <string name="meadow_found_bridge">Через ручей перекинут мостик с фонарями</string>
+    <string name="meadow_found_sky">Днём радуга, ночью северное сияние</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d попытка заблокирована</item>
+        <item quantity="few">%d попытки заблокированы</item>
+        <item quantity="many">%d попыток заблокировано</item>
+        <item quantity="other">%d попыток заблокировано</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d сеанс</item>
+        <item quantity="few">%d сеанса</item>
+        <item quantity="many">%d сеансов</item>
+        <item quantity="other">%d сеансов</item>
+    </plurals>
+</resources>

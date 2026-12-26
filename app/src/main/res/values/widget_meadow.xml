@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="meadow_widget_label" translatable="false">Your meadow</string>
+    <string name="meadow_widget_description" translatable="false">See your focus status and the flowers you’ve grown. Tap to open Touch Grass.</string>
+    <string name="meadow_widget_on" translatable="false">Focus on</string>
+    <string name="meadow_widget_off" translatable="false">Focus off</string>
+    <string name="meadow_widget_check" translatable="false">Checking</string>
+    <string name="meadow_widget_access" translatable="false">Set up</string>
+    <string name="meadow_widget_announce" translatable="false">%1$s. %2$s in your meadow. Open Touch Grass.</string>
+    <plurals name="meadow_widget_flowers" translatable="false">
+        <item quantity="one">%d flower</item>
+        <item quantity="other">%d flowers</item>
+    </plurals>
+</resources>

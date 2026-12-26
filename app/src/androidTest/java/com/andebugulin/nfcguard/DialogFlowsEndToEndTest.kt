@@ -91,14 +91,14 @@ class DialogFlowsEndToEndTest {
     // ---------------- tag registration dialog ----------------
 
     @Test fun registrationCannotBeConfirmedBeforeATagIsPresented() {
-        harness.launch()
+        harness.launchWithTagReader()
         HomeRobot(compose).openNfcTags().beginRegistration().assertCannotRegister()
     }
 
     @Test fun anAlreadyRegisteredTagIsRefused() {
         assumeMockTags()
         harness.seedConfig(tags = listOf(tag(id = tagId, name = "Desk key")))
-        harness.launch()
+        harness.launchWithTagReader()
 
         HomeRobot(compose).openNfcTags().beginRegistration()
         harness.tapNfcTag(tagId)
@@ -110,7 +110,7 @@ class DialogFlowsEndToEndTest {
     @Test fun aDuplicateTagNameIsRefused() {
         assumeMockTags()
         harness.seedConfig(tags = listOf(tag(id = "0badbeef", name = "Desk key")))
-        harness.launch()
+        harness.launchWithTagReader()
 
         HomeRobot(compose).openNfcTags().beginRegistration()
         harness.tapNfcTag(tagId)
@@ -120,7 +120,7 @@ class DialogFlowsEndToEndTest {
 
     @Test fun cancellingRegistrationStoresNothing() {
         assumeMockTags()
-        harness.launch()
+        harness.launchWithTagReader()
 
         HomeRobot(compose).openNfcTags().beginRegistration()
         harness.tapNfcTag(tagId)

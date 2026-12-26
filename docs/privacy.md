@@ -1,9 +1,25 @@
 # Touch Grass privacy notes
 
-Touch Grass is a locally running Android focus app. It has no account, advertising, analytics integration or Internet permission. It reads NFC tag identifiers and uses device permissions to detect and block selected apps. Modes, tags, schedules, runtime state and statistics are stored locally. Explicit config exports can include app and tag identifiers and should be kept private.
+Touch Grass is a locally running Android focus app. It has no account, advertising, analytics integration or Internet permission. It reads NFC tag identifiers and uses device permissions to detect and block selected apps. Modes, tags, schedules, runtime state and statistics are stored locally. For each active puck, the app keeps its start time locally to display elapsed time. Turning off that mode clears the start time. Configuration exports omit these timestamps and statistics. Exports can include app and tag identifiers and should be kept private.
+
+A personal reminder is part of a mode on this phone. Anyone who can see the blocking screen or the recent block card can read it. JSON and YAML configuration exports omit the reminder and include the Gentle focus choice. The app holds the current pause or visit in memory. The recent block is cleared on lock. Weekly reflections use the existing activity totals and store no written responses.
+
+Tap check uses the NFC reader position Android provides when available. Practice compares sticker IDs in memory. The optional 10-tap check compares both placements against the first readable sticker and counts misses you report. Leaving the test clears its comparison. Practice adds no saved tag, focus session or scan history.
+
+Sticker replacement compares two scans in memory. Only confirmation updates the registered ID and linked rules. A later configuration export includes that new ID. Older exports can still contain the previous ID. One-time schedule skips stay in the local runtime state. Meadow discoveries come from the existing completion total.
+
+Tap response keeps up to 20 recent puck requests in the app’s memory. Each entry contains a start or stop, a duration and the outcome. There are no dates, sticker IDs, names or app lists in these entries. You can clear them without changing focus or meadow progress. Neither the comparison nor the response list goes into exports, shared diagnostics or disk storage.
+
+Meadow style stores season and motion choices on this device. Calendar mode uses the month and never requests location. Neither preference is included in configuration exports.
+
+The optional Your meadow widget shares focus status and a flower count with the Android launcher. It shows up to twelve flowers. The separate mode control widget can also display mode names.
 
 Android backup and device transfer rules exclude app configuration, stats and legacy diagnostics. New diagnostic events use a bounded in-memory buffer; old on-disk logs from earlier versions may remain until the user clears them. The diagnostic share feature previews a technical summary without tag IDs, app lists, schedule names or raw logs. Sharing a summary or export is a user action; the destination you choose can have its own privacy practices. Tapping GitHub opens an external browser with no diagnostic data in the URL.
 
 Permissions include usage access for foreground app detection, overlay or accessibility for enforcement, NFC for tag reading, foreground service and battery settings for monitoring, notifications, and alarms/reboot support for schedules. The app is a voluntary focus aid, not a security product.
 
 Report privacy issues through the Touch Grass repository; please do not attach sensitive config or raw logs.
+
+The optional Return to Home setting and session summary choice stay on the phone. The finish card uses the recorded start time and, when available, differences between daily attempt totals captured in memory. It lists no apps. If the baseline is missing after a restart, the count is omitted. Leaving the app clears the card. The sticker practice step after replacement never records a session or saves an additional sticker.
+
+Discovery journal uses the existing completion count. Local time adds morning dew and evening fireflies without location access. Move your meadow is manual and optional. The code represents a number with check digits to catch typing errors. Anyone who sees it can read the count. It carries no identity, activity dates, app lists, reminders, device or sticker information. A code can be reused. It is not proof of activity. Confirming a transfer keeps the higher count. It never combines statistics. The existing configuration backup still excludes progress.

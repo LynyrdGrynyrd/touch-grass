@@ -6,6 +6,7 @@ import com.andebugulin.nfcguard.sync.StateSyncer
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,14 +49,28 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * is written (silent no-op).
      */
     suspend fun update(transform: (AppState) -> AppState): AppState = writeMutex.withLock {
-        val previous = _state.value
-        val next = transform(previous)
-        if (next != previous) {
-            _state.value = next
-            prefs.edit().putString(APP_STATE_KEY, json.encodeToString(next)).apply()
-            StateSyncer.sync(appContext, oldState = previous, newState = next)
+        persist(transform(current))
+    }
+
+    // All activation paths (including the widget) use the same clock. Store no
+    // history after a mode stops and never invent a start for a legacy session.
+    private fun persist(candidate: AppState): AppState {
+        val previous = current
+        if (candidate == previous) return previous
+
+        val starts = buildMap {
+            for (mode in candidate.modes) {
+                if (!mode.tapToToggle || mode.id !in candidate.activeModes) continue
+                val start = if (mode.id !in previous.activeModes) System.currentTimeMillis()
+                    else previous.puckStartedAt[mode.id] ?: continue
+                put(mode.id, start)
+            }
         }
-        next
+        val next = if (candidate.puckStartedAt == starts) candidate else candidate.copy(puckStartedAt = starts)
+        _state.value = next
+        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(next)) }
+        StateSyncer.sync(appContext, oldState = previous, newState = next)
+        return next
     }
 
     /**
@@ -68,13 +83,8 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * and the no-op equality short-circuit are the same as [update].
      */
     suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = writeMutex.withLock {
-        val previous = _state.value
-        val (next, returned) = transform(previous)
-        if (next != previous) {
-            _state.value = next
-            prefs.edit().putString(APP_STATE_KEY, json.encodeToString(next)).apply()
-            StateSyncer.sync(appContext, oldState = previous, newState = next)
-        }
+        val (next, returned) = transform(current)
+        persist(next)
         returned
     }
 
@@ -97,7 +107,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
         val decoded = try {
             json.decodeFromString<AppState>(raw)
         } catch (e: Exception) {
-            AppLogger.log("REPO", "Failed to decode app_state, falling back to empty: ${e.message}")
+            AppLogger.log("REPO", "Failed to decode app_state, falling back to empty: ${e.javaClass.simpleName}")
             return AppState()
         }
 
@@ -111,7 +121,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
                 else m.copy(nfcTagId = null, nfcTagIds = m.effectiveNfcTagIds)
             }
         )
-        prefs.edit().putString(APP_STATE_KEY, json.encodeToString(migrated)).apply()
+        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(migrated)) }
         AppLogger.log("REPO", "Migrated $legacyCount mode(s) from legacy nfcTagId field")
         return migrated
     }

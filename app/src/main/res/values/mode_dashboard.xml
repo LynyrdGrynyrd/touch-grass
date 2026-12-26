@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_empty_title" translatable="false">Your first mode</string>
+    <string name="mode_empty_detail" translatable="false">Pick the apps to pause while you study, work or unwind. You can start a mode by hand or pair a puck.</string>
+    <string name="mode_any_tag" translatable="false">Any NFC tag</string>
+    <string name="mode_toggle_tag" translatable="false">Tap to toggle · %1$s</string>
+    <string name="mode_end_manually" translatable="false">Started manually · Tap a tag to unlock</string>
+    <string name="mode_block_explainer" translatable="false">Selected apps will be blocked. Other apps stay available.</string>
+    <string name="mode_allow_explainer" translatable="false">Only selected apps and essential system apps will be available.</string>
+    <plurals name="mode_block_summary" translatable="false">
+        <item quantity="one">Blocks %d app</item>
+        <item quantity="other">Blocks %d apps</item>
+    </plurals>
+    <plurals name="mode_allow_summary" translatable="false">
+        <item quantity="one">Allows only %d app</item>
+        <item quantity="other">Allows only %d apps</item>
+    </plurals>
+    <string name="mode_all_filter" translatable="false">All apps</string>
+    <string name="mode_selected_filter" translatable="false">Selected (%d)</string>
+    <string name="mode_unavailable" translatable="false">Unavailable on this phone</string>
+    <string name="mode_no_results" translatable="false">No matching apps</string>
+    <string name="mode_no_selected" translatable="false">No apps selected. Open All apps to choose some.</string>
+    <string name="mode_resume" translatable="false">Resume</string>
+</resources>

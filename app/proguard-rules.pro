@@ -44,15 +44,9 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Keep all @Serializable data classes (full keep, not just names, for R8 safety)
--keep class com.andebugulin.nfcguard.AppState { *; }
--keep class com.andebugulin.nfcguard.Mode { *; }
--keep class com.andebugulin.nfcguard.Schedule { *; }
--keep class com.andebugulin.nfcguard.NfcTag { *; }
--keep class com.andebugulin.nfcguard.TimeSlot { *; }
--keep class com.andebugulin.nfcguard.DayTime { *; }
--keep class com.andebugulin.nfcguard.BlockMode { *; }
--keep class com.andebugulin.nfcguard.ConfigManager$ExportData { *; }
+# Cover the app's persisted state, statistics and backup models even if their
+# packages change. Keep this scoped to the app and domain modules.
+-keep @kotlinx.serialization.Serializable class com.andebugulin.nfcguard.** { *; }
 
 # ==================== General ====================
 -keepattributes SourceFile,LineNumberTable

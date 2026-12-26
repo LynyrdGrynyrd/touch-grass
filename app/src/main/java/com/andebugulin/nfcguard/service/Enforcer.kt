@@ -15,8 +15,8 @@ package com.andebugulin.nfcguard.service
  */
 interface Enforcer {
 
-    /** Take whatever action prevents [packageName] from being used. */
-    suspend fun block(packageName: String)
+    /** True when the overlay was presented or Android accepted the HOME action. */
+    suspend fun block(packageName: String): Boolean
 
     /**
      * The user is in [currentApp] which is allowed. Clean up state so

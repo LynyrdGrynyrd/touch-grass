@@ -1,0 +1,43 @@
+<resources>
+    <string name="replace_seconds">%1$d초</string>
+    <string name="replace_named">‘%1$s’ 교체</string>
+    <string name="replace_protected">현재 세션 유지</string>
+    <string name="replace_protected_note">이 스티커는 실행 중이거나 일시 정지된 모드에 연결되어 있어요. 교체 전에 복구 확인 절차(%1$s)를 완료하세요. 세션 상태는 그대로예요. 화면을 회전하면 확인 절차가 처음부터 다시 시작돼요.</string>
+    <string name="replace_check">복구 확인 시작</string>
+    <string name="replace_first">새 스티커에 태그하세요</string>
+    <string name="replace_first_note">이전 스티커는 필요 없어요. 사용하지 않은 스티커에 휴대폰을 댔다가 떼고, 확인을 위해 같은 스티커에 한 번 더 대세요.</string>
+    <string name="replace_second">한 번 더 태그하세요</string>
+    <string name="replace_second_note">휴대폰을 1초 동안 완전히 떼었다가 같은 스티커에 다시 대세요.</string>
+    <string name="replace_in_use">이미 페어링된 스티커예요</string>
+    <string name="replace_other">두 번 읽은 정보가 달라요</string>
+    <string name="replace_different_note">사용하지 않은 스티커 하나로 다시 시도하세요. ID가 계속 바뀌면 다른 스티커를 사용하세요.</string>
+    <string name="replace_verified">두 번 읽은 정보가 일치해요</string>
+    <string name="replace_verified_note">설정을 옮길 준비가 됐어요. 교체를 확정할 때까지 이전 스티커의 연결이 유지돼요.</string>
+    <string name="replace_review">옮길 항목</string>
+    <string name="replace_spare">연결된 모드가 없어요. 스티커 이름만 옮길 거예요.</string>
+    <string name="replace_spare_done">연결된 모드가 없어요. 스티커 이름만 옮겼어요.</string>
+    <string name="replace_apply">새 스티커 사용</string>
+    <string name="replace_cancel">취소</string>
+    <string name="replace_retry">다른 스티커로 시도</string>
+    <string name="replace_saving">설정을 옮기는 중…</string>
+    <string name="replace_moved">옮긴 항목</string>
+    <string name="replace_wildcard">모든 스티커를 허용하는 모드에서는 이전 스티커도 계속 사용할 수 있어요.</string>
+    <string name="replace_restart">설정을 다시 확인하세요</string>
+    <string name="replace_stale">설정 중에 변경 사항이 생겼어요. 스티커는 교체되지 않았어요. 현재 연결 상태를 확인한 후 다시 시도하세요.</string>
+    <string name="replace_refresh">변경 사항 확인</string>
+    <string name="replace_expired">이제 이 미리보기를 사용할 수 없어요. 스티커 목록을 확인한 후 다시 시작하세요.</string>
+    <string name="replace_unavailable">새 스티커를 확인하려면 NFC를 켜세요.</string>
+
+    <!-- Shared controls and durations in the sticker review. -->
+    <string name="tg_back">뒤로</string>
+    <string name="tg_nfc_off">NFC가 꺼져 있어요</string>
+    <string name="tg_nfc_settings">NFC 설정 열기</string>
+    <string name="tg_nfc_unavailable">NFC를 사용할 수 없어요</string>
+    <string name="nfc_no_reader">이 휴대폰은 스티커를 읽을 수 없어요. 저장된 태그는 계속 관리할 수 있어요.</string>
+    <string name="tg_tag_toggle_mode">%1$s · 집중 시작 및 종료</string>
+    <string name="tg_tag_unlock_mode">%1$s · 잠금 해제만</string>
+    <string name="nfc_break_limit">최대 %s 휴식</string>
+    <string name="tg_minutes">%1$d분</string>
+    <string name="nfc_hours">%1$d시간</string>
+    <string name="tg_hours_minutes">%1$d시간 %2$d분</string>
+</resources>

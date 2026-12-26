@@ -1,34 +1,45 @@
 package com.andebugulin.nfcguard.ui.schedules
 
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
-import com.andebugulin.nfcguard.ui.GuardianTheme
-import com.andebugulin.nfcguard.ui.TestTags
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ui.GrassPalette.Cream
+import com.andebugulin.nfcguard.ui.GrassPalette.Fog
+import com.andebugulin.nfcguard.ui.GrassPalette.Lime
+import com.andebugulin.nfcguard.ui.GrassPalette.Moss
+import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Panel
+import com.andebugulin.nfcguard.ui.TestTags
+import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.sin
-import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun ModernTimePickerDialog(
@@ -37,9 +48,14 @@ fun ModernTimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit
 ) {
-    var hour by remember { mutableStateOf(initialHour) }
-    var minute by remember { mutableStateOf(initialMinute) }
-    var selectingHour by remember { mutableStateOf(true) }
+    var hour by rememberSaveable { mutableIntStateOf(initialHour) }
+    var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
+    var selectingHour by rememberSaveable { mutableStateOf(true) }
+
+    fun step(delta: Int) {
+        if (selectingHour) hour = (hour + delta + 24) % 24
+        else minute = (minute + delta + 60) % 60
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -48,26 +64,31 @@ fun ModernTimePickerDialog(
                 onClick = { onConfirm(hour, minute) },
                 modifier = Modifier.testTag(TestTags.TimePicker.SET)
             ) {
-                Text(stringResource(R.string.sched_set), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(stringResource(R.string.sched_set), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = Lime)
             }
         },
         dismissButton = {
             TextButton(
-                modifier = Modifier.testTag(TestTags.TimePicker.CANCEL),onClick = onDismiss) {
-                Text(stringResource(R.string.home_cancel), color = GuardianTheme.TextSecondary, letterSpacing = 1.sp)
+                modifier = Modifier.testTag(TestTags.TimePicker.CANCEL), onClick = onDismiss
+            ) {
+                Text(stringResource(R.string.home_cancel), color = Fog, letterSpacing = 1.sp)
             }
         },
         title = {
             Text(
                 if (selectingHour) stringResource(R.string.sched_select_hour) else stringResource(R.string.sched_select_minute),
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp
+                color = Cream, fontSize = 18.sp
             )
         },
         text = {
+            // Precise single-step adjustments are also available to keyboard and TalkBack users.
+            val scale = LocalDensity.current.fontScale
+            val digitSize = (34 / scale.coerceAtLeast(1f)).sp
             Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     horizontalArrangement = Arrangement.Center,
@@ -75,33 +96,49 @@ fun ModernTimePickerDialog(
                 ) {
                     Surface(
                         onClick = { selectingHour = true },
-                        color = if (selectingHour) GuardianTheme.ButtonPrimary else GuardianTheme.SurfaceDim,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.TimePicker.HOUR_FIELD).semantics {
+                            selected = selectingHour
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        color = if (selectingHour) Lime else Moss,
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
-                            String.format("%02d", hour),
-                            fontSize = 48.sp,
+                            String.format(Locale.getDefault(Locale.Category.FORMAT), "%02d", hour),
+                            fontSize = digitSize,
                             fontWeight = FontWeight.Bold,
-                            color = if (selectingHour) GuardianTheme.ButtonPrimaryText else GuardianTheme.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            color = if (selectingHour) Night else Cream,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
-                    Text(":", fontSize = 48.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text(":", fontSize = digitSize, modifier = Modifier.padding(horizontal = 8.dp))
                     Surface(
                         onClick = { selectingHour = false },
-                        color = if (!selectingHour) GuardianTheme.ButtonPrimary else GuardianTheme.SurfaceDim,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.TimePicker.MINUTE_FIELD).semantics {
+                            selected = !selectingHour
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        color = if (!selectingHour) Lime else Moss,
                         shape = RoundedCornerShape(16.dp)
                     ) {
                         Text(
-                            String.format("%02d", minute),
-                            fontSize = 48.sp,
+                            String.format(Locale.getDefault(Locale.Category.FORMAT), "%02d", minute),
+                            fontSize = digitSize,
                             fontWeight = FontWeight.Bold,
-                            color = if (!selectingHour) GuardianTheme.ButtonPrimaryText else GuardianTheme.TextPrimary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            color = if (!selectingHour) Night else Cream,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
 
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    IconButton(onClick = { step(-1) }) {
+                        Icon(Icons.Default.Remove, stringResource(R.string.schedule_earlier), tint = Lime)
+                    }
+                    IconButton(onClick = { step(1) }) {
+                        Icon(Icons.Default.Add, stringResource(R.string.schedule_later), tint = Lime)
+                    }
+                }
                 if (selectingHour) {
                     ClockFace(
                         value = hour,
@@ -118,9 +155,9 @@ fun ModernTimePickerDialog(
                 }
             }
         },
-        containerColor = GuardianTheme.BackgroundSurface,
+        containerColor = Panel,
         tonalElevation = 0.dp,
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(24.dp)
     )
 }
 
@@ -151,6 +188,7 @@ fun ClockFace(
     onValueChange: (Int) -> Unit,
     displayStep: Int = 1
 ) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     Box(
         modifier = Modifier
             .size(220.dp)
@@ -173,7 +211,7 @@ fun ClockFace(
             modifier = Modifier
                 .size(220.dp)
                 .clip(CircleShape)
-                .background(GuardianTheme.SurfaceDim)
+                .background(Moss)
         )
 
         (0..maxValue step displayStep).forEach { num ->
@@ -183,13 +221,13 @@ fun ClockFace(
             val y = (sin(angle * PI / 180) * radius).toFloat()
 
             Box(
-                modifier = Modifier.offset(x.dp, y.dp),
+                modifier = Modifier.absoluteOffset(x.dp, y.dp).testTag(TestTags.TimePicker.mark(num)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     num.toString(),
-                    fontSize = 14.sp,
-                    color = if (num == value) GuardianTheme.TextPrimary else GuardianTheme.TextTertiary,
+                    fontSize = (14 / scale).sp,
+                    color = if (num == value) Cream else Fog,
                     fontWeight = if (num == value) FontWeight.Bold else FontWeight.Normal
                 )
             }
@@ -202,17 +240,17 @@ fun ClockFace(
 
         Box(
             modifier = Modifier
-                .offset(indicatorX.dp, indicatorY.dp)
+                .absoluteOffset(indicatorX.dp, indicatorY.dp)
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(GuardianTheme.ButtonPrimary),
+                .background(Lime),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 value.toString(),
-                fontSize = 16.sp,
+                fontSize = (16 / scale).sp,
                 fontWeight = FontWeight.Bold,
-                color = GuardianTheme.ButtonPrimaryText
+                color = Night
             )
         }
     }

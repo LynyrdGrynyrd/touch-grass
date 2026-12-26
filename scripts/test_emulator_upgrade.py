@@ -41,6 +41,9 @@ class UpgradeTest(unittest.TestCase):
         self.verify_result = passed("verify")
         self.practice_result = PRACTICE
         self.launch = COLD
+        self.props["ro.product.manufacturer"] = "Android"
+        self.service = "null"
+        self.counts = {"exchange": 49, "finish": 50, "persist": 50}
 
     def command(self, binary, *args):
         if binary.name == "aapt":
@@ -63,7 +66,19 @@ class UpgradeTest(unittest.TestCase):
             return self.packages.pop(0)
         if args[0] == "install":
             return self.install_result
+        if args[:2] in (("shell", "appops"), ("shell", "dumpsys")):
+            return ""
+        if args == ("shell", "am", "force-stop", upgrade.PACKAGE):
+            return ""
+        if args == ("shell", "settings", "get", "secure", "enabled_accessibility_services"):
+            return self.service
+        if args[:4] == ("shell", "settings", "put", "secure"):
+            return ""
         if args[:3] == ("shell", "am", "instrument"):
+            if args[-2] == upgrade.SESSION_TEST:
+                stage = args[args.index("touchGrassStage") + 1]
+                return passed(stage).replace("tg_rule_cycle_ns=9,1,8,2,7,3,6,4,5",
+                                             f"tg_count={self.counts[stage]}")
             if "practice" in args:
                 self.assertEqual(args[-3:], ("class", upgrade.TAP_TEST, upgrade.RUNNER))
                 return self.practice_result
@@ -73,10 +88,10 @@ class UpgradeTest(unittest.TestCase):
             return self.launch
         self.fail("Unexpected ADB command")
 
-    def rehearse(self, serial=SERIAL, identical=False):
+    def rehearse(self, serial=SERIAL, identical=False, ci_session=False):
         with patch.object(upgrade, "run", self.command), patch.object(upgrade, "cmp", return_value=identical):
             with redirect_stderr(StringIO()):
-                return upgrade.rehearse(serial, BASE, SDK)
+                return upgrade.rehearse(serial, BASE, SDK, ci_session=ci_session)
 
     def test_installs_then_replaces_the_pair_without_clearing_and_reports_medians(self):
         report = self.rehearse()
@@ -126,6 +141,63 @@ class UpgradeTest(unittest.TestCase):
         with self.assertRaises(upgrade.RehearsalError):
             self.rehearse()
         self.assertFalse(any(upgrade.TAP_TEST in args for args in self.calls))
+
+    def test_smoke_install_has_one_pair_and_no_grants(self):
+        with patch.object(upgrade, "run", self.command):
+            for api in (26, 36):
+                self.calls.clear()
+                self.packages = [ANDROID]
+                self.props["ro.build.version.sdk"] = str(api)
+                report = upgrade.smoke(SERIAL, SDK, api)
+                self.assertEqual(report["android_api"], api)
+                self.assertTrue(report["tap_check"]["replacement_round_trip"])
+                self.assertEqual([c[1:-1] for c in self.calls if c[0] == "install"], [("-t",), ("-t",)])
+                self.assertFalse(any(c[1] in {"settings", "appops", "dumpsys"} for c in self.calls))
+
+    def test_smoke_checks_serial_and_api_before_installing(self):
+        with patch.object(upgrade, "run", self.command):
+            for serial in ("physical", SERIAL):
+                with self.assertRaises(upgrade.RehearsalError):
+                    upgrade.smoke(serial, SDK, 26)
+        self.assertFalse(any(c[0] == "install" for c in self.calls))
+
+    def test_session_is_opt_in_and_requires_a_hosted_runner_on_api34(self):
+        for runner in ("", "self-hosted", "github-hosted"):
+            self.packages = [ANDROID, BOTH, BOTH]
+            self.props["ro.build.version.sdk"] = "36" if runner == "github-hosted" else "34"
+            with patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT=runner):
+                with self.assertRaises(upgrade.RehearsalError):
+                    self.rehearse(ci_session=True)
+            self.assertFalse(any(c[1] in {"settings", "appops", "dumpsys"} for c in self.calls))
+
+    @patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
+    def test_session_only_after_verified_replacement_with_two_restarts(self):
+        self.packages.append(BOTH)
+        report = self.rehearse(ci_session=True)
+        self.assertTrue(report["session_50"]["fox_shown_once"])
+        trail = [c for c in self.calls if upgrade.SESSION_TEST in c or "force-stop" in c]
+        self.assertEqual(len(trail), 6)
+        for index, stage in enumerate(("exchange", "finish", "persist")):
+            self.assertEqual(trail[2 * index], ("shell", "am", "force-stop", upgrade.PACKAGE))
+            self.assertIn(stage, trail[2 * index + 1])
+        self.assertFalse(any("settings" in c for c in self.calls))
+
+    @patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
+    def test_rejects_incorrect_session_count_at_every_stage(self):
+        for stage in self.counts:
+            self.packages = [ANDROID, BOTH, BOTH]
+            with patch.dict(self.counts, {stage: 51}), self.assertRaises(upgrade.RehearsalError):
+                self.rehearse(ci_session=True)
+            self.assertIn(stage, self.calls[-1])
+
+    @patch.dict(upgrade.os.environ, GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted")
+    def test_never_overwrites_another_accessibility_service(self):
+        self.packages.append(BOTH)
+        self.props["ro.product.manufacturer"] = "Google"
+        self.service = "other/service"
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse(ci_session=True)
+        self.assertFalse(any("put" in c for c in self.calls))
 
     def test_requires_disposable_flag(self):
         with patch.object(upgrade.sys, "argv", ["script", "--serial", SERIAL, "--baseline", str(BASE)]):

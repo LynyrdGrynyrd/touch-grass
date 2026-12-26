@@ -7,9 +7,10 @@ import com.andebugulin.nfcguard.NfcUnlockLogic
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.ScheduleClock.isOvernight
 import com.andebugulin.nfcguard.ScheduleTransitions
-import com.andebugulin.nfcguard.sync.StateSyncer
-
 import com.andebugulin.nfcguard.sync.AlarmDelivery
+import com.andebugulin.nfcguard.sync.StateSyncer
+import com.andebugulin.nfcguard.sync.TimedAlarms
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -56,8 +57,8 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                     scheduleAlarmForSchedule(context, scheduleId, day, isStart = false)
                 }
             }
-            ACTION_TIMED_DEACTIVATE_MODE, ACTION_TIMED_REACTIVATE_MODE -> {
-                if (intent.getStringExtra("mode_id") == null) return
+            TimedAlarms.DEACTIVATE, TimedAlarms.REACTIVATE -> {
+                if (intent.getStringExtra(TimedAlarms.MODE_ID) == null) return
                 // An alarm may already be in flight when the timer is cancelled
                 // or extended. Treat delivery only as a prompt to check deadlines.
                 catchUpMissedTransitions(context)
@@ -131,8 +132,6 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
     companion object {
         private const val ACTION_ACTIVATE_SCHEDULE = "com.andebugulin.nfcguard.ACTIVATE_SCHEDULE"
         private const val ACTION_DEACTIVATE_SCHEDULE = "com.andebugulin.nfcguard.DEACTIVATE_SCHEDULE"
-        private const val ACTION_TIMED_DEACTIVATE_MODE = "com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE"
-        private const val ACTION_TIMED_REACTIVATE_MODE = "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE"
         private const val EXTRA_SCHEDULE_ID = "schedule_id"
         private const val EXTRA_DAY = "day"
         private const val EXTRA_START_DAY = "start_day"

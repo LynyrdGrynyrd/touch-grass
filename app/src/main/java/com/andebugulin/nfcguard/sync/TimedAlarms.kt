@@ -1,100 +1,65 @@
 package com.andebugulin.nfcguard.sync
 
-import com.andebugulin.nfcguard.AppState
-import com.andebugulin.nfcguard.data.AppLogger
-import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
-import com.andebugulin.nfcguard.Schedule
-
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.data.AppLogger
+import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import java.util.Date
 
-/**
- * Wraps AlarmManager for the two per-mode timed alarms.
- *
- * Schedule/cancel are idempotent — `FLAG_UPDATE_CURRENT` overwrites any
- * existing alarm with the same request code, and cancelling a missing
- * alarm is a no-op (we use `FLAG_NO_CREATE` to look up by request code
- * without registering a new PendingIntent).
- *
- * Callers don't invoke these directly; [StateSyncer] diffs old vs new
- * `AppState` and dispatches schedule/cancel as the maps change.
- */
+/** Shared with the receiver. Keep action strings and request codes stable across upgrades. */
 internal object TimedAlarms {
+    const val DEACTIVATE = "com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE"
+    const val REACTIVATE = "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE"
+    const val MODE_ID = "mode_id"
 
-    fun scheduleDeactivation(context: Context, modeId: String, deactivateAtMillis: Long) {
-        schedule(context, ACTION_DEACTIVATE, modeId, deactivateAtMillis, "deactivation")
+    private enum class Kind(val action: String, val prefix: String) {
+        STOP(DEACTIVATE, "timed_"),
+        RESUME(REACTIVATE, "reactivate_")
     }
 
-    fun cancelDeactivation(context: Context, modeId: String) {
-        cancel(context, ACTION_DEACTIVATE, modeId, "deactivation")
+    fun sync(context: Context, old: AppState, new: AppState) {
+        syncDeadlines(context, Kind.STOP, old.timedModeDeactivations, new.timedModeDeactivations)
+        syncDeadlines(context, Kind.RESUME, old.timedModeReactivations, new.timedModeReactivations)
     }
 
-    fun scheduleReactivation(context: Context, modeId: String, reactivateAtMillis: Long) {
-        schedule(context, ACTION_REACTIVATE, modeId, reactivateAtMillis, "reactivation")
-    }
-
-    fun cancelReactivation(context: Context, modeId: String) {
-        cancel(context, ACTION_REACTIVATE, modeId, "reactivation")
-    }
-
-    private fun schedule(
+    private fun syncDeadlines(
         context: Context,
-        action: String,
-        modeId: String,
-        triggerAtMillis: Long,
-        label: String
+        kind: Kind,
+        old: Map<String, Long>,
+        new: Map<String, Long>
     ) {
-        try {
-            val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
-                this.action = action
-                putExtra("mode_id", modeId)
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context, requestCodeFor(action, modeId), intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            AlarmDelivery.schedule(alarmManager, triggerAtMillis, pendingIntent)
-            AppLogger.log("TIMER", "Scheduled $label for mode $modeId at ${Date(triggerAtMillis)}")
-        } catch (e: Exception) {
-            AppLogger.log("TIMER", "Error scheduling $label for mode $modeId: ${e.message}")
+        new.forEach { (modeId, deadline) ->
+            if (old[modeId] != deadline) update(context, kind, modeId, deadline)
+        }
+        old.keys.forEach { modeId ->
+            if (modeId !in new) update(context, kind, modeId, deadline = null)
         }
     }
 
-    private fun cancel(context: Context, action: String, modeId: String, label: String) {
+    /** A removed deadline cancels the existing alarm without creating a new pending intent. */
+    private fun update(context: Context, kind: Kind, modeId: String, deadline: Long?) {
         try {
-            val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
-                this.action = action
-                putExtra("mode_id", modeId)
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context, requestCodeFor(action, modeId), intent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            pendingIntent?.let {
-                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                alarmManager.cancel(it)
+            val intent = Intent(context, ScheduleAlarmReceiver::class.java)
+                .setAction(kind.action)
+                .putExtra(MODE_ID, modeId)
+            val flag = if (deadline == null) PendingIntent.FLAG_NO_CREATE else PendingIntent.FLAG_UPDATE_CURRENT
+            val operation = PendingIntent.getBroadcast(
+                context, (kind.prefix + modeId).hashCode(), intent, flag or PendingIntent.FLAG_IMMUTABLE
+            ) ?: return
+
+            val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (deadline == null) {
+                manager.cancel(operation)
+            } else {
+                AlarmDelivery.schedule(manager, deadline, operation)
+                AppLogger.log("TIMER", "Scheduled $kind for mode $modeId at ${Date(deadline)}")
             }
         } catch (e: Exception) {
-            AppLogger.log("TIMER", "Error cancelling $label for mode $modeId: ${e.message}")
+            // One failed update must not prevent the other timers from being reconciled.
+            AppLogger.log("TIMER", "Error updating $kind for mode $modeId: ${e.message}")
         }
     }
-
-    /**
-     * Mirrors the original convention so existing scheduled alarms keep
-     * matching after this refactor: `"timed_<modeId>".hashCode()` for
-     * deactivations, `"reactivate_<modeId>".hashCode()` for reactivations.
-     */
-    private fun requestCodeFor(action: String, modeId: String): Int = when (action) {
-        ACTION_DEACTIVATE -> "timed_$modeId".hashCode()
-        ACTION_REACTIVATE -> "reactivate_$modeId".hashCode()
-        else -> error("Unknown action $action")
-    }
-
-    private const val ACTION_DEACTIVATE = "com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE"
-    private const val ACTION_REACTIVATE = "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE"
 }

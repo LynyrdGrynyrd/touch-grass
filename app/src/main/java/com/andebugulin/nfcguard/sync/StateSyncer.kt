@@ -77,33 +77,8 @@ object StateSyncer {
     fun sync(context: Context, oldState: AppState, newState: AppState) {
         applyBlockerServiceFor(context, newState)
         ScheduleAlarmReceiver.scheduleAllUpcomingAlarms(context)
-        syncTimedAlarms(context, oldState, newState)
+        TimedAlarms.sync(context, oldState, newState)
         GuardianWidget.notifyAllWidgets(context)
-    }
-
-    private fun syncTimedAlarms(context: Context, old: AppState, new: AppState) {
-        // Deactivations: schedule changed/new, cancel removed.
-        new.timedModeDeactivations.forEach { (modeId, deadline) ->
-            if (old.timedModeDeactivations[modeId] != deadline) {
-                TimedAlarms.scheduleDeactivation(context, modeId, deadline)
-            }
-        }
-        old.timedModeDeactivations.keys.forEach { modeId ->
-            if (modeId !in new.timedModeDeactivations) {
-                TimedAlarms.cancelDeactivation(context, modeId)
-            }
-        }
-        // Reactivations: same pattern.
-        new.timedModeReactivations.forEach { (modeId, deadline) ->
-            if (old.timedModeReactivations[modeId] != deadline) {
-                TimedAlarms.scheduleReactivation(context, modeId, deadline)
-            }
-        }
-        old.timedModeReactivations.keys.forEach { modeId ->
-            if (modeId !in new.timedModeReactivations) {
-                TimedAlarms.cancelReactivation(context, modeId)
-            }
-        }
     }
 
     /** Returning from Android settings can restore a grant without a config change. */

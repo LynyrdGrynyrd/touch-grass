@@ -151,6 +151,33 @@ class StateSyncerTest {
         assertEquals(first, alarmCount())
     }
 
+    @Test fun `stop and resume alarms keep their identities and change independently`() {
+        val manager = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        val now = System.currentTimeMillis()
+        val both = AppState(
+            timedModeDeactivations = mapOf("m1" to now + 60_000),
+            timedModeReactivations = mapOf("m1" to now + 120_000)
+        )
+        TimedAlarms.sync(app, AppState(), both)
+
+        val alarms = manager.scheduledAlarms.associate { alarm ->
+            val operation = shadowOf(requireNotNull(alarm.operation))
+            assertEquals("m1", operation.savedIntent.getStringExtra("mode_id"))
+            operation.savedIntent.action to operation.requestCode
+        }
+        assertEquals(mapOf(
+            "com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE" to "timed_m1".hashCode(),
+            "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE" to "reactivate_m1".hashCode()
+        ), alarms)
+
+        val extended = AppState(timedModeReactivations = mapOf("m1" to now + 180_000))
+        TimedAlarms.sync(app, both, extended)
+        assertEquals(now + 180_000, manager.scheduledAlarms.single().triggerAtMs)
+
+        TimedAlarms.sync(app, extended, AppState())
+        assertEquals(0, alarmCount())
+    }
+
     @Test fun `sync is idempotent for the same state`() {
         val state = AppState(modes = listOf(mode()), activeModes = setOf("m1"))
         StateSyncer.sync(app, state)

@@ -31,3 +31,20 @@ For battery observations use an already authorized, unplugged test setup. Many U
 - `elapsed_seconds` uses the host's monotonic clock and includes the final snapshot. Scope is limited to app rendering and whole-phone battery. NFC radio detection, tap latency and haptics require the [physical smoke test](../TESTS.md#physical-smoke-test).
 
 The only other reads are connection status and the path of the installed Touch Grass package. Device and process identifiers, app window names and raw command output stay out of the summary. Keep the JSON locally, inspect it before sharing and never post raw ADB output.
+
+## Compare repeated runs locally
+
+Collect equal batches before and after an update. Use a separate file for every run, with at least two runs per build and preferably three or more. Keep the phone unplugged throughout. Verify the phone, OS, scenario, build type, display settings, temperature and other conditions yourself before passing `--matched-conditions`. Reports omit device identity, settings and mid-run charging history, so the tool cannot verify these facts.
+
+```bash
+python3 -B scripts/test_compare_observations.py
+python3 -B scripts/compare_observations.py --matched-conditions \
+  --before meadow-before-1.json meadow-before-2.json meadow-before-3.json \
+  --after meadow-after-1.json meadow-after-2.json meadow-after-3.json
+```
+
+The [comparison script](../scripts/compare_observations.py) uses only local files. It prints aggregate JSON without input paths or raw report fields. It rejects repeated files, mixed scenarios, unequal batch sizes, durations differing by more than 5% of the shortest run, invalid counters, missing charge data and unconfirmed discharge. If any run is unusable, repeat it under matched conditions. No samples are silently dropped.
+
+- Each build’s charge estimate is the median of individual runs’ whole-phone charge drop in microampere-hours divided by elapsed hours. A two-minute sample is especially sensitive to rounding. Prefer hour-long idle and screen-off comparisons for battery observations.
+- The `meadow` scenario also reports median janky-frame percentage from each run’s counts. Every meadow run needs at least one rendered frame. Other scenarios compare charge alone because Touch Grass may render no frames while another app is visible or the screen is off.
+- Each `change` is the after median minus the before median. A change from 5% janky frames to 3% is −2 percentage points. A comparison describes that test phone under those conditions. It cannot isolate the app’s battery use or establish a performance improvement across devices.

@@ -38,6 +38,10 @@ class StatsRepository private constructor(appContext: Context) {
 
     fun recordNfcUnlock() = write { StatsLogic.recordNfcUnlock(it, LocalDate.now()) }
 
+    fun recordPuckCompletion() = write {
+        it.copy(completedPuckSessions = it.completedPuckSessions.coerceIn(0, Int.MAX_VALUE - 1) + 1)
+    }
+
     fun recordRecovery() = write { StatsLogic.recordRecovery(it, LocalDate.now()) }
 
     private fun write(transform: (StatsLog) -> StatsLog) = synchronized(lock) {

@@ -39,7 +39,7 @@ import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.components.DialogKind
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
 import com.andebugulin.nfcguard.ui.components.ScreenHeader
-import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeDialog
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -47,7 +47,7 @@ import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.DialogKind
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
 import com.andebugulin.nfcguard.ui.components.SelectableOption
-import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.puck.NfcAvailability
 import com.andebugulin.nfcguard.ui.puck.PuckButton
 import com.andebugulin.nfcguard.ui.puck.PuckLandscape

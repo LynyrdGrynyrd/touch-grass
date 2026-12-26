@@ -20,12 +20,17 @@ import kotlin.random.Random
 @Composable
 internal fun PuckLandscape(daylight: Boolean) {
     Canvas(Modifier.fillMaxWidth().aspectRatio(360f / 164f)) {
-        scale(size.width / 360f, pivot = Offset.Zero) {
-            drawSky(daylight)
-            drawMeadow(daylight)
-            drawPuck(daylight)
-            drawGrass(daylight)
-        }
+        drawPuckLandscape(daylight)
+    }
+}
+
+/** Shared by Compose and the service overlay, which has no Activity or Compose lifecycle. */
+internal fun DrawScope.drawPuckLandscape(daylight: Boolean) {
+    scale(size.width / 360f, pivot = Offset.Zero) {
+        drawSky(daylight)
+        drawMeadow(daylight)
+        drawPuck(daylight)
+        drawGrass(daylight)
     }
 }
 

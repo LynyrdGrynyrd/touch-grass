@@ -537,9 +537,9 @@
     <string name="tg_upstream_credit" translatable="false">Built on nfcGuard by Andrei Gulin, under the MIT license.</string>
     <string name="tg_ready_to_scan" translatable="false">Ready to scan</string>
     <string name="tg_pair_scan_hint" translatable="false">Hold the sticker against the back of your unlocked phone.</string>
-    <string name="tg_block_eyebrow" translatable="false">TOUCH GRASS · FOCUS</string>
+    <string name="tg_block_eyebrow" translatable="false">Touch Grass · Focus is on</string>
     <string name="tg_block_title" translatable="false">This app is blocked</string>
-    <string name="tg_block_instructions" translatable="false">Open Touch Grass, then tap your paired puck or NFC tag to unlock.</string>
+    <string name="tg_block_instructions" translatable="false">To unlock, open Touch Grass and tap your paired puck or NFC tag.</string>
     <string name="tg_block_open" translatable="false">Open Touch Grass</string>
     <string name="tg_block_toast" translatable="false">App blocked. Open Touch Grass, then tap your puck.</string>
     <string name="tg_mode_end_with_puck" translatable="false">Tap your puck to end focus</string>

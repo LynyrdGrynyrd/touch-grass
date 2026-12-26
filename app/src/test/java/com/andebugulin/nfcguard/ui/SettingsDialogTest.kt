@@ -5,11 +5,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -53,9 +51,7 @@ import org.robolectric.annotation.GraphicsMode
  * containing an `OutlinedTextField` never reaches idle under Robolectric. That
  * one dialog is therefore covered on device, and everything else here.
  *
- * `SettingsDialog` runs an endless 2-second permission-refresh loop, so the
- * auto-advancing clock never reaches idle — same manual-clock treatment as
- * HomeScreen.
+ * Keep the clock under test control during the anti-bypass challenge.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -97,23 +93,15 @@ class SettingsDialogTest {
         compose.onAllNodesWithText(text).onFirst().assertIsDisplayed()
     }.isSuccess
 
-    /**
-     * The sheet's body is a tall `verticalScroll` column, so most rows exist
-     * without being on screen.
-     *
-     * Only attempted when the node is not already visible: `performScrollToNode`
-     * searches inside the scroll container and throws for anything outside it —
-     * the dialog title, its DONE button, and the challenge dialog all live
-     * outside — and repeatedly retrying a doomed scroll exhausts the test heap.
-     */
+    // ScrollBy animates. A paused test clock would keep retrying the same
+    // position, so let Compose advance frames until the target is in view.
     private fun scrollTo(text: String) {
         if (isDisplayed(text)) return
-        runCatching {
-            compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
-            // The semantics ScrollBy action animates, and the clock is paused —
-            // advancing frames alone leaves the scroll half-finished.
-            compose.mainClock.advanceTimeBy(1_000)
-            settle()
+        compose.mainClock.autoAdvance = true
+        try {
+            compose.onAllNodesWithText(text).onFirst().performScrollTo()
+        } finally {
+            compose.mainClock.autoAdvance = false
         }
     }
 

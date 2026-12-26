@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tg_welcome_title" translatable="false">Focus with a tap</string>
+    <string name="tg_welcome_intro" translatable="false">Pair an NFC sticker. Tap it once to block the apps you choose, then again to unblock them.</string>
+    <string name="tg_welcome_tour" translatable="false">Quick tour</string>
+    <string name="tg_welcome_exit_tour" translatable="false">Back to setup</string>
+    <string name="tg_welcome_private" translatable="false">Your activity stays on this device.</string>
+    <string name="tg_welcome_access" translatable="false">Blocking needs these permissions. You can finish setup later in Settings.</string>
+    <string name="tg_welcome_progress" translatable="false">%1$d of %2$d ready</string>
+    <string name="tg_permission_details" translatable="false">About %1$s</string>
+    <string name="tg_permission_hide" translatable="false">Hide details</string>
+</resources>

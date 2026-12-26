@@ -124,7 +124,7 @@ fun ModesPreview(modifier: Modifier = Modifier) {
         Mode(
             id = "preview",
             name = deepWork,
-            blockedApps = List(7) { "app.$it" },
+            blockedApps = listOf("YouTube", "Instagram", "Reddit"),
             blockMode = BlockMode.BLOCK_SELECTED,
             nfcTagIds = listOf("tag")
         )

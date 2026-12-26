@@ -1,90 +1,76 @@
 package com.andebugulin.nfcguard.ui.onboarding
 
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
 import android.Manifest
-import android.os.Build
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Accessibility
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.Permissions
-import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
-import com.andebugulin.nfcguard.ui.GuardianTheme
 import com.andebugulin.nfcguard.ui.GrassPalette
-import com.andebugulin.nfcguard.ui.components.ButtonKind
+import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.DialogKind
-import com.andebugulin.nfcguard.ui.components.GuardianButton
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
 import com.andebugulin.nfcguard.ui.components.GuardianType
-import com.andebugulin.nfcguard.ui.components.InfoDisclosure
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.widthIn
-import com.andebugulin.nfcguard.ui.components.AdaptiveRow
-import com.andebugulin.nfcguard.ui.components.FitText
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 
-/**
- * Every permission on one page, in one list, reporting the truth.
- *
- * This replaces a chain of up to seven uncancellable dialogs. Two things were
- * wrong with that chain and both are fixed by the shape of this screen:
- *
- *  1. **It lied.** Tapping GRANT fired `startActivity` and advanced the queue in
- *     the same breath, so the flow moved on before the system screen had even
- *     appeared and never re-checked. It could mark setup complete with nothing
- *     granted. Here every row's state comes from [Permissions] and is re-read on
- *     `ON_RESUME`, so a row goes green when — and only when — the permission is
- *     genuinely held.
- *  2. **It led with the optional one.** Notifications were asked first and
- *     labelled "(OPTIONAL)", which reads as a contradiction. Required rows come
- *     first here; optional ones sit below a divider that says so.
- *
- * Nothing blocks: CONTINUE is always live, because a user who wants to look
- * around before granting anything should be allowed to.
- *
- * Settings shows this same composable rather than a second list of its own.
- * It used to keep a parallel copy — its own `canDrawOverlays` call, its own
- * `isIgnoringBatteryOptimizations` call, its own row widget — which is exactly
- * the drift [Permissions] exists to prevent. It never scrolls itself: both
- * hosts already sit in a scrolling column, and a second scroller nested inside
- * one would be measured with infinite height.
- */
+/** The setup screen and Settings share these checks. Both hosts handle scrolling. */
 @Composable
-fun PermissionsPage(modifier: Modifier = Modifier) {
+fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false) {
     val context = LocalContext.current
     var probe by rememberPermissionRefresh()
     val usage = remember(probe) { Permissions.hasUsageStats(context) }
@@ -102,18 +88,24 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
         ActivityResultContracts.RequestPermission()
     ) { probe++ }
 
-    var batteryAttempted by remember { mutableStateOf(false) }
+    var batteryAttempted by rememberSaveable { mutableStateOf(false) }
 
     // Play's AccessibilityService policy requires a disclosure the user must
     // affirmatively accept or decline before the permission is requested —
     // tapping away must not count as consent. GRANT opens this dialog instead
     // of the system screen directly; only ALLOW launches it.
-    var showAccessibilityConsent by remember { mutableStateOf(false) }
+    var showAccessibilityConsent by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (showProgress) {
+            val checks = listOfNotNull(
+                usage, overlay, battery, accessibility.takeIf { accessibilityRequired }, autostartGranted
+            )
+            PermissionProgress(checks.count { it }, checks.size)
+        }
         PermissionRow(
             icon = Icons.Default.Visibility,
             name = stringResource(R.string.onb_usage_access),
@@ -130,11 +122,6 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
             granted = overlay,
             onGrant = { context.launch(Permissions.overlayIntent(context)) }
         )
-        if (Build.VERSION.SDK_INT >= 33 && (!overlay || (accessibilityRequired && !accessibility))) {
-            RestrictedSettingsHelp(onOpenAppInfo = {
-                context.launch(Permissions.appDetailsIntent(context))
-            })
-        }
         // Battery is the row that most often disagrees with the user. Several
         // OEMs (MIUI especially) keep their own power-saving switch alongside
         // Android's, and only Android's is visible to
@@ -158,63 +145,50 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
                 batteryAttempted = true
             }
         )
-        PermissionRow(
-            icon = Icons.Default.Accessibility,
-            name = stringResource(R.string.onb_accessibility),
-            why = if (accessibilityRequired) {
-                stringResource(R.string.onb_required_on_this_device)
-            } else {
-                stringResource(R.string.onb_faster_more_reliable_blocking)
-            },
-            detail = if (accessibilityRequired) {
-                stringResource(R.string.onb_your_device_has_a_detection)
-            } else {
-                stringResource(R.string.onb_lets_nfcguard_close_a_blocked)
-            },
-            granted = accessibility,
-            onGrant = { showAccessibilityConsent = true }
-        )
-
-        // Required where it exists: without it these phones kill nfcGuard
-        // and drop its alarms, so schedules start late or not at all. Only
-        // Xiaomi lets us read the switch; elsewhere the row stays at OPEN.
-        if (autostart != null) {
-            PermissionRow(
-                icon = Icons.Default.RestartAlt,
-                name = stringResource(R.string.onb_autostart),
-                why = stringResource(R.string.onb_keep_schedules_on_time),
-                detail = stringResource(R.string.onb_your_phone_keeps_a_list) +
-                    if (autostartGranted == null) {
-                        "\n\n" + stringResource(R.string.onb_your_phone_gives_no_way)
-                    } else "",
-                granted = autostartGranted == true,
-                grantLabel = stringResource(R.string.onb_open),
-                onGrant = { context.launch(autostart) }
-            )
+        // Only some manufacturers require the accessibility service. Unknown
+        // autostart status is a manual check, never counted as a grant.
+        if (accessibilityRequired) {
+            AccessibilityRow(true, accessibility) { showAccessibilityConsent = true }
+        }
+        if (autostartGranted != null) {
+            AutostartRow(autostartGranted) {
+                context.launch(autostart ?: Permissions.appDetailsIntent(context))
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33 && (!overlay || (accessibilityRequired && !accessibility))) {
+            RestrictedSettingsHelp(onOpenAppInfo = {
+                context.launch(Permissions.appDetailsIntent(context))
+            })
         }
 
-        SectionDivider(stringResource(R.string.modes_optional))
-
-        PermissionRow(
-            icon = Icons.Default.Notifications,
-            name = stringResource(R.string.onb_notifications),
-            why = stringResource(R.string.onb_show_which_modes_are_on),
-            detail = stringResource(R.string.onb_blocking_works_fine_without_this),
-            granted = notifications,
-            onGrant = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
-        )
+        if (!accessibilityRequired || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SectionDivider(stringResource(R.string.modes_optional))
+        }
+        if (!accessibilityRequired) {
+            AccessibilityRow(false, accessibility) { showAccessibilityConsent = true }
+        }
+        // Before Android 13 there is no runtime notification permission to grant.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            PermissionRow(
+                icon = Icons.Default.Notifications,
+                name = stringResource(R.string.onb_notifications),
+                why = stringResource(R.string.onb_show_which_modes_are_on),
+                detail = stringResource(R.string.onb_blocking_works_fine_without_this),
+                granted = notifications,
+                onGrant = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            )
+        }
 
         // Not a permission Android will tell us about, so it can never show
         // GRANTED. A heading that says so is the honest alternative to a row
         // that looks permanently un-granted.
         SectionDivider(stringResource(R.string.onb_system_settings))
+        if (autostart != null && autostartGranted == null) {
+            AutostartRow(null) { context.launch(autostart) }
+        }
 
         PermissionRow(
-            icon = Icons.Default.OpenInNew,
+            icon = Icons.AutoMirrored.Filled.OpenInNew,
             name = stringResource(R.string.onb_pause_if_unused),
             why = stringResource(R.string.onb_turn_it_off_in_app),
             detail = stringResource(R.string.onb_android_hibernates_apps_it_thinks),
@@ -228,7 +202,6 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
     if (showAccessibilityConsent) {
         GuardianDialog(
             title = stringResource(R.string.onb_accessibility_access),
-            message = stringResource(R.string.onb_nfcguard_uses_androids_accessibility_api),
             kind = DialogKind.Warning,
             confirmLabel = stringResource(R.string.onb_allow),
             onConfirm = {
@@ -240,7 +213,13 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
             // onDismiss is explicit here so GuardianDialog's onDismissRequest
             // never falls back to onConfirm.
             onDismiss = { showAccessibilityConsent = false }
-        )
+        ) {
+            Text(
+                stringResource(R.string.onb_nfcguard_uses_androids_accessibility_api),
+                color = GrassPalette.Cream, fontSize = 15.sp, lineHeight = 21.sp,
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            )
+        }
     }
 }
 
@@ -271,9 +250,61 @@ private fun RestrictedSettingsHelp(onOpenAppInfo: () -> Unit) {
 private fun Context.launch(intent: Intent): Boolean =
     runCatching { startActivity(intent) }.isSuccess
 
-/** Every row's trailing status occupies at least this box, granted or not. */
-private val STATUS_WIDTH = 92.dp
-private val STATUS_HEIGHT = 36.dp
+@Composable
+private fun PermissionProgress(ready: Int, total: Int) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        AdaptiveRow(
+            minMainWidth = 138.dp,
+            main = { SectionDivider(stringResource(R.string.home_permissions), Modifier) },
+            trailing = {
+                Text(stringResource(R.string.tg_welcome_progress, ready, total),
+                    color = GrassPalette.Lime, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(total) { index ->
+                Box(Modifier.weight(1f).height(5.dp).background(
+                    if (index < ready) GrassPalette.Lime else GrassPalette.Line,
+                    RoundedCornerShape(4.dp)
+                ))
+            }
+        }
+        if (ready < total) {
+            Text(stringResource(R.string.tg_welcome_access), color = GrassPalette.Fog,
+                fontSize = 15.sp, lineHeight = 20.sp)
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityRow(required: Boolean, granted: Boolean, onGrant: () -> Unit) {
+    PermissionRow(
+        icon = Icons.Default.Accessibility,
+        name = stringResource(R.string.onb_accessibility),
+        why = stringResource(if (required) R.string.onb_required_on_this_device
+            else R.string.onb_faster_more_reliable_blocking),
+        detail = stringResource(if (required) R.string.onb_your_device_has_a_detection
+            else R.string.onb_lets_nfcguard_close_a_blocked),
+        granted = granted,
+        onGrant = onGrant
+    )
+}
+
+@Composable
+private fun AutostartRow(granted: Boolean?, onGrant: () -> Unit) {
+    PermissionRow(
+        icon = Icons.Default.RestartAlt,
+        name = stringResource(R.string.onb_autostart),
+        why = stringResource(R.string.onb_keep_schedules_on_time),
+        detail = stringResource(R.string.onb_your_phone_keeps_a_list) +
+            if (granted == null) "\n\n" + stringResource(R.string.onb_your_phone_gives_no_way) else "",
+        granted = granted == true,
+        grantLabel = stringResource(R.string.onb_open),
+        onGrant = onGrant
+    )
+}
 
 @Composable
 private fun PermissionRow(
@@ -285,79 +316,67 @@ private fun PermissionRow(
     onGrant: () -> Unit,
     grantLabel: String = stringResource(R.string.onb_grant)
 ) {
+    var expanded by rememberSaveable(name) { mutableStateOf(false) }
+    val explanation = if (expanded) stringResource(R.string.tg_permission_hide)
+        else stringResource(R.string.tg_permission_details, name)
+    val largeText = LocalDensity.current.fontScale > 1.2f
     Surface(
         modifier = Modifier.fillMaxWidth().testTag("permission:$name"),
-        shape = RoundedCornerShape(16.dp),
-        color = GrassPalette.Panel
+        shape = RoundedCornerShape(18.dp), color = GrassPalette.Panel
     ) {
-        // Status beside the text where there is room, under it where there
-        // is not: a fixed-width column on a narrow phone squeezed the name to
-        // a sliver and clipped GRANT to "GRAN".
-        AdaptiveRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            minMainWidth = 172.dp,
-            spacing = 8.dp,
-            // Icon (20dp) plus its gap, so a wrapped button sits under the name.
-            stackedIndent = 32.dp,
-            main = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        tint = if (granted) GrassPalette.Lime else GrassPalette.Fog,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.size(12.dp))
-                    InfoDisclosure(detail = detail, modifier = Modifier.weight(1f)) {
-                        FitText(name, style = GuardianType.Label, color = GuardianTheme.TextPrimary)
-                        Text(why, style = GuardianType.Meta, color = GrassPalette.Fog)
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            AdaptiveRow(
+                minMainWidth = if (largeText) 300.dp else 184.dp, spacing = 8.dp,
+                main = {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clickable(onClickLabel = explanation) { expanded = !expanded },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = GrassPalette.Lime)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(name, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold,
+                                color = GrassPalette.Cream)
+                            Text(why, fontSize = 13.sp, lineHeight = 17.sp, color = GrassPalette.Fog)
+                        }
+                        Icon(Icons.Outlined.Info, null, Modifier.size(17.dp),
+                            tint = if (expanded) GrassPalette.Lime else GrassPalette.Fog)
                     }
-                }
-            },
-            trailing = {
-                // Same minimum box whichever state the row is in. The GRANTED
-                // tick and the GRANT button are different heights, so without
-                // this every row sat at a slightly different height and the
-                // (i) icons stopped lining up down the column. Minimum, not
-                // fixed: a longer translation grows the button instead of
-                // being cut off.
-                Box(
-                    modifier = Modifier.widthIn(min = STATUS_WIDTH).height(STATUS_HEIGHT),
-                    contentAlignment = Alignment.Center
-                ) {
+                },
+                trailing = {
                     if (granted) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = stringResource(R.string.onb_granted),
-                                tint = GrassPalette.Lime,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.size(5.dp))
-                            Text(stringResource(R.string.onb_granted_2), style = GuardianType.Meta, color = GrassPalette.Lime)
+                        val status = stringResource(R.string.onb_granted)
+                        Row(Modifier.heightIn(min = 40.dp).semantics { contentDescription = "$name, $status" },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Icon(Icons.Default.CheckCircle, null, tint = GrassPalette.Lime, modifier = Modifier.size(17.dp))
+                            Text(stringResource(R.string.onb_granted_2), color = GrassPalette.Lime,
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     } else {
-                        GuardianButton(
-                            label = grantLabel,
-                            onClick = onGrant,
-                            kind = ButtonKind.Secondary,
-                            modifier = Modifier.widthIn(min = STATUS_WIDTH).height(STATUS_HEIGHT)
-                        )
+                        Button(onClick = onGrant,
+                            modifier = Modifier.widthIn(min = 82.dp).heightIn(min = 48.dp)
+                                .semantics { contentDescription = "$grantLabel $name" },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = GrassPalette.Moss,
+                                contentColor = GrassPalette.Lime)
+                        ) {
+                            Text(grantLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
+            )
+            // The explanation gets the full card width even when the action is alongside the name.
+            if (expanded) {
+                Text(detail, color = GrassPalette.Fog, fontSize = 15.sp, lineHeight = 21.sp,
+                    modifier = Modifier.padding(top = 12.dp))
             }
-        )
+        }
     }
 }
 
 @Composable
-private fun SectionDivider(label: String) {
-    Text(
-        label,
-        style = GuardianType.Meta,
-        color = GuardianTheme.TextDisabled,
-        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp)
-    )
+private fun SectionDivider(label: String, modifier: Modifier = Modifier.padding(top = 12.dp)) {
+    Text(label, fontSize = 14.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
+        color = GrassPalette.Cream, modifier = modifier.semantics { heading() })
 }

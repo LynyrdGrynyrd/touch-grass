@@ -1,6 +1,20 @@
 # Testing
 
-**Current public status:** the earlier Touch Grass v5 run reported 395 passing JVM tests and no Android Lint errors. This public source snapshot has not been independently rebuilt. Physical NFC tag dispatch and blocking/unblocking on an actual phone remain unverified.
+The [Android checks workflow](.github/workflows/android.yml) runs the following checks on pull requests, pushes to main and manual dispatch. Open the workflow run to download the test and lint reports. The instrumentation APK is compiled here. Run it separately on a test device.
+
+```sh
+./gradlew --continue :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+## Physical smoke test
+
+- Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
+- Select one nonessential test app. Pair a bare sticker and verify the app still opens. Lift the phone for a second, tap to block, check the app, lift and tap to unblock. Repeat from the unlocked launcher.
+- On a separate scheduled mode, take a temporary NFC break longer than the remaining schedule. Check the app remains accessible after both deadlines.
+- Export a backup, preview it through Import config and cancel. Confirm the mode and tag counts and check that no session changed.
+- Check widget state and repeat the tap cycle after a same-signer update. Record the phone model, Android version and observed behavior without app lists or tag IDs.
+
+## Running tests locally
 
 The rest of this guide retains historical test-suite descriptions, counts and examples from earlier runs. They are not fresh execution results for the current public commit; individual suite counts and timings may differ. Record the commit, JDK/SDK, actual test counts and Lint results when running this revision.
 
@@ -297,7 +311,8 @@ entry point, and the device-behaviour suites that answer what the JVM cannot.
 | `EnvironmentTest` | 7 | preflight — every grant the suite needs, each failure naming its own `adb` fix |
 | `NfcTapEndToEndTest` | 6 | simulated taps: register, unlock, wrong tag, cold start |
 | `AppNavigationEndToEndTest` | 5 | navigation, Back semantics, first-run onboarding, create/activate persistence |
-| `OnboardingEndToEndTest` | 4 | what Robolectric cannot see: permission rows against the real device, and swiping the pager |
+| `OnboardingEndToEndTest` | 3 | Permission rows, recreation during setup and persistence after completion |
+| `PuckSetupEndToEndTest` | 1 | App selection, recreation during pairing and a simulated tap cycle |
 | `OverlayEnforcerInstrumentedTest` | 4 | a real `TYPE_APPLICATION_OVERLAY` window: show, hide, double-block idempotence, teardown |
 | `MockNfcTagProbeTest` | 3 | that a `Tag` really can be fabricated on this device |
 
@@ -383,8 +398,7 @@ The gate here is a third variant, and all three are now pinned side by side:
 
 First-run setup is covered from both sides. `OnboardingFlowTest` runs the whole
 flow on the JVM against shadowed permission state; `OnboardingEndToEndTest`
-covers the two things Robolectric cannot reach — the rows read against a real
-device, and swiping the pager.
+checks permission rows on the device, activity recreation and persistence after completion.
 
 The property worth naming is *permission state is read, never assumed*. The
 previous flow was a chain of dialogs that fired `startActivity` and advanced

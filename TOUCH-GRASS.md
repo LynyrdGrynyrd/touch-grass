@@ -5,8 +5,8 @@ A local fork of [nfcGuard v1.3.4](https://github.com/Andebugulin/nfcGuard/releas
 ## First test
 
 1. Open Touch Grass, finish onboarding and enable the blocker permissions it asks for. Leave stock nfcGuard installed if you like, but stop its active blocks during the test so you can tell which app is blocking. If Android asks which app should open the tag, choose **Touch Grass**.
-2. In **Modes**, create a **Focus** mode with one distracting app (start with something nonessential, not your launcher or messaging). In the mode editor, register or select your 25 mm sticker. Use just that one tag, give it a permanent/unlimited unlock, and turn on **Tap to toggle**. Do not link that tag to another mode or put this test mode on a schedule.
-3. With the phone awake and unlocked, tap the sticker. The app should report **block on**. Try opening the selected app. Lift the phone away for at least a second before tapping again. Touch Grass should report **block off** and the app should open normally. Repeat starting from Android’s home screen.
+2. Choose **Set up my puck**, pick one nonessential app and continue to pairing. Scan a bare sticker with NFC enabled. This creates a dedicated, unscheduled toggle mode and leaves it off. If you already have a mode, use **Modes** to check for one registered, unshared tag with unlimited unlock and **Tap to toggle** enabled.
+3. With the phone awake and unlocked, lift it away for a second and tap again. Check that the selected app is blocked. Lift the phone for at least a second before tapping again and verify the app opens. Repeat starting from Android’s home screen.
 4. Test the loose sticker before sealing it in the puck. Then repeat with the printed case and any magnet fitted; nearby metal can change scan reliability. No tag rewrite is needed for stickers the app can register.
 
 A duplicate scan within roughly one second is ignored. Other modes retain stock unlock behavior. The toggle will not disable schedules or override a tag’s timed unlock setting. If Android routes the sticker to another app from Home, start with Touch Grass in the foreground to isolate dispatch from the blocking logic.
@@ -23,7 +23,11 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`. For automated instrum
 
 Android requires updates to use the same package ID and signing key. For ongoing self-built updates, use your own stable signing key and keep it backed up outside the repository. An APK you sign yourself will not update a differently signed test APK in place. Export configuration first if you need to uninstall a test build before switching signers. Do not reuse an upstream or another party’s signing key.
 
-## Design update (test build 2)
+## Historical build notes
+
+The notes below describe earlier personal test APKs. Their signing and in-place update instructions apply only to those builds.
+
+### Design update (test build 2)
 
 The Home screen shows the paired puck’s state and next tap. To set up a new one, choose **Set up my puck → Choose apps → Pair your puck → Try the tap**. The setup creates one unscheduled mode with tap-to-toggle enabled. It doesn’t activate the mode during pairing, and won’t reassign tags already linked to another mode. The first install still shows Android’s permission setup before Home. **All controls** opens the upstream controls: schedules, tag management, statistics, permissions, configuration import/export, and lost-tag recovery.
 
@@ -31,7 +35,7 @@ If this APK is signed by a different key than the first test APK, Android will r
 
 `assets/touch-grass-mark.svg` is a standalone vector for print or further editing. The actual Android adaptive icon uses vector drawables, including a monochrome layer for themed icons.
 
-## Test build 3: finish the re-skin
+### Test build 3: finish the re-skin
 
 - **Blocked app:** a dark green screen with a clear **Open Touch Grass** button. That opens the app that listens for the NFC tap. With Accessibility enforcement, Android may instead send you Home and show a short branded message. This is expected.
 - **Modes and NFC tags:** the same green palette and labels distinguishing toggle vs. unlock-only. Turning toggle on in the editor removes “Any other NFC tag” from the draft. Pick one registered tag; the editor explains why it cannot save a shared, timed, or scheduled setup. Unlock-only modes still keep their existing options.
@@ -45,13 +49,13 @@ If this APK is signed by a different key than the first test APK, Android will r
 3. With the phone unlocked at Android Home, tap a bare paired sticker and open one nonessential selected app. It should be blocked or sent back to Home. Lift the phone away for a second, tap again, and open the same app; it should now work.
 4. Repeat with the sticker in the printed puck, then with any magnet or mounting surface. If the bare sticker works and the mounted sticker does not, treat it as a case/magnet scan issue rather than changing app permissions.
 
-## Test build 4: the remaining screens
+### Test build 4: the remaining screens
 
 Schedules, the clock picker, and the stats dashboard now use the same colors and rounded cards as the puck screen. Settings, About, recovery dialogs, the safety challenge, and the optional home-screen widget also match. Warning and destructive actions retain amber and red accents. This is a visual update; mode rules, schedules, stats data, recovery checks, and Android permission requirements are unchanged.
 
 Install over Touch Grass v2 or v3 as an update; v1 used a different signer. The physical verification checklist above still applies. Optionally open Schedules, Stats, and the first recovery dialog to inspect the new design without changing a schedule or confirming a reset.
 
-## Test build 5: audit fixes
+### Test build 5: audit fixes
 
 - Config writers share the same eligibility guard as NFC dispatch. Schedule editors do not offer puck modes. Existing incompatible configurations are left intact so you can repair them deliberately. The lost-tag and active-mode safety checks are not relaxed.
 - The puck screen separates a requested mode from a matching rule being monitored. A phone-side test with a nonessential app is still required to verify Android actually blocks it.

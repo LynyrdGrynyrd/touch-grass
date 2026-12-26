@@ -17,6 +17,7 @@ TEST_PACKAGE = PACKAGE + ".test"
 ACTIVITY = PACKAGE + "/com.andebugulin.nfcguard.ui.MainActivity"
 RUNNER = TEST_PACKAGE + "/androidx.test.runner.AndroidJUnitRunner"
 TEST = "com.andebugulin.nfcguard.EmulatorUpgradeTest#rehearseUpdate"
+TAP_TEST = "com.andebugulin.nfcguard.EmulatorTapTest#practiceAfterUpdate"
 
 
 class RehearsalError(Exception):
@@ -79,21 +80,35 @@ def check_emulator(adb, *, fresh):
     return int(api)
 
 
-def instrument(adb, stage):
+def run_stage(adb, stage, test):
     output = adb("shell", "am", "instrument", "-w", "-r", "-e", "touchGrassStage", stage,
-                 "-e", "class", TEST, RUNNER)
+                 "-e", "class", test, RUNNER)
     lines = output.splitlines()
-    # An assumption skip can still print OK. Require the test's final status data too.
-    samples = re.findall(r"^INSTRUMENTATION_STATUS: tg_rule_cycle_ns=([0-9,]+)$", output, re.M)
     if "INSTRUMENTATION_CODE: -1" not in lines or "OK (1 test)" not in lines:
-        location = re.search(r"EmulatorUpgradeTest\.kt:\d+", output)
+        location = re.search(r"Emulator(?:Upgrade|Tap)Test\.kt:\d+", output)
         detail = f" at {location[0]}" if location else ""
         raise RehearsalError(f"{stage} instrumentation failed{detail}")
-    if f"INSTRUMENTATION_STATUS: tg_stage={stage}" not in lines:
+    # An assumption skip can still print OK. Require the test's final status data too.
+    if re.findall(r"^INSTRUMENTATION_STATUS: tg_stage=(.*)$", output, re.M) != [stage]:
         raise RehearsalError(f"{stage} skipped or missing its completion marker")
+    return output
+
+
+def instrument(adb, stage):
+    output = run_stage(adb, stage, TEST)
+    samples = re.findall(r"^INSTRUMENTATION_STATUS: tg_rule_cycle_ns=([0-9,]+)$", output, re.M)
     if len(samples) != 1 or not re.fullmatch(r"[1-9]\d*(,[1-9]\d*){8}", samples[0]):
         raise RehearsalError(f"{stage} missing the expected nine timing samples")
     return list(map(int, samples[0].split(",")))
+
+
+def check_practice(adb):
+    output = run_stage(adb, "practice", TAP_TEST)
+    proofs = re.findall(r"^INSTRUMENTATION_STATUS: tg_practice=(.*)$", output, re.M)
+    if proofs != ["three_matches_recreated_unchanged"]:
+        raise RehearsalError("Missing or unexpected Tap check result")
+    return {"input": "simulated_tag_ids", "consecutive_matches": 3,
+            "activity_recreated": True, "state_unchanged": True}
 
 
 def cold_start(adb):
@@ -142,6 +157,9 @@ def rehearse(serial, baseline, sdk):
             "cold_start_ms": starts, "median_cold_start_ms": median(starts),
             "rule_cycle_ns": cycles, "median_rule_cycle_ns": median(cycles),
         }
+    # Only the candidate includes this UI test. Keep it outside the timing samples.
+    print("Checking Tap check with simulated IDs", file=sys.stderr)
+    report["tap_check"] = check_practice(adb)
     return report
 
 

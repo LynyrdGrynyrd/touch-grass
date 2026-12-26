@@ -23,6 +23,10 @@ def passed(stage):
             "INSTRUMENTATION_CODE: -1")
 
 
+PRACTICE = passed("practice").replace("tg_rule_cycle_ns=9,1,8,2,7,3,6,4,5",
+                                      "tg_practice=three_matches_recreated_unchanged")
+
+
 class UpgradeTest(unittest.TestCase):
     def setUp(self):
         self.calls = []
@@ -33,6 +37,7 @@ class UpgradeTest(unittest.TestCase):
         self.same_key = True
         self.install_result = "Performing Streamed Install\nSuccess"
         self.verify_result = passed("verify")
+        self.practice_result = PRACTICE
         self.launch = COLD
 
     def command(self, binary, *args):
@@ -57,6 +62,9 @@ class UpgradeTest(unittest.TestCase):
         if args[0] == "install":
             return self.install_result
         if args[:3] == ("shell", "am", "instrument"):
+            if "practice" in args:
+                self.assertEqual(args[-3:], ("class", upgrade.TAP_TEST, upgrade.RUNNER))
+                return self.practice_result
             self.assertEqual(args[-3:], ("class", upgrade.TEST, upgrade.RUNNER))
             return passed("seed") if "seed" in args else self.verify_result
         if args[:5] == ("shell", "am", "start", "-S", "-W"):
@@ -77,7 +85,36 @@ class UpgradeTest(unittest.TestCase):
         installs = [args[1:-1] for args in self.calls if args[0] == "install"]
         self.assertEqual(installs, [("-t",)] * 2 + [("-t", "-r")] * 2)
         stages = [args[args.index("touchGrassStage") + 1] for args in self.calls if "instrument" in args]
-        self.assertEqual(stages, ["seed", "verify", "verify"])
+        self.assertEqual(stages, ["seed", "verify", "verify", "practice"])
+        self.assertEqual(self.calls[-1][-2], upgrade.TAP_TEST)
+        self.assertEqual(report["tap_check"], {
+            "input": "simulated_tag_ids", "consecutive_matches": 3,
+            "activity_recreated": True, "state_unchanged": True
+        })
+
+    def test_practice_requires_complete_proof_even_when_runner_prints_ok(self):
+        for output in (
+            "OK (1 test)\nINSTRUMENTATION_CODE: -1", passed("practice"),
+            PRACTICE.replace("tg_stage=practice", "tg_stage=verify"),
+            PRACTICE.replace("unchanged", "failed"), PRACTICE.replace("OK (1 test)", "FAILURES!!!"),
+            PRACTICE.replace("CODE: -1", "CODE: 0"), PRACTICE + "\nINSTRUMENTATION_STATUS: tg_practice=extra",
+            PRACTICE + "\nINSTRUMENTATION_STATUS: tg_stage=practice",
+        ):
+            with self.assertRaises(upgrade.RehearsalError):
+                upgrade.check_practice(lambda *args: output)
+
+    def test_final_practice_failure_stops_the_run_without_leaking_state(self):
+        self.practice_result = "private data (EmulatorTapTest.kt:51)\nINSTRUMENTATION_CODE: 0"
+        with self.assertRaises(upgrade.RehearsalError) as caught:
+            self.rehearse()
+        self.assertEqual(str(caught.exception), "practice instrumentation failed at EmulatorTapTest.kt:51")
+        self.assertEqual(self.calls[-1][-2], upgrade.TAP_TEST)
+
+    def test_no_practice_when_upgrade_verification_fails(self):
+        self.verify_result = passed("verify").replace("OK (1 test)", "FAILURES!!!")
+        with self.assertRaises(upgrade.RehearsalError):
+            self.rehearse()
+        self.assertFalse(any(upgrade.TAP_TEST in args for args in self.calls))
 
     def test_requires_disposable_flag(self):
         with patch.object(upgrade.sys, "argv", ["script", "--serial", SERIAL, "--baseline", str(BASE)]):

@@ -12,6 +12,7 @@ on:
       - app/build.gradle.kts
       - domain/build.gradle.kts
       - app/src/androidTest/java/com/andebugulin/nfcguard/EmulatorUpgradeTest.kt
+      - app/src/androidTest/java/com/andebugulin/nfcguard/EmulatorTapTest.kt
   workflow_dispatch:
 
 permissions:

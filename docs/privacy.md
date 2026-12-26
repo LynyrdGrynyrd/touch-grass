@@ -4,6 +4,8 @@ Touch Grass is a locally running Android focus app. It has no account, advertisi
 
 A personal reminder is part of a mode on this phone. Anyone who can see the blocking screen or the recent block card can read it. JSON and YAML configuration exports omit the reminder and include the Gentle focus choice. The app holds the current pause or visit in memory. The recent block is cleared on lock. Weekly reflections use the existing activity totals and store no written responses.
 
+Tap check compares the latest sticker ID in memory and clears the comparison when you reset or leave practice. It adds no tag, session, or scan history. It uses the NFC reader position provided by Android when available. Meadow style stores season and motion choices on this device. Calendar mode uses the month and never requests location. Neither preference is included in configuration exports.
+
 The optional Your meadow widget shares focus status and a flower count with the Android launcher. It shows up to twelve flowers. The separate mode control widget can also display mode names.
 
 Android backup and device transfer rules exclude app configuration, stats and legacy diagnostics. New diagnostic events use a bounded in-memory buffer; old on-disk logs from earlier versions may remain until the user clears them. The diagnostic share feature previews a technical summary without tag IDs, app lists, schedule names or raw logs. Sharing a summary or export is a user action; the destination you choose can have its own privacy practices. Tapping GitHub opens an external browser with no diagnostic data in the URL.

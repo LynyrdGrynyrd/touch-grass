@@ -11,9 +11,17 @@ scripts/check-release.sh
 
 Set `ANDROID_HOME` to the Android SDK directory before running the packaging check. See the [release checklist](docs/release.md) for signing and in-place updates.
 
+## Android emulator rehearsal
+
+Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 workflow. It installs two debug builds from source on a fresh emulator with synthetic settings. Run `python3 -B scripts/test_emulator_upgrade.py` to exercise the host checks without ADB. The timing samples cover cold launches and in-memory toggle rules. Measuring tap-to-enforcement latency still requires a phone and sticker.
+
 ## Physical smoke test
 
 - On first launch, open **Quick tour** and return to setup. Check an explanation with TalkBack, grant one permission and confirm the progress count changes. Finish setup from **All controls → Settings & Permissions**.
+- Open **Tap check** from Home and from the pairing screen. Compare the reported location or suggested search path with the real phone. Hold one sticker in place and verify that a single tap counts once. Lift for a second between reads. Rotate after the first tap. Try a second sticker and check that the count restarts. Exit with the sticker lifted. Confirm practice never changes modes, statistics, pending unlocks or paired tags. Repeat during an active session.
+- In **Meadow style**, try each season, preview day and night, then return to Home. Confirm that previewing full bloom never adds flowers. Check that the widget and overlay match. Try Battery Saver, disabled system animations and the motion switch separately. Confirm there is no recurring animation after four seconds at normal animation speed.
+- Save a **Bedtime** ritual with two sample apps and a private reminder, first without a schedule and then with a unique name and overnight hours. Save inside the current window and restart. Focus should stay off until the next start. Check both Modes and Schedules. Verify the reminder stays private on export.
+- At 200% font size on a narrow phone, use TalkBack and a keyboard to explore permissions, the Info screen, practice taps, ritual app selection and the recovery challenge. Verify the timed response is visible and focusable, and that scrolling never hides Cancel.
 - Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
 - Select one nonessential test app. Pair a bare sticker and verify the app still opens. Lift the phone for a second, tap to block, check the app, lift and tap to unblock. Repeat from the unlocked launcher.
 - Follow **Try the tap**. Open the selected app from the guide. Check the blocking screen or the return to the launcher. Return to the guide, tap again and try the app after the stop is confirmed. Repeat on an unlocked cold start and with Android haptic feedback turned off.

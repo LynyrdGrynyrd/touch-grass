@@ -19,6 +19,23 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 - See the active puck, elapsed time and today’s blocked attempts on Home.
 - Keep your configuration on the device and export a private backup. Touch Grass has no Internet permission.
 
+## Make it yours
+
+![Spring meadow preview, a practice NFC tap and four focus rituals](assets/touch-grass-alive.png)
+
+- **Find the best tap spot** on Home opens **Tap check**. Try a bare sticker before mounting it. On supported Android 14+ phones the diagram uses the reader position Android reports, with the screen facing you. Otherwise, follow the suggested path. Lift away for a second between reads. Three matching reads help identify a reliable spot. While this screen is open you can practice without pairing, changing focus or recording a session. Lift the sticker before leaving.
+- **Modes → Start from a ritual** offers Work, Study, Family and Bedtime. Choose your apps and edit the reminder. Hours are optional. A new schedule starts at its next start time, even if you save it midway through today’s window. A ritual creates a regular mode. Set up a puck separately for two-way tap control.
+- **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The widget and blocking screen use the same season. Movement lasts four seconds and respects Battery Saver, system animations and the meadow switch.
+
+<details>
+<summary>Watch the meadow change through all four seasons</summary>
+
+![Daylight, butterflies, falling leaves, snow and fireflies over four seasonal meadows](assets/touch-grass-seasons.webp)
+
+A silent montage drawn with the Android renderer. The transitions between seasons are for this preview.
+
+</details>
+
 ## Try your first focus session
 
 You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test the bare sticker before mounting it. Metal and magnets can interfere with scanning.
@@ -99,7 +116,7 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 
 ## Status and limitations
 
-Experimental Android beta based on the v5 personal test build (`1.3.4-touchgrass.5`). The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental Android beta based on the v5 personal test build (`1.3.4-touchgrass.5`). The [Android emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

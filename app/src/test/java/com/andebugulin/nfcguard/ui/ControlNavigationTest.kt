@@ -121,6 +121,7 @@ class ControlNavigationTest {
             compose.runOnIdle { assertEquals(it + 2, vm.practice.result.count) }
         }
         compose.onNodeWithText("Three taps in a row").assertIsDisplayed()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
         back()
         compose.runOnIdle { scan.value = id }
         compose.runOnIdle {
@@ -139,6 +140,52 @@ class ControlNavigationTest {
         compose.runOnIdle { scan.value = id }
         compose.onNodeWithText("First tap received").assertIsDisplayed()
         compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+    }
+
+    @Test fun `returning to pairing preserves the app choice and rejects a delayed practice echo`() {
+        val pkg = "com.example.chatter"
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val info = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = pkg
+                name = "$pkg.MainActivity"
+                applicationInfo = android.content.pm.ApplicationInfo().apply {
+                    packageName = pkg
+                    nonLocalizedLabel = "Chatter"
+                }
+            }
+            nonLocalizedLabel = "Chatter"
+        }
+        @Suppress("DEPRECATION")
+        org.robolectric.Shadows.shadowOf(app.packageManager).addResolveInfoForIntent(
+            android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER), info)
+        tap("tg_setup")
+        compose.waitUntil(5000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasTestTag("tg_app_$pkg")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("tg_app_$pkg").performClick()
+        compose.onNodeWithTag("tg_pair_continue").performClick()
+        tap("tap_check_link")
+        compose.runOnIdle { scan.value = "" }
+        compose.onNodeWithText("Couldn’t read this sticker").assertIsDisplayed()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(15))
+        back()
+        compose.runOnIdle {
+            assertEquals(true, registering.value)
+            scan.value = "04aabbcc"
+        }
+        compose.runOnIdle {
+            assertEquals(0, vm.appState.value.nfcTags.size)
+            assertEquals(0, vm.appState.value.modes.size)
+        }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan.value = "04aabbcc" }
+        compose.runOnIdle {
+            assertEquals(listOf(pkg), vm.appState.value.modes.single().blockedApps)
+            assertEquals("04aabbcc", vm.appState.value.nfcTags.single().id)
+            assertEquals(emptySet<String>(), vm.appState.value.activeModes)
+        }
     }
 
     @Test fun `an unreadable tag cannot unlock a mode accepting any sticker`() {

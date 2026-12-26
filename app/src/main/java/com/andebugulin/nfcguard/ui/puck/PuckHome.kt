@@ -296,7 +296,8 @@ internal fun PuckStatus(
                     PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
                 }
             }
-            PuckLandscape(daylight = active || (pairing && nfc == NfcAvailability.READY),
+            val daylight = confirmedDaylight(mode?.id, active, checking)
+            PuckLandscape(daylight = daylight || (pairing && nfc == NfcAvailability.READY),
                 completedSessions = completedSessions)
             if (mode != null) SelectionRow(mode)
         }

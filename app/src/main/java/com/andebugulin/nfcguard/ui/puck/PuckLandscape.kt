@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -34,6 +37,15 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 internal const val MEADOW_MOTION_MILLIS = 4_000
+
+/** Keep the last confirmed light while the service processes a stop request. */
+@Composable
+internal fun confirmedDaylight(modeId: String?, active: Boolean, stopping: Boolean): Boolean {
+    val last = rememberSaveable(modeId) { mutableStateOf(false) }
+    if (stopping) return last.value
+    SideEffect { last.value = active }
+    return active
+}
 
 /**
  * A brief flight on a new focus state, flower or season. The only opt-in entry

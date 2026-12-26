@@ -236,7 +236,7 @@ internal fun MainNavigation(
         if (screen == Screen.TAP_CHECK) {
             scannedNfcTagId.value = null
             registrationScan.value = null
-            viewModel.practice.clear()
+            viewModel.practice.begin()
             viewModel.taps.dismiss()
         }
         if (screen != route.last()) route = route + screen
@@ -245,7 +245,7 @@ internal fun MainNavigation(
         if (route.size <= 1) return
         if (route.last() == Screen.TAP_CHECK) {
             scannedNfcTagId.value = null
-            viewModel.practice.clear()
+            viewModel.practice.finish(android.os.SystemClock.elapsedRealtime())
         }
         screenState.removeState(route.last().name)
         route = route.dropLast(1)

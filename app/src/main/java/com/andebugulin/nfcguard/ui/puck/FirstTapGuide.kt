@@ -121,7 +121,8 @@ internal fun FirstTapGuide(
                     Text(hint, color = Fog, fontSize = 17.sp, lineHeight = 24.sp)
                 }
             }
-            PuckLandscape(daylight = ready, completedSessions = completedSessions)
+            PuckLandscape(daylight = confirmedDaylight(mode.id, ready, waiting),
+                completedSessions = completedSessions)
         }
     }
 

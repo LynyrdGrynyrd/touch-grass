@@ -88,6 +88,34 @@ class PuckLandscapeTest {
         assertTrue(evening.sameAs(frame(false, 4)))
     }
 
+    @Test fun sunsetWaitsForConfirmationAndNeverCarriesOverToAnotherMode() {
+        val active = mutableStateOf(true)
+        val waiting = mutableStateOf(false)
+        val id = mutableStateOf("study")
+        var daylight = false
+        compose.setContent { daylight = confirmedDaylight(id.value, active.value, waiting.value) }
+        compose.runOnIdle {
+            assertTrue(daylight)
+            active.value = false
+            waiting.value = true
+        }
+        compose.runOnIdle {
+            assertTrue(daylight)
+            waiting.value = false
+        }
+        compose.runOnIdle {
+            assertFalse(daylight)
+            active.value = true
+        }
+        compose.runOnIdle {
+            assertTrue(daylight)
+            id.value = "bedtime"
+            active.value = false
+            waiting.value = true
+        }
+        compose.runOnIdle { assertFalse(daylight) }
+    }
+
     @Test fun aTapAnimatesOnceAndOpeningAnExistingGardenStartsAtRest() {
         val day = mutableStateOf(false)
         val sessions = mutableStateOf(4)

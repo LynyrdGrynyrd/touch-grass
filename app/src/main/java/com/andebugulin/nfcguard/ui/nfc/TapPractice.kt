@@ -53,18 +53,31 @@ internal class TapPractice {
 
     fun read(id: String, name: String?, now: Long) {
         if (id.isBlank()) {
-            result = result.copy(unreadable = true)
+            lastRead = now
+            previous = null
+            result = PracticeResult(lastAt = now, unreadable = true)
             return
         }
         val same = previous == id
         val duplicate = same && waitingForLift(now)
         lastRead = now
-        if (duplicate || (same && result.count == 3 && !result.unreadable)) return
+        if (duplicate || (same && result.count == 3)) return
         result = PracticeResult(
             count = if (same) (result.count + 1).coerceAtMost(3) else 1,
             name = name, different = !same && previous != null, lastAt = now
         )
         previous = id
+    }
+
+    fun begin() {
+        lastRead = null
+        clear()
+    }
+
+    fun finish(now: Long) {
+        // Someone may leave the phone on the sticker while reading the instructions.
+        if (lastRead != null) lastRead = now
+        clear()
     }
 
     fun clear() {

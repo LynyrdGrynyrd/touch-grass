@@ -33,12 +33,12 @@ class TapPracticeTest {
         assertEquals(3, complete.count)
         practice.read("aa", "Kitchen", 6000L)
         assertEquals(complete, practice.result)
-        practice.clear()
+        practice.finish(20_000)
         assertEquals(PracticeResult(), practice.result)
-        assertTrue(practice.consumeExitEcho(6999))
-        assertTrue(practice.consumeExitEcho(7510))
-        assertFalse(practice.consumeExitEcho(8510))
-        assertFalse(practice.consumeExitEcho(8550))
+        assertTrue(practice.consumeExitEcho(20_999))
+        assertTrue(practice.consumeExitEcho(21_510))
+        assertFalse(practice.consumeExitEcho(22_510))
+        assertFalse(practice.consumeExitEcho(22_550))
     }
 
     @Test fun changingIdsRestartCountingAndEmptyReadsNeverCount() {
@@ -48,9 +48,27 @@ class TapPracticeTest {
         assertEquals(PracticeResult(1, null, true, 1500L), practice.result)
         practice.read("", null, 2800L)
         assertTrue(practice.result.unreadable)
-        assertEquals(1, practice.result.count)
+        assertEquals(0, practice.result.count)
         practice.read("bb", null, 4000L)
-        assertEquals(PracticeResult(2, null, false, 4000L), practice.result)
+        assertEquals(PracticeResult(1, null, false, 4000L), practice.result)
+    }
+
+    @Test fun onlyLeavingAfterAReadArmsTheGuardAndAnUnreadableTagBreaksAStreak() {
+        val practice = TapPractice()
+        practice.begin()
+        practice.finish(0)
+        assertFalse(practice.consumeExitEcho(20))
+        practice.begin()
+        practice.read("aa", "Desk", 100L)
+        practice.read("aa", "Desk", 1300L)
+        practice.read("", null, 2500L)
+        assertNull(practice.result.name)
+        practice.read("aa", "Desk", 4000L)
+        assertEquals(1, practice.result.count)
+        practice.read("", null, 5500L)
+        practice.clear()
+        practice.finish(40_000L)
+        assertTrue(practice.consumeExitEcho(40_020L))
     }
 
     @Test fun androidCoordinatesFaceTheDisplayAndAmbiguousLayoutsGetNoPin() {

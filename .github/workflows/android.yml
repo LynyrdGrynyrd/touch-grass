@@ -34,10 +34,13 @@ jobs:
           fi
       - name: Test the device preflight script with simulated ADB responses
         run: bash scripts/test-device-preflight.sh
-      - name: Run JVM tests, lint and compile both debug APKs
+      - name: Run JVM tests and Android lint
         run: >-
           ./gradlew --init-script .github/android-ci.init.gradle.kts --continue
           :domain:test :app:testDebugUnitTest :app:lintDebug
+      - name: Package the debug app and instrumentation APKs
+        run: >-
+          ./gradlew --init-script .github/android-ci.init.gradle.kts --stacktrace
           :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify the local-only app has no Internet permission
         run: |

@@ -186,7 +186,7 @@ class ControlNavigationTest {
         tap("tap_check_link")
         tap("response:open")
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("0 of 1 confirmed").assertExists()
+        compose.onNodeWithText("1 request · 0 confirmed").assertExists()
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
         compose.runOnIdle { scan(id) }
         tap("response:clear")

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -96,7 +97,7 @@ internal fun TapResponsesScreen(history: List<TapResponse>, onClear: () -> Unit,
                         }
                     }
                 }
-                Text(stringResource(R.string.response_privacy, TAP_RESPONSE_LIMIT),
+                Text(pluralStringResource(R.plurals.response_privacy, TAP_RESPONSE_LIMIT, TAP_RESPONSE_LIMIT),
                     color = Fog, fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
@@ -121,7 +122,7 @@ private fun ResponseSummary(history: List<TapResponse>) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val confirmed = history.count { it.outcome == TapOutcome.CONFIRMED }
             Text(if (history.isEmpty()) stringResource(R.string.response_empty)
-                else stringResource(R.string.response_count, confirmed, history.size),
+                else pluralStringResource(R.plurals.response_count, history.size, confirmed, history.size),
                 color = Cream, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
             if (history.isEmpty()) {

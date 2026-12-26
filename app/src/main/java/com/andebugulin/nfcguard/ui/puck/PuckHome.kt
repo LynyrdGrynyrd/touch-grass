@@ -31,10 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
@@ -54,8 +51,7 @@ import com.andebugulin.nfcguard.ui.GrassPalette.Night
 import com.andebugulin.nfcguard.ui.GrassPalette.Panel
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.home.BlockedAppsDialog
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import com.andebugulin.nfcguard.ui.visibleClock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -82,25 +78,13 @@ internal fun PuckHome(
     onSettings: () -> Unit,
     onControls: () -> Unit
 ) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mode = remember(state) {
         val paired = state.modes.filter { it.tapToToggle && PuckEligibility.issue(state, it) == null }
         paired.filter { it.id in state.activeModes }.maxByOrNull { state.puckStartedAt[it.id] ?: 0L }
             ?: paired.firstOrNull()
     }
     val started = state.puckStartedAt[mode?.id]
-    // Only repaint on a visible minute change or local midnight. No persistent timer.
-    val now by produceState(System.currentTimeMillis(), lifecycle, started) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (isActive) {
-                value = System.currentTimeMillis()
-                val zoned = Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault())
-                val midnight = zoned.toLocalDate().plusDays(1).atStartOfDay(zoned.zone).toInstant().toEpochMilli()
-                val wait = if (started == null) Long.MAX_VALUE else 60_000L - Math.floorMod(value - started, 60_000L)
-                delay(minOf(wait, midnight - value).coerceAtLeast(1L))
-            }
-        }
-    }
+    val now by visibleClock(listOfNotNull(started))
     PuckDashboard(
         mode = mode, isOn = mode?.id in state.activeModes,
         otherActive = state.activeModes.any { it != mode?.id },

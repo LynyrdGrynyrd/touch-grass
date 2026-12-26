@@ -16,9 +16,9 @@ import com.andebugulin.nfcguard.ui.GrassPalette
 import kotlin.math.roundToInt
 
 /** Shared by the Android overlay and the recent block card after accessibility HOME. */
-internal class GentlePauseView(
+internal class GentlePauseView @JvmOverloads constructor(
     context: Context,
-    private val fromOverlay: Boolean,
+    private val fromOverlay: Boolean = false,
     private val requestCheck: () -> Unit = {}
 ) : LinearLayout(context) {
     private var app: String? = null

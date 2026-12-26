@@ -10,12 +10,18 @@
         <item quantity="one">One blocked attempt on %1$s.</item>
         <item quantity="other">%2$d blocked attempts on %1$s.</item>
     </plurals>
-    <string name="reflection_peak" translatable="false">%1$d of %2$d blocked attempts came on %3$s.</string>
+    <plurals name="reflection_peak" translatable="false">
+        <item quantity="one">One blocked attempt on %3$s.</item>
+        <item quantity="other">%1$d of %2$d blocked attempts came on %3$s.</item>
+    </plurals>
     <plurals name="reflection_tie" translatable="false">
         <item quantity="one">%1$s and %2$s each had one blocked attempt.</item>
         <item quantity="other">%1$s and %2$s each had %3$d blocked attempts.</item>
     </plurals>
-    <string name="reflection_spread" translatable="false">Blocked attempts were recorded on %d different days.</string>
+    <plurals name="reflection_spread" translatable="false">
+        <item quantity="one">Blocked attempts were recorded on one day.</item>
+        <item quantity="other">Blocked attempts were recorded on %d different days.</item>
+    </plurals>
     <string name="reflection_ask_empty" translatable="false">What would you like to make time for?</string>
     <string name="reflection_ask_one_day" translatable="false">What did you want to do next when the block appeared?</string>
     <string name="reflection_ask_peak" translatable="false">What was happening on %s when you reached for your phone?</string>

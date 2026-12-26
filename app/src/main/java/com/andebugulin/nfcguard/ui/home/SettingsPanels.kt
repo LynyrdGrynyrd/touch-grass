@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -212,7 +213,7 @@ internal fun MeadowPanel(status: MeadowStatus, sessions: Int, canPin: Boolean, r
                     .semantics { liveRegion = LiveRegionMode.Polite })
         } else {
             DividerLine()
-            SettingsAction(Icons.Default.AddToHomeScreen, stringResource(R.string.meadow_pin_add), "settings:pin") {
+            SettingsAction(Icons.AutoMirrored.Filled.AddToHomeScreen, stringResource(R.string.meadow_pin_add), "settings:pin") {
                 if (!requestPin()) manual = true
             }
         }

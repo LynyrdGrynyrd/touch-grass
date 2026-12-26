@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
+import androidx.core.view.descendants
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -279,6 +280,39 @@ class BlockerServiceTickTest {
         accessibilityReports(blocked)
         tick(service)
         assertTrue(sentHome())
+    }
+
+    @Test fun `visible countdown offers one choice and never opens automatically`() {
+        val service = confirmedGentleBlock()
+        val host = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        try {
+            val action = GentlePauseView(host.get(), fromOverlay = true)
+            action.bind(blocked)
+            host.get().setContentView(action)
+            val button = action.descendants.filterIsInstance<android.widget.Button>().single()
+            val looper = shadowOf(android.os.Looper.getMainLooper())
+            // Deliver the initial layout before clicking. A detached View queues
+            // postDelayed callbacks until it is first attached to the window.
+            looper.idleFor(java.time.Duration.ofMillis(50))
+            assertTrue(button.isAttachedToWindow)
+            val before = android.os.SystemClock.elapsedRealtime()
+            button.performClick()
+            assertFalse(button.isEnabled)
+            looper.idleFor(java.time.Duration.ofSeconds(9))
+            assertFalse(button.isEnabled)
+            looper.idleFor(java.time.Duration.ofSeconds(1))
+            assertTrue("After ${android.os.SystemClock.elapsedRealtime() - before} ms: ${button.text}", button.isEnabled)
+            assertEquals(app.getString(com.andebugulin.nfcguard.R.string.gentle_visit_open), button.text.toString())
+            assertEquals(blocked, BlockerService.recentBlock.value)
+            accessibilityReports(blocked)
+            button.performClick()
+            drainStartedActivities()
+            tick(service)
+            assertFalse(sentHome())
+            assertEquals(null, BlockerService.recentBlock.value)
+        } finally {
+            host.pause().stop().destroy()
+        }
     }
 
     @Test fun `a quick switch between monitor ticks still closes a gentle visit`() {

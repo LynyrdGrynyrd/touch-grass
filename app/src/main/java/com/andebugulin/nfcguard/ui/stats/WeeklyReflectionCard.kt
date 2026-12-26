@@ -48,11 +48,11 @@ internal fun WeeklyReflectionCard(insight: WeeklyReflection, weekStart: LocalDat
         WeeklyReflection.NoAttempts -> stringResource(R.string.reflection_no_attempts)
         is WeeklyReflection.OneDay -> pluralStringResource(R.plurals.reflection_one_day, insight.count,
             insight.day.label(), insight.count)
-        is WeeklyReflection.Peak -> stringResource(R.string.reflection_peak,
+        is WeeklyReflection.Peak -> pluralStringResource(R.plurals.reflection_peak, insight.total,
             insight.count, insight.total, insight.day.label())
         is WeeklyReflection.PairOfDays -> pluralStringResource(R.plurals.reflection_tie, insight.each,
             insight.first.label(), insight.second.label(), insight.each)
-        is WeeklyReflection.Spread -> stringResource(R.string.reflection_spread, insight.days)
+        is WeeklyReflection.Spread -> pluralStringResource(R.plurals.reflection_spread, insight.days, insight.days)
     }
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))

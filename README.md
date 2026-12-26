@@ -37,13 +37,25 @@ You need Android 8 or later, a phone with NFC, and a tag with a stable ID. Test 
 
 - **Focus is on** appears once the blocker reports the current rules and required permissions are available. **Focus requested** means the app is still waiting for confirmation. Tap **Review missing permissions** if it appears.
 - The timer shows elapsed time since you activated the mode, including time the screen was off. Sessions started before this update may have no timer until the next tap cycle. If several pucks are active, Home shows the most recently started one with a known start time.
-- Tap the app count to see what this mode blocks or allows. Another mode can still block apps when you turn this one off.
+- Tap the app count to see what this mode blocks or allows. If other modes are active, Home lists them by name. Tap the list for details in **All controls**.
 - Tap **Today** for statistics across all modes. The seven bars run from six days ago to today. Empty days have a short, dim mark.
 - Use **All controls** for schedules, tags, settings, and **Recover access**. A toggle mode needs one dedicated registered tag, unlimited unlock and no schedule. Regular modes can still use temporary unlocks.
 
 When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on. With accessibility force-close enabled, Android returns you to the launcher directly.
 
 Foreground app checks pause while the screen is off or no modes are active. Android alarms still handle scheduled work. The blocking overlay respects the screen timeout.
+
+## Set up a routine
+
+![Schedules with an overnight routine, NFC tag actions and Settings](assets/touch-grass-routines.png)
+
+*Android screens rendered with sample data. The Desk puck starts and ends Study time. The Nightstand sticker gives a break of up to ten minutes during Wind down.*
+
+- **All controls → Schedules** shows the next start or end, including overnight sessions. Choose a regular mode, select days, set a time and use **Copy to all selected days** to repeat it. Adjust individual days as needed. Leaving the end time off keeps focus on until you unlock it. Puck modes start with a tap and stay separate from schedules.
+- **All controls → NFC tags** shows what each tap will do. Choose **Scan tag** before tapping an unfamiliar sticker to identify it without changing focus. **View tag** jumps to its card. Use **Link modes** to change what an ordinary sticker unlocks. Set break limits in the mode editor.
+- **All controls → Settings & Permissions** shows your blocking method, permission status, protection options and backup counts. Expand **Permissions** to check access or use **Test challenge** to try the timer. **Review missing permissions** on Home opens the checklist directly.
+
+Back returns to the previous screen. If you open Modes from Schedules to create your first mode, Back brings you straight to Schedules.
 
 ## Review modes and activity
 

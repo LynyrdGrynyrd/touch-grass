@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">Zaimportowano (zastąpiono)</string>
     <string name="home_importing_a_config_while_modes">Import konfiguracji przy aktywnych trybach może posłużyć do obejścia blokady. Potwierdź zamiar.</string>
     <string name="home_info">Informacje</string>
-    <string name="home_loading">Ładowanie...</string>
+    <string name="home_loading">Ładowanie…</string>
     <string name="home_lost_a_tag_tick_it">ZGUBIONY TAG? ZAZNACZ GO, ABY GO ZAPOMNIEĆ</string>
     <string name="home_manual">RĘCZNIE</string>
     <string name="home_manual_nfc_to_unlock">RĘCZNIE · NFC, ABY ODBLOKOWAĆ</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">NIE DZIAŁA?</string>
     <string name="info_open_source">OPEN SOURCE</string>
     <string name="info_opening_a_blocked_app_sends">Otwarcie zablokowanej aplikacji przenosi cię od razu na ekran główny, a aplikacja zostaje zamknięta w tle. Najbardziej niezawodna metoda - działa tak samo wszędzie, także na Samsung i Pixel, gdzie nakładka może migać lub zostać odrzucona.</string>
-    <string name="info_opens_a_github_issue_with">Otwiera zgłoszenie na GitHubie z danymi diagnostycznymi</string>
     <string name="info_picked_automatically_settings_shows_which">Wybierana automatycznie. Ustawienia pokazują, która jest aktywna.</string>
     <string name="info_report_a_problem">ZGŁOŚ PROBLEM</string>
-    <string name="info_report_on_github">ZGŁOŚ NA GITHUBIE</string>
-    <string name="info_reproduce_the_bug_first_then">Najpierw odtwórz błąd, potem stuknij ZGŁOŚ NA GITHUBIE.</string>
-    <string name="info_save_file">ZAPISZ PLIK</string>
-    <string name="info_save_log_file">ZAPISZ DZIENNIK</string>
     <string name="info_star_on_github">GWIAZDKA NA GITHUBIE</string>
     <string name="info_support_the_project">Wesprzyj projekt</string>
     <string name="info_t_1_modes_pick_apps_to">1. TRYBY - wybierz aplikacje do blokowania lub dozwolone</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">TEST NIEZALICZONY</string>
     <string name="safety_give_up">PODDAJ SIĘ</string>
     <string name="safety_im_here">JESTEM</string>
-    <string name="safety_waiting">CZEKAM...</string>
+    <string name="safety_waiting">CZEKAM…</string>
     <string name="safety_you_didnt_press_in_time">Nie stuknięto na czas. Akcja anulowana.</string>
     <string name="sched_a_schedule_with_this_name">Harmonogram o tej nazwie już istnieje</string>
     <string name="sched_add">DODAJ</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">WYKRYTO TAG</string>
     <string name="tags_tag_name">NAZWA TAGU</string>
     <string name="tags_tap_nfc_tag">PRZYŁÓŻ TAG NFC</string>
-    <string name="tags_tapping_this_tag_will_offer">Przyłożenie tego tagu zaproponuje odblokowanie wybranych tu trybów. Odblokowanie jest stałe, chyba że w trybie ustawisz limit czasu dla tagu.</string>
     <string name="tags_this_nfc_tag_is_already">Ten tag NFC jest już na twojej liście. Spróbuj innego.</string>
     <string name="tags_this_tag_has_active_modes">Ten tag ma aktywne tryby. Potrzebne jest dodatkowe potwierdzenie, by zapobiec obejściu blokady.</string>
-    <string name="tags_unlocks">ODBLOKOWUJE:</string>
-    <string name="tags_unlocks_2">ODBLOKOWUJE</string>
-    <string name="tags_unlocks_nothing_yet">JESZCZE NIC NIE ODBLOKOWUJE</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Wyłączy %d aktywny tryb.</item>
         <item quantity="few">Wyłączy %d aktywne tryby.</item>
@@ -364,7 +355,6 @@
         <item quantity="other">UŻYWANA W %d INNEGO TRYBU</item>
     </plurals>
     <string name="settings_export_failed">Eksport nie powiódł się. Zachowaj obecną konfigurację i spróbuj zapisać plik w innym miejscu.</string>
-    <string name="settings_import_failed">Import nie powiódł się: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d tryb</item>
         <item quantity="few">%d tryby</item>
@@ -460,10 +450,6 @@
     <string name="notif_channel_name">Usługa TOUCH GRASS</string>
     <string name="notif_channel_description">Utrzymuje działanie TOUCH GRASS</string>
     <string name="overlay_blocked">ZABLOKOWANE</string>
-    <string name="overlay_to_unlock">ABY ODBLOKOWAĆ:</string>
-    <string name="overlay_then_tap_tag">POTEM PRZYŁÓŻ TAG NFC</string>
-    <string name="overlay_open">OTWÓRZ</string>
-    <string name="toast_blocked">ZABLOKOWANE - otwórz TOUCH GRASS i przyłóż tag NFC</string>
     <string name="widget_no_modes">BRAK TRYBÓW</string>
     <string name="widget_create_mode">UTWÓRZ TRYB W APLIKACJI</string>
     <string name="widget_open_app">OTWÓRZ APLIKACJĘ</string>

@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">Importato (sostituito) correttamente</string>
     <string name="home_importing_a_config_while_modes">Importare una configurazione con modalità attive potrebbe servire ad aggirare il blocco. Conferma la tua intenzione.</string>
     <string name="home_info">Info</string>
-    <string name="home_loading">Caricamento...</string>
+    <string name="home_loading">Caricamento…</string>
     <string name="home_lost_a_tag_tick_it">TAG PERSO? SPUNTALO PER DIMENTICARLO</string>
     <string name="home_manual">MANUALE</string>
     <string name="home_manual_nfc_to_unlock">MANUALE · NFC PER SBLOCCARE</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">NON FUNZIONA?</string>
     <string name="info_open_source">OPEN SOURCE</string>
     <string name="info_opening_a_blocked_app_sends">Aprendo un\'app bloccata torni subito alla Home e l\'app viene chiusa in background. Il metodo più affidabile - si comporta allo stesso modo ovunque, anche su Samsung e Pixel, dove la sovrapposizione può sfarfallare o essere chiusa.</string>
-    <string name="info_opens_a_github_issue_with">Apre una segnalazione su GitHub con dati diagnostici</string>
     <string name="info_picked_automatically_settings_shows_which">Scelto automaticamente. Le impostazioni mostrano quale è attivo.</string>
     <string name="info_report_a_problem">SEGNALA UN PROBLEMA</string>
-    <string name="info_report_on_github">SEGNALA SU GITHUB</string>
-    <string name="info_reproduce_the_bug_first_then">Riproduci prima il problema, poi tocca SEGNALA SU GITHUB.</string>
-    <string name="info_save_file">SALVA FILE</string>
-    <string name="info_save_log_file">SALVA REGISTRO</string>
     <string name="info_star_on_github">STELLA SU GITHUB</string>
     <string name="info_support_the_project">Sostieni il progetto</string>
     <string name="info_t_1_modes_pick_apps_to">1. MODALITÀ - scegli le app da bloccare o da consentire</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">PROVA FALLITA</string>
     <string name="safety_give_up">RINUNCIA</string>
     <string name="safety_im_here">CI SONO</string>
-    <string name="safety_waiting">IN ATTESA...</string>
+    <string name="safety_waiting">IN ATTESA…</string>
     <string name="safety_you_didnt_press_in_time">Non hai premuto in tempo. Azione annullata.</string>
     <string name="sched_a_schedule_with_this_name">Esiste già un programma con questo nome</string>
     <string name="sched_add">AGGIUNGI</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">TAG RILEVATO</string>
     <string name="tags_tag_name">NOME DEL TAG</string>
     <string name="tags_tap_nfc_tag">AVVICINA IL TAG NFC</string>
-    <string name="tags_tapping_this_tag_will_offer">Avvicinando questo tag ti verrà proposto di sbloccare le modalità scelte qui. Lo sblocco è permanente, a meno che tu non imposti un limite di tempo per il tag nella modalità.</string>
     <string name="tags_this_nfc_tag_is_already">Questo tag NFC è già nel tuo elenco. Prova con un altro.</string>
     <string name="tags_this_tag_has_active_modes">Questo tag ha modalità attive. Serve una conferma aggiuntiva per impedire di aggirare il blocco.</string>
-    <string name="tags_unlocks">SBLOCCA:</string>
-    <string name="tags_unlocks_2">SBLOCCA</string>
-    <string name="tags_unlocks_nothing_yet">NON SBLOCCA ANCORA NULLA</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Disattiva %d modalità attiva.</item>
         <item quantity="many">Disattiva %d modalità attive.</item>
@@ -349,7 +340,6 @@
         <item quantity="other">USATA DA %d ALTRE MODALITÀ</item>
     </plurals>
     <string name="settings_export_failed">Esportazione non riuscita. Conserva la configurazione e prova a salvare in un’altra posizione.</string>
-    <string name="settings_import_failed">Importazione non riuscita: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modalità</item>
         <item quantity="many">%d modalità</item>
@@ -433,10 +423,6 @@
     <string name="notif_channel_name">Servizio TOUCH GRASS</string>
     <string name="notif_channel_description">Mantiene TOUCH GRASS in funzione</string>
     <string name="overlay_blocked">BLOCCATA</string>
-    <string name="overlay_to_unlock">PER SBLOCCARE:</string>
-    <string name="overlay_then_tap_tag">POI AVVICINA IL TAG NFC</string>
-    <string name="overlay_open">APRI</string>
-    <string name="toast_blocked">BLOCCATA - apri TOUCH GRASS e avvicina il tag NFC</string>
     <string name="widget_no_modes">NESSUNA MODALITÀ</string>
     <string name="widget_create_mode">CREA UNA MODALITÀ NELL\'APP</string>
     <string name="widget_open_app">APRI APP</string>

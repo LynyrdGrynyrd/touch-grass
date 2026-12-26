@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">インポートしました（置き換え）</string>
     <string name="home_importing_a_config_while_modes">モードが有効な間に設定をインポートすると、ブロックの回避に使われる恐れがあります。本当に実行するか確認してください。</string>
     <string name="home_info">情報</string>
-    <string name="home_loading">読み込み中...</string>
+    <string name="home_loading">読み込み中…</string>
     <string name="home_lost_a_tag_tick_it">タグを紛失しましたか？チェックすると登録を削除します</string>
     <string name="home_manual">手動</string>
     <string name="home_manual_nfc_to_unlock">手動 · NFC で解除</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">うまく動かない場合</string>
     <string name="info_open_source">オープンソース</string>
     <string name="info_opening_a_blocked_app_sends">ブロック中のアプリを開くとすぐにホーム画面に戻り、アプリはバックグラウンドで終了されます。最も確実な方法です - オーバーレイがちらついたり閉じられたりする Samsung や Pixel を含め、どの端末でも同じように動作します。</string>
-    <string name="info_opens_a_github_issue_with">診断情報付きで GitHub の Issue を開きます</string>
     <string name="info_picked_automatically_settings_shows_which">自動で選ばれます。どちらが有効かは設定で確認できます。</string>
     <string name="info_report_a_problem">問題を報告</string>
-    <string name="info_report_on_github">GITHUB で報告</string>
-    <string name="info_reproduce_the_bug_first_then">先に不具合を再現してから「GITHUB で報告」をタップしてください。</string>
-    <string name="info_save_file">ファイルを保存</string>
-    <string name="info_save_log_file">ログを保存</string>
     <string name="info_star_on_github">GITHUB でスターを付ける</string>
     <string name="info_support_the_project">プロジェクトを応援</string>
     <string name="info_t_1_modes_pick_apps_to">1. モード - ブロックするアプリ、または許可するアプリを選ぶ</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">チャレンジ失敗</string>
     <string name="safety_give_up">あきらめる</string>
     <string name="safety_im_here">ここにいます</string>
-    <string name="safety_waiting">待機中...</string>
+    <string name="safety_waiting">待機中…</string>
     <string name="safety_you_didnt_press_in_time">時間内に押されませんでした。操作をキャンセルしました。</string>
     <string name="sched_a_schedule_with_this_name">同じ名前のスケジュールがすでにあります</string>
     <string name="sched_add">追加</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">タグを検出しました</string>
     <string name="tags_tag_name">タグの名前</string>
     <string name="tags_tap_nfc_tag">NFC タグをかざす</string>
-    <string name="tags_tapping_this_tag_will_offer">このタグをかざすと、ここで選んだモードの解除が提案されます。モード内でタグに時間制限を設定しない限り、解除は無期限です。</string>
     <string name="tags_this_nfc_tag_is_already">この NFC タグはすでに一覧にあります。別のタグを試してください。</string>
     <string name="tags_this_tag_has_active_modes">このタグには有効なモードがあります。ブロックの回避を防ぐため、追加の確認が必要です。</string>
-    <string name="tags_unlocks">解除対象：</string>
-    <string name="tags_unlocks_2">解除対象</string>
-    <string name="tags_unlocks_nothing_yet">解除対象なし</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="other">有効なモード %d 件をオフにします。</item>
     </plurals>
@@ -319,7 +310,6 @@
         <item quantity="other">他の %d 件のモードで使用中</item>
     </plurals>
     <string name="settings_export_failed">エクスポートに失敗しました。現在の設定を保持し、別の場所に保存してみてください。</string>
-    <string name="settings_import_failed">インポートに失敗しました：%s</string>
     <plurals name="settings_mode_count">
         <item quantity="other">モード %d 件</item>
     </plurals>
@@ -379,10 +369,6 @@
     <string name="notif_channel_name">TOUCH GRASS サービス</string>
     <string name="notif_channel_description">TOUCH GRASS の動作を維持します</string>
     <string name="overlay_blocked">ブロック中</string>
-    <string name="overlay_to_unlock">解除するには：</string>
-    <string name="overlay_then_tap_tag">次に NFC タグをかざす</string>
-    <string name="overlay_open">開く</string>
-    <string name="toast_blocked">ブロック中 - TOUCH GRASS を開いて NFC タグをかざしてください</string>
     <string name="widget_no_modes">モードがありません</string>
     <string name="widget_create_mode">アプリでモードを作成してください</string>
     <string name="widget_open_app">アプリを開く</string>

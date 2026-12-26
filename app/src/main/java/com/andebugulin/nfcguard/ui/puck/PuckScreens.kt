@@ -281,7 +281,7 @@ fun PuckSetup(
                         state.activeModes, rule.apps, rule.blockMode) == BlockDecider.Decision.BLOCK
                     // Use the panel’s real rule explanation only after the service has
                     // confirmed the remaining modes. Never promise that one end grants access.
-                    val remaining = if (!isOn && blocked && readiness.monitoring && app != null) {
+                    val remaining = if (!isOn && blocked && readiness.monitoring) {
                         val now by visibleClock(state.timedModeDeactivations.values + 0L)
                         blockReason(state, app.packageName, now)
                     } else null

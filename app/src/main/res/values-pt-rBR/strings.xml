@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">Importado (substituído) com sucesso</string>
     <string name="home_importing_a_config_while_modes">Importar uma configuração com modos ativos pode ser usado para burlar o bloqueio. Confirme sua intenção.</string>
     <string name="home_info">Informações</string>
-    <string name="home_loading">Carregando...</string>
+    <string name="home_loading">Carregando…</string>
     <string name="home_lost_a_tag_tick_it">PERDEU UMA ETIQUETA? MARQUE PARA ESQUECÊ-LA</string>
     <string name="home_manual">MANUAL</string>
     <string name="home_manual_nfc_to_unlock">MANUAL · NFC PARA DESBLOQUEAR</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">NÃO ESTÁ FUNCIONANDO?</string>
     <string name="info_open_source">CÓDIGO ABERTO</string>
     <string name="info_opening_a_blocked_app_sends">Ao abrir um app bloqueado, você volta direto para a tela inicial e o app é fechado em segundo plano. O método mais confiável - funciona igual em todo lugar, inclusive no Samsung e no Pixel, onde a sobreposição pode piscar ou ser dispensada.</string>
-    <string name="info_opens_a_github_issue_with">Abre uma issue no GitHub com dados de diagnóstico</string>
     <string name="info_picked_automatically_settings_shows_which">Escolhido automaticamente. As configurações mostram qual está ativo.</string>
     <string name="info_report_a_problem">INFORMAR UM PROBLEMA</string>
-    <string name="info_report_on_github">INFORMAR NO GITHUB</string>
-    <string name="info_reproduce_the_bug_first_then">Reproduza o erro primeiro e depois toque em INFORMAR NO GITHUB.</string>
-    <string name="info_save_file">SALVAR ARQUIVO</string>
-    <string name="info_save_log_file">SALVAR REGISTRO</string>
     <string name="info_star_on_github">ESTRELA NO GITHUB</string>
     <string name="info_support_the_project">Apoie o projeto</string>
     <string name="info_t_1_modes_pick_apps_to">1. MODOS - escolha apps para bloquear ou para permitir</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">TESTE FALHOU</string>
     <string name="safety_give_up">DESISTIR</string>
     <string name="safety_im_here">ESTOU AQUI</string>
-    <string name="safety_waiting">AGUARDANDO...</string>
+    <string name="safety_waiting">AGUARDANDO…</string>
     <string name="safety_you_didnt_press_in_time">Você não tocou a tempo. Ação cancelada.</string>
     <string name="sched_a_schedule_with_this_name">Já existe uma agenda com este nome</string>
     <string name="sched_add">ADICIONAR</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">ETIQUETA DETECTADA</string>
     <string name="tags_tag_name">NOME DA ETIQUETA</string>
     <string name="tags_tap_nfc_tag">ENCOSTE A ETIQUETA NFC</string>
-    <string name="tags_tapping_this_tag_will_offer">Encostar esta etiqueta vai oferecer o desbloqueio dos modos escolhidos aqui. O desbloqueio é permanente, a menos que você defina um limite de tempo para a etiqueta dentro do modo.</string>
     <string name="tags_this_nfc_tag_is_already">Esta etiqueta NFC já está na sua lista. Tente outra.</string>
     <string name="tags_this_tag_has_active_modes">Esta etiqueta tem modos ativos. É preciso uma confirmação extra para evitar burlar o bloqueio.</string>
-    <string name="tags_unlocks">DESBLOQUEIA:</string>
-    <string name="tags_unlocks_2">DESBLOQUEIA</string>
-    <string name="tags_unlocks_nothing_yet">AINDA NÃO DESBLOQUEIA NADA</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Desativa %d modo ativo.</item>
         <item quantity="many">Desativa %d modos ativos.</item>
@@ -349,7 +340,6 @@
         <item quantity="other">USADO POR %d OUTROS MODOS</item>
     </plurals>
     <string name="settings_export_failed">Falha ao exportar. Mantenha a configuração atual e tente salvar em outro local.</string>
-    <string name="settings_import_failed">Falha ao importar: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modo</item>
         <item quantity="many">%d modos</item>
@@ -433,10 +423,6 @@
     <string name="notif_channel_name">Serviço TOUCH GRASS</string>
     <string name="notif_channel_description">Mantém o TOUCH GRASS funcionando</string>
     <string name="overlay_blocked">BLOQUEADO</string>
-    <string name="overlay_to_unlock">PARA DESBLOQUEAR:</string>
-    <string name="overlay_then_tap_tag">DEPOIS ENCOSTE SUA ETIQUETA NFC</string>
-    <string name="overlay_open">ABRA O</string>
-    <string name="toast_blocked">BLOQUEADO - abra o TOUCH GRASS e encoste sua etiqueta NFC</string>
     <string name="widget_no_modes">NENHUM MODO</string>
     <string name="widget_create_mode">CRIE UM MODO NO APP</string>
     <string name="widget_open_app">ABRIR APP</string>

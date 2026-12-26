@@ -31,7 +31,7 @@
     <string name="home_importing_a_config_while_modes">Importing a config while modes are active could be used to bypass blocking. Verify your intent.</string>
     <string name="home_info">Info</string>
     <string name="home_json" translatable="false">JSON</string>
-    <string name="home_loading">Loading...</string>
+    <string name="home_loading">Loading…</string>
     <string name="home_lost_a_tag_tick_it">LOST A TAG? TICK IT TO FORGET IT</string>
     <string name="home_manual">MANUAL</string>
     <string name="home_manual_nfc_to_unlock">MANUAL · NFC TO UNLOCK</string>
@@ -82,13 +82,8 @@
     <string name="info_not_working">NOT WORKING?</string>
     <string name="info_open_source">OPEN SOURCE</string>
     <string name="info_opening_a_blocked_app_sends">Opening a blocked app sends you straight home and kills it in the background. The most reliable method - it behaves consistently everywhere, including Samsung and Pixel, where the overlay can flicker or be dismissed.</string>
-    <string name="info_opens_a_github_issue_with">Opens a GitHub issue with diagnostic info</string>
     <string name="info_picked_automatically_settings_shows_which">Picked automatically. Settings shows which one is active.</string>
     <string name="info_report_a_problem">REPORT A PROBLEM</string>
-    <string name="info_report_on_github">REPORT ON GITHUB</string>
-    <string name="info_reproduce_the_bug_first_then">Reproduce the bug first, then tap REPORT ON GITHUB.</string>
-    <string name="info_save_file">SAVE FILE</string>
-    <string name="info_save_log_file">SAVE LOG FILE</string>
     <string name="info_star_on_github">STAR ON GITHUB</string>
     <string name="info_support_the_project">Support the project</string>
     <string name="info_t_1_modes_pick_apps_to">1. MODES - pick apps to block, or apps to allow</string>
@@ -210,7 +205,7 @@
     <string name="safety_challenge_failed">CHALLENGE FAILED</string>
     <string name="safety_give_up">GIVE UP</string>
     <string name="safety_im_here">I\'M HERE</string>
-    <string name="safety_waiting">WAITING...</string>
+    <string name="safety_waiting">WAITING…</string>
     <string name="safety_you_didnt_press_in_time">You didn\'t press in time. Action cancelled.</string>
     <string name="sched_a_schedule_with_this_name">A schedule with this name already exists</string>
     <string name="sched_add">ADD</string>
@@ -255,12 +250,8 @@
     <string name="tags_tag_detected">TAG DETECTED</string>
     <string name="tags_tag_name">TAG NAME</string>
     <string name="tags_tap_nfc_tag">TAP NFC TAG</string>
-    <string name="tags_tapping_this_tag_will_offer">Tapping this tag will offer to unlock the modes you pick here. Unlocking is permanent unless you set a time limit on the tag from inside the mode.</string>
     <string name="tags_this_nfc_tag_is_already">This NFC tag is already in your list. Try a different tag.</string>
     <string name="tags_this_tag_has_active_modes">This tag has active modes. Extra confirmation is required to prevent bypassing the blocker.</string>
-    <string name="tags_unlocks">UNLOCKS:</string>
-    <string name="tags_unlocks_2">UNLOCKS</string>
-    <string name="tags_unlocks_nothing_yet">UNLOCKS NOTHING YET</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Turns off %d active mode.</item>
         <item quantity="other">Turns off %d active modes.</item>
@@ -338,7 +329,6 @@
         <item quantity="other">USED BY %d OTHER MODES</item>
     </plurals>
     <string name="settings_export_failed">Export failed. Keep your current setup and try saving to another location.</string>
-    <string name="settings_import_failed">Import failed: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d mode</item>
         <item quantity="other">%d modes</item>
@@ -410,10 +400,6 @@
     <string name="notif_channel_name">TOUCH GRASS Service</string>
     <string name="notif_channel_description">Keeps TOUCH GRASS running</string>
     <string name="overlay_blocked">BLOCKED</string>
-    <string name="overlay_to_unlock">TO UNLOCK:</string>
-    <string name="overlay_then_tap_tag">THEN TAP YOUR NFC TAG</string>
-    <string name="overlay_open">OPEN</string>
-    <string name="toast_blocked">BLOCKED - open TOUCH GRASS &amp; tap your NFC tag</string>
     <string name="widget_no_modes">NO MODES</string>
     <string name="widget_create_mode">CREATE A MODE IN THE APP</string>
     <string name="widget_open_app">OPEN APP</string>
@@ -444,10 +430,9 @@
     <string name="stats_legend_stopped">STOPPED</string>
     <string name="stats_legend_tag">TAG UNLOCKS</string>
     <string name="stats_legend_emergency">EMERGENCY</string>
-    <string name="home_stats_today">%d blocked today</string>
+    <string name="home_stats_today">Blocked today · %d</string>
     <string name="touch_grass_toggle" translatable="false">Tap to toggle</string>
     <string name="touch_grass_toggle_help" translatable="false">Use one paired tag with no unlock time limit. Link the tag only to this mode and leave this mode off schedules.</string>
-    <string name="touch_grass_blocking" translatable="false">Touch Grass: block on</string>
     <string name="touch_grass_unavailable" translatable="false">Can’t toggle. Check tag links, time limits, schedules, or conflicting modes.</string>
     <string name="tg_puck_mode" translatable="false">PUCK MODE</string>
     <string name="tg_not_paired" translatable="false">No puck paired</string>

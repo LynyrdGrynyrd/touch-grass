@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">Geïmporteerd (vervangen)</string>
     <string name="home_importing_a_config_while_modes">Een configuratie importeren terwijl modi actief zijn, kan gebruikt worden om de blokkering te omzeilen. Bevestig je bedoeling.</string>
     <string name="home_info">Info</string>
-    <string name="home_loading">Laden...</string>
+    <string name="home_loading">Laden…</string>
     <string name="home_lost_a_tag_tick_it">TAG KWIJT? VINK HEM AAN OM HEM TE VERGETEN</string>
     <string name="home_manual">HANDMATIG</string>
     <string name="home_manual_nfc_to_unlock">HANDMATIG · NFC OM TE ONTGRENDELEN</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">WERKT HET NIET?</string>
     <string name="info_open_source">OPEN SOURCE</string>
     <string name="info_opening_a_blocked_app_sends">Als je een geblokkeerde app opent, ga je direct naar het startscherm en wordt de app op de achtergrond gestopt. De betrouwbaarste methode - werkt overal hetzelfde, ook op Samsung en Pixel, waar de overlay kan flikkeren of weggeveegd kan worden.</string>
-    <string name="info_opens_a_github_issue_with">Opent een GitHub-issue met diagnosegegevens</string>
     <string name="info_picked_automatically_settings_shows_which">Wordt automatisch gekozen. Instellingen tonen welke actief is.</string>
     <string name="info_report_a_problem">PROBLEEM MELDEN</string>
-    <string name="info_report_on_github">MELDEN OP GITHUB</string>
-    <string name="info_reproduce_the_bug_first_then">Reproduceer eerst de fout en tik dan op MELDEN OP GITHUB.</string>
-    <string name="info_save_file">BESTAND OPSLAAN</string>
-    <string name="info_save_log_file">LOGBOEK OPSLAAN</string>
     <string name="info_star_on_github">STER OP GITHUB</string>
     <string name="info_support_the_project">Steun het project</string>
     <string name="info_t_1_modes_pick_apps_to">1. MODI - kies apps om te blokkeren of toe te staan</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">TEST MISLUKT</string>
     <string name="safety_give_up">OPGEVEN</string>
     <string name="safety_im_here">IK BEN ER</string>
-    <string name="safety_waiting">WACHTEN...</string>
+    <string name="safety_waiting">WACHTEN…</string>
     <string name="safety_you_didnt_press_in_time">Je tikte niet op tijd. Actie geannuleerd.</string>
     <string name="sched_a_schedule_with_this_name">Er bestaat al een schema met deze naam</string>
     <string name="sched_add">TOEVOEGEN</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">TAG GEVONDEN</string>
     <string name="tags_tag_name">NAAM VAN DE TAG</string>
     <string name="tags_tap_nfc_tag">HOUD NFC-TAG TEGEN</string>
-    <string name="tags_tapping_this_tag_will_offer">Als je deze tag tegenhoudt, wordt aangeboden om de hier gekozen modi te ontgrendelen. Ontgrendelen is permanent, tenzij je in de modus een tijdslimiet voor de tag instelt.</string>
     <string name="tags_this_nfc_tag_is_already">Deze NFC-tag staat al in je lijst. Probeer een andere.</string>
     <string name="tags_this_tag_has_active_modes">Deze tag heeft actieve modi. Extra bevestiging is nodig om omzeilen van de blokkering te voorkomen.</string>
-    <string name="tags_unlocks">ONTGRENDELT:</string>
-    <string name="tags_unlocks_2">ONTGRENDELT</string>
-    <string name="tags_unlocks_nothing_yet">ONTGRENDELT NOG NIETS</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Zet %d actieve modus uit.</item>
         <item quantity="other">Zet %d actieve modi uit.</item>
@@ -334,7 +325,6 @@
         <item quantity="other">GEBRUIKT DOOR %d ANDERE MODI</item>
     </plurals>
     <string name="settings_export_failed">Exporteren mislukt. Bewaar je instellingen en probeer een andere opslaglocatie.</string>
-    <string name="settings_import_failed">Importeren mislukt: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modus</item>
         <item quantity="other">%d modi</item>
@@ -406,10 +396,6 @@
     <string name="notif_channel_name">TOUCH GRASS-service</string>
     <string name="notif_channel_description">Houdt TOUCH GRASS actief</string>
     <string name="overlay_blocked">GEBLOKKEERD</string>
-    <string name="overlay_to_unlock">OM TE ONTGRENDELEN:</string>
-    <string name="overlay_then_tap_tag">HOUD DAN JE NFC-TAG TEGEN</string>
-    <string name="overlay_open">OPEN</string>
-    <string name="toast_blocked">GEBLOKKEERD - open TOUCH GRASS en houd je NFC-tag tegen</string>
     <string name="widget_no_modes">GEEN MODI</string>
     <string name="widget_create_mode">MAAK EEN MODUS IN DE APP</string>
     <string name="widget_open_app">APP OPENEN</string>

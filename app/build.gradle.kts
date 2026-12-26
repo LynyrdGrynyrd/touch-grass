@@ -28,8 +28,8 @@ android {
         applicationId = "org.touchgrass.nfcguard"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "1.3.4-touchgrass.5"
+        versionCode = 32
+        versionName = "1.3.4-touchgrass.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -133,24 +133,24 @@ dependencies {
     implementation(libs.material)
 
     // Compose
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.8.0")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui.core)
+    implementation(libs.compose.ui.graphics)
+    implementation(libs.compose.preview)
+    implementation(libs.compose.material)
+    implementation(libs.compose.activity)
+    implementation(libs.compose.icons)
+    implementation(libs.compose.viewmodel)
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation(libs.coroutines.android)
 
     // Serialization (still needed for ConfigManager.ExportData, etc.)
     implementation(libs.kotlinx.serialization.json)
 
     // Debug
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    debugImplementation(libs.compose.tooling)
+    debugImplementation(libs.compose.manifest)
 
     // Unit tests (SanityTest only — domain tests live in :domain)
     testImplementation(libs.junit)
@@ -158,16 +158,16 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
-    testImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.junit)
     // Instrumented tests (real device: NFC, accessibility, overlay, widget)
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.test.core)
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation(libs.android.runner)
+    androidTestImplementation(libs.android.automator)
 
 }
 

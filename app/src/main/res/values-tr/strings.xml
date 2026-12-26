@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">İçe aktarıldı (değiştirildi)</string>
     <string name="home_importing_a_config_while_modes">Modlar etkinken ayar içe aktarmak engellemeyi atlatmak için kullanılabilir. Niyetinizi onaylayın.</string>
     <string name="home_info">Bilgi</string>
-    <string name="home_loading">Yükleniyor...</string>
+    <string name="home_loading">Yükleniyor…</string>
     <string name="home_lost_a_tag_tick_it">ETİKETİ Mİ KAYBETTİNİZ? UNUTMAK İÇİN İŞARETLEYİN</string>
     <string name="home_manual">MANUEL</string>
     <string name="home_manual_nfc_to_unlock">MANUEL · KİLİDİ AÇMAK İÇİN NFC</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">ÇALIŞMIYOR MU?</string>
     <string name="info_open_source">AÇIK KAYNAK</string>
     <string name="info_opening_a_blocked_app_sends">Engellenen bir uygulamayı açınca doğrudan ana ekrana dönersiniz ve uygulama arka planda kapatılır. En güvenilir yöntem - her yerde aynı davranır, kaplamanın titreyebildiği veya kapatılabildiği Samsung ve Pixel dahil.</string>
-    <string name="info_opens_a_github_issue_with">Tanılama bilgileriyle bir GitHub kaydı açar</string>
     <string name="info_picked_automatically_settings_shows_which">Otomatik seçilir. Hangisinin etkin olduğu ayarlarda görünür.</string>
     <string name="info_report_a_problem">SORUN BİLDİR</string>
-    <string name="info_report_on_github">GITHUB\'DA BİLDİR</string>
-    <string name="info_reproduce_the_bug_first_then">Önce hatayı yeniden oluşturun, sonra GITHUB\'DA BİLDİR\'e dokunun.</string>
-    <string name="info_save_file">DOSYAYI KAYDET</string>
-    <string name="info_save_log_file">GÜNLÜĞÜ KAYDET</string>
     <string name="info_star_on_github">GITHUB\'DA YILDIZ VER</string>
     <string name="info_support_the_project">Projeyi destekleyin</string>
     <string name="info_t_1_modes_pick_apps_to">1. MODLAR - engellenecek veya izin verilecek uygulamaları seçin</string>
@@ -164,7 +159,7 @@
     <string name="onb_tag_card">KART</string>
     <string name="onb_tag_key_fob">ANAHTARLIK</string>
     <string name="onb_tag_sticker">ÇIKARTMA</string>
-    <string name="onb_tour_intro">Tüm özellikleri tek tek göstereceğiz.\nDevam etmek için %1$s düğmesine dokunun.</string>
+    <string name="onb_tour_intro">Tüm özellikleri sırayla göstereceğiz.\nDevam etmek için %1$s düğmesine dokunun.</string>
     <string name="onb_it_behind_a_physical_tag">onları fiziksel bir etiketin arkasına</string>
     <string name="onb_keep_running_in_the_background">Arka planda çalışmaya devam et.</string>
     <string name="onb_keep_schedules_on_time">Programlar zamanında.</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">TEST BAŞARISIZ</string>
     <string name="safety_give_up">VAZGEÇ</string>
     <string name="safety_im_here">BURADAYIM</string>
-    <string name="safety_waiting">BEKLENİYOR...</string>
+    <string name="safety_waiting">BEKLENİYOR…</string>
     <string name="safety_you_didnt_press_in_time">Zamanında basmadınız. İşlem iptal edildi.</string>
     <string name="sched_a_schedule_with_this_name">Bu adda bir program zaten var</string>
     <string name="sched_add">EKLE</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">ETİKET ALGILANDI</string>
     <string name="tags_tag_name">ETİKET ADI</string>
     <string name="tags_tap_nfc_tag">NFC ETİKETİNİ YAKLAŞTIRIN</string>
-    <string name="tags_tapping_this_tag_will_offer">Bu etiketi yaklaştırmak, burada seçtiğiniz modların kilidini açmayı önerir. Modun içinde etiket için süre sınırı koymadıkça kilit açma kalıcıdır.</string>
     <string name="tags_this_nfc_tag_is_already">Bu NFC etiketi zaten listenizde. Başka bir etiket deneyin.</string>
     <string name="tags_this_tag_has_active_modes">Bu etiketin etkin modları var. Engellemenin atlatılmasını önlemek için ek onay gerekir.</string>
-    <string name="tags_unlocks">AÇAR:</string>
-    <string name="tags_unlocks_2">AÇAR</string>
-    <string name="tags_unlocks_nothing_yet">HENÜZ HİÇBİR ŞEYİ AÇMIYOR</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">%d etkin modu kapatır.</item>
         <item quantity="other">%d etkin modu kapatır.</item>
@@ -334,7 +325,6 @@
         <item quantity="other">%d DİĞER MODDA KULLANILIYOR</item>
     </plurals>
     <string name="settings_export_failed">Dışa aktarma başarısız. Mevcut ayarlarınızı koruyun ve başka bir konuma kaydetmeyi deneyin.</string>
-    <string name="settings_import_failed">İçe aktarma başarısız: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d mod</item>
         <item quantity="other">%d mod</item>
@@ -406,10 +396,6 @@
     <string name="notif_channel_name">TOUCH GRASS Hizmeti</string>
     <string name="notif_channel_description">TOUCH GRASS\'ı çalışır halde tutar</string>
     <string name="overlay_blocked">ENGELLENDİ</string>
-    <string name="overlay_to_unlock">KİLİDİ AÇMAK İÇİN:</string>
-    <string name="overlay_then_tap_tag">SONRA NFC ETİKETİNİZİ YAKLAŞTIRIN</string>
-    <string name="overlay_open">AÇ</string>
-    <string name="toast_blocked">ENGELLENDİ - TOUCH GRASS\'ı açın ve NFC etiketinizi yaklaştırın</string>
     <string name="widget_no_modes">MOD YOK</string>
     <string name="widget_create_mode">UYGULAMADA BİR MOD OLUŞTURUN</string>
     <string name="widget_open_app">UYGULAMAYI AÇ</string>

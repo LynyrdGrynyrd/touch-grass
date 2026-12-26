@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">Імпорт (заміна) виконано</string>
     <string name="home_importing_a_config_while_modes">Імпорт налаштувань під час активних режимів може використовуватися для обходу блокування. Підтвердьте намір.</string>
     <string name="home_info">Інформація</string>
-    <string name="home_loading">Завантаження...</string>
+    <string name="home_loading">Завантаження…</string>
     <string name="home_lost_a_tag_tick_it">ЗАГУБИЛИ МІТКУ? ПОЗНАЧТЕ ЇЇ, ЩОБ ЗАБУТИ</string>
     <string name="home_manual">ВРУЧНУ</string>
     <string name="home_manual_nfc_to_unlock">ВРУЧНУ · NFC ДЛЯ РОЗБЛОКУВАННЯ</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">НЕ ПРАЦЮЄ?</string>
     <string name="info_open_source">ВІДКРИТИЙ КОД</string>
     <string name="info_opening_a_blocked_app_sends">Під час відкриття заблокованого застосунку ви одразу потрапляєте на головний екран, а застосунок закривається у фоні. Найнадійніший спосіб - працює однаково всюди, зокрема на Samsung і Pixel, де накладання може мерехтіти або закриватися.</string>
-    <string name="info_opens_a_github_issue_with">Створює задачу на GitHub з діагностичними даними</string>
     <string name="info_picked_automatically_settings_shows_which">Обирається автоматично. Активний спосіб видно в налаштуваннях.</string>
     <string name="info_report_a_problem">ПОВІДОМИТИ ПРО ПРОБЛЕМУ</string>
-    <string name="info_report_on_github">ПОВІДОМИТИ НА GITHUB</string>
-    <string name="info_reproduce_the_bug_first_then">Спершу відтворіть помилку, потім натисніть ПОВІДОМИТИ НА GITHUB.</string>
-    <string name="info_save_file">ЗБЕРЕГТИ ФАЙЛ</string>
-    <string name="info_save_log_file">ЗБЕРЕГТИ ЖУРНАЛ</string>
     <string name="info_star_on_github">ЗІРКА НА GITHUB</string>
     <string name="info_support_the_project">Підтримайте проєкт</string>
     <string name="info_t_1_modes_pick_apps_to">1. РЕЖИМИ - оберіть, що блокувати або що дозволити</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">ПЕРЕВІРКУ НЕ ПРОЙДЕНО</string>
     <string name="safety_give_up">ЗДАТИСЯ</string>
     <string name="safety_im_here">Я ТУТ</string>
-    <string name="safety_waiting">ОЧІКУВАННЯ...</string>
+    <string name="safety_waiting">ОЧІКУВАННЯ…</string>
     <string name="safety_you_didnt_press_in_time">Ви не натиснули вчасно. Дію скасовано.</string>
     <string name="sched_a_schedule_with_this_name">Розклад із такою назвою вже існує</string>
     <string name="sched_add">ДОДАТИ</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">МІТКУ ЗНАЙДЕНО</string>
     <string name="tags_tag_name">НАЗВА МІТКИ</string>
     <string name="tags_tap_nfc_tag">ПРИКЛАДІТЬ NFC-МІТКУ</string>
-    <string name="tags_tapping_this_tag_will_offer">Дотик цією міткою запропонує розблокувати вибрані тут режими. Розблокування постійне, якщо в режимі не задано ліміт часу для мітки.</string>
     <string name="tags_this_nfc_tag_is_already">Ця NFC-мітка вже є у списку. Спробуйте іншу.</string>
     <string name="tags_this_tag_has_active_modes">Ця мітка має активні режими. Потрібне додаткове підтвердження, щоб запобігти обходу блокування.</string>
-    <string name="tags_unlocks">РОЗБЛОКОВУЄ:</string>
-    <string name="tags_unlocks_2">РОЗБЛОКОВУЄ</string>
-    <string name="tags_unlocks_nothing_yet">ПОКИ НІЧОГО НЕ РОЗБЛОКОВУЄ</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="one">Вимкне %d активний режим.</item>
         <item quantity="few">Вимкне %d активні режими.</item>
@@ -364,7 +355,6 @@
         <item quantity="other">ВИКОРИСТОВУЄТЬСЯ ЩЕ В %d РЕЖИМУ</item>
     </plurals>
     <string name="settings_export_failed">Помилка експорту. Залиште поточні налаштування та спробуйте зберегти файл в іншому місці.</string>
-    <string name="settings_import_failed">Помилка імпорту: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d режим</item>
         <item quantity="few">%d режими</item>
@@ -460,10 +450,6 @@
     <string name="notif_channel_name">Служба TOUCH GRASS</string>
     <string name="notif_channel_description">Підтримує роботу TOUCH GRASS</string>
     <string name="overlay_blocked">ЗАБЛОКОВАНО</string>
-    <string name="overlay_to_unlock">ЩОБ РОЗБЛОКУВАТИ:</string>
-    <string name="overlay_then_tap_tag">ПОТІМ ПРИКЛАДІТЬ NFC-МІТКУ</string>
-    <string name="overlay_open">ВІДКРИЙТЕ</string>
-    <string name="toast_blocked">ЗАБЛОКОВАНО - відкрийте TOUCH GRASS і прикладіть NFC-мітку</string>
     <string name="widget_no_modes">НЕМАЄ РЕЖИМІВ</string>
     <string name="widget_create_mode">СТВОРІТЬ РЕЖИМ У ЗАСТОСУНКУ</string>
     <string name="widget_open_app">ВІДКРИТИ</string>

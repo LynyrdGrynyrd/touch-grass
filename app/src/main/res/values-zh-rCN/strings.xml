@@ -30,7 +30,7 @@
     <string name="home_imported_replaced_successfully">已成功导入（替换）</string>
     <string name="home_importing_a_config_while_modes">在模式启用时导入配置可能被用来绕过屏蔽。请确认你的意图。</string>
     <string name="home_info">信息</string>
-    <string name="home_loading">正在加载...</string>
+    <string name="home_loading">正在加载…</string>
     <string name="home_lost_a_tag_tick_it">丢失了标签？勾选即可将其移除</string>
     <string name="home_manual">手动</string>
     <string name="home_manual_nfc_to_unlock">手动 · 用 NFC 解锁</string>
@@ -79,13 +79,8 @@
     <string name="info_not_working">无法正常工作？</string>
     <string name="info_open_source">开源</string>
     <string name="info_opening_a_blocked_app_sends">打开被屏蔽的应用时，你会直接回到主屏幕，应用会在后台被关闭。这是最可靠的方式 - 在所有设备上表现一致，包括覆盖层可能闪烁或被关闭的 Samsung 和 Pixel。</string>
-    <string name="info_opens_a_github_issue_with">创建带有诊断信息的 GitHub Issue</string>
     <string name="info_picked_automatically_settings_shows_which">自动选择。可在设置中查看当前使用的方式。</string>
     <string name="info_report_a_problem">报告问题</string>
-    <string name="info_report_on_github">在 GITHUB 上报告</string>
-    <string name="info_reproduce_the_bug_first_then">请先复现问题，然后点按“在 GITHUB 上报告”。</string>
-    <string name="info_save_file">保存文件</string>
-    <string name="info_save_log_file">保存日志</string>
     <string name="info_star_on_github">在 GITHUB 上加星</string>
     <string name="info_support_the_project">支持本项目</string>
     <string name="info_t_1_modes_pick_apps_to">1. 模式 - 选择要屏蔽或要允许的应用</string>
@@ -207,7 +202,7 @@
     <string name="safety_challenge_failed">挑战失败</string>
     <string name="safety_give_up">放弃</string>
     <string name="safety_im_here">我在</string>
-    <string name="safety_waiting">等待中...</string>
+    <string name="safety_waiting">等待中…</string>
     <string name="safety_you_didnt_press_in_time">你没有及时按下。操作已取消。</string>
     <string name="sched_a_schedule_with_this_name">已有同名计划</string>
     <string name="sched_add">添加</string>
@@ -252,12 +247,8 @@
     <string name="tags_tag_detected">已检测到标签</string>
     <string name="tags_tag_name">标签名称</string>
     <string name="tags_tap_nfc_tag">靠近 NFC 标签</string>
-    <string name="tags_tapping_this_tag_will_offer">靠近此标签会提示解锁你在此选择的模式。除非你在模式中为该标签设置了时间限制，否则解锁是永久的。</string>
     <string name="tags_this_nfc_tag_is_already">此 NFC 标签已在你的列表中。请换一个标签。</string>
     <string name="tags_this_tag_has_active_modes">此标签有已启用的模式。需要额外确认以防止屏蔽被绕过。</string>
-    <string name="tags_unlocks">可解锁：</string>
-    <string name="tags_unlocks_2">可解锁</string>
-    <string name="tags_unlocks_nothing_yet">尚未关联任何模式</string>
     <plurals name="home_recovery_turns_off_modes">
         <item quantity="other">关闭 %d 个已启用的模式。</item>
     </plurals>
@@ -319,7 +310,6 @@
         <item quantity="other">另有 %d 个模式在使用</item>
     </plurals>
     <string name="settings_export_failed">导出失败。请保留当前设置，尝试保存到其他位置。</string>
-    <string name="settings_import_failed">导入失败：%s</string>
     <plurals name="settings_mode_count">
         <item quantity="other">%d 个模式</item>
     </plurals>
@@ -379,10 +369,6 @@
     <string name="notif_channel_name">TOUCH GRASS 服务</string>
     <string name="notif_channel_description">保持 TOUCH GRASS 运行</string>
     <string name="overlay_blocked">已屏蔽</string>
-    <string name="overlay_to_unlock">解锁方法：</string>
-    <string name="overlay_then_tap_tag">然后靠近你的 NFC 标签</string>
-    <string name="overlay_open">打开</string>
-    <string name="toast_blocked">已屏蔽 - 打开 TOUCH GRASS 并靠近你的 NFC 标签</string>
     <string name="widget_no_modes">没有模式</string>
     <string name="widget_create_mode">请在应用中创建模式</string>
     <string name="widget_open_app">打开应用</string>

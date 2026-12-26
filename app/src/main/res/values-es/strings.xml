@@ -59,7 +59,7 @@
     <string name="home_recover_access">Recuperar acceso</string>
     <string name="home_recover_access_2">RECUPERAR ACCESO</string>
     <string name="home_replace">REEMPLAZAR</string>
-    <string name="home_replace_will_overwrite_all_current">REEMPLAZAR sobrescribirá toda la configuración actual. COMBINAR añadirá los elementos no duplicados.</string>
+    <string name="home_replace_will_overwrite_all_current">REEMPLAZAR sobrescribe toda la configuración y finaliza las sesiones activas. COMBINAR añade elementos nuevos y actualiza los que tengan el mismo ID.</string>
     <string name="home_risky_actions_need_a_timed">Las acciones arriesgadas requieren una prueba cronometrada.</string>
     <string name="home_safe_regime">MODO SEGURO</string>
     <string name="home_schedules">HORARIOS</string>
@@ -390,7 +390,7 @@
         <item quantity="many">USADA EN %d MODOS MÁS</item>
         <item quantity="other">USADA EN %d MODOS MÁS</item>
     </plurals>
-    <string name="settings_export_failed">Error al exportar: %s</string>
+    <string name="settings_export_failed">Error al exportar. Conserva tu configuración y prueba a guardar en otra ubicación.</string>
     <string name="settings_import_failed">Error al importar: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modo</item>

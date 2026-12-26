@@ -59,7 +59,7 @@
     <string name="home_recover_access">Відновити доступ</string>
     <string name="home_recover_access_2">ВІДНОВИТИ ДОСТУП</string>
     <string name="home_replace">ЗАМІНИТИ</string>
-    <string name="home_replace_will_overwrite_all_current">ЗАМІНИТИ перезапише всі поточні налаштування. ОБ\'ЄДНАТИ додасть лише нові елементи.</string>
+    <string name="home_replace_will_overwrite_all_current">ЗАМІНИТИ перезапише всі налаштування та завершить активні сеанси. ОБ’ЄДНАТИ додасть нові елементи та оновить елементи з однаковими ідентифікаторами.</string>
     <string name="home_risky_actions_need_a_timed">Ризиковані дії потребують перевірки з таймером.</string>
     <string name="home_safe_regime">БЕЗПЕЧНИЙ РЕЖИМ</string>
     <string name="home_schedules">РОЗКЛАДИ</string>
@@ -405,7 +405,7 @@
         <item quantity="many">ВИКОРИСТОВУЄТЬСЯ ЩЕ В %d РЕЖИМАХ</item>
         <item quantity="other">ВИКОРИСТОВУЄТЬСЯ ЩЕ В %d РЕЖИМУ</item>
     </plurals>
-    <string name="settings_export_failed">Помилка експорту: %s</string>
+    <string name="settings_export_failed">Помилка експорту. Залиште поточні налаштування та спробуйте зберегти файл в іншому місці.</string>
     <string name="settings_import_failed">Помилка імпорту: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d режим</item>

@@ -59,7 +59,7 @@
     <string name="home_recover_access">Récupérer l\'accès</string>
     <string name="home_recover_access_2">RÉCUPÉRER L\'ACCÈS</string>
     <string name="home_replace">REMPLACER</string>
-    <string name="home_replace_will_overwrite_all_current">REMPLACER écrasera toute la config actuelle. FUSIONNER ajoutera les éléments non dupliqués.</string>
+    <string name="home_replace_will_overwrite_all_current">REMPLACER écrase toute la configuration et met fin aux sessions actives. FUSIONNER ajoute les nouveaux éléments et met à jour ceux qui ont le même identifiant.</string>
     <string name="home_risky_actions_need_a_timed">Les actions risquées nécessitent un test chronométré.</string>
     <string name="home_safe_regime">MODE SÉCURISÉ</string>
     <string name="home_schedules">PLANNINGS</string>
@@ -390,7 +390,7 @@
         <item quantity="many">UTILISÉE PAR %d AUTRES MODES</item>
         <item quantity="other">UTILISÉE PAR %d AUTRES MODES</item>
     </plurals>
-    <string name="settings_export_failed">Échec de l\'export : %s</string>
+    <string name="settings_export_failed">Échec de l\'export. Gardez votre configuration et essayez un autre emplacement.</string>
     <string name="settings_import_failed">Échec de l\'import : %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d mode</item>

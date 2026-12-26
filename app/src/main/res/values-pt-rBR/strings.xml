@@ -59,7 +59,7 @@
     <string name="home_recover_access">Recuperar acesso</string>
     <string name="home_recover_access_2">RECUPERAR ACESSO</string>
     <string name="home_replace">SUBSTITUIR</string>
-    <string name="home_replace_will_overwrite_all_current">SUBSTITUIR vai sobrescrever toda a configuração atual. MESCLAR vai adicionar os itens não duplicados.</string>
+    <string name="home_replace_will_overwrite_all_current">SUBSTITUIR sobrescreve toda a configuração e encerra as sessões ativas. MESCLAR adiciona novos itens e atualiza os que têm o mesmo ID.</string>
     <string name="home_risky_actions_need_a_timed">Ações arriscadas exigem um teste cronometrado.</string>
     <string name="home_safe_regime">MODO SEGURO</string>
     <string name="home_schedules">AGENDAS</string>
@@ -390,7 +390,7 @@
         <item quantity="many">USADO POR %d OUTROS MODOS</item>
         <item quantity="other">USADO POR %d OUTROS MODOS</item>
     </plurals>
-    <string name="settings_export_failed">Falha ao exportar: %s</string>
+    <string name="settings_export_failed">Falha ao exportar. Mantenha a configuração atual e tente salvar em outro local.</string>
     <string name="settings_import_failed">Falha ao importar: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modo</item>

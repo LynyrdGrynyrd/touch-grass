@@ -54,13 +54,13 @@ import com.andebugulin.nfcguard.ui.components.GuardianType
 fun SettingsDialog(
     viewModel: GuardianViewModel,
     appState: AppState,
-    importDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    fileDispatcher: CoroutineDispatcher = Dispatchers.IO,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val importScope = rememberCoroutineScope()
+    val fileScope = rememberCoroutineScope()
     var approvedImportState by remember { mutableStateOf<Set<String>?>(null) }
-    var importMessage by remember { mutableStateOf<String?>(null) }
+    var transferStatus by remember { mutableStateOf<Int?>(null) }
     var showImportConfirm by remember { mutableStateOf(false) }
     var pendingImportData by remember { mutableStateOf<ConfigManager.ExportData?>(null) }
     var showExportFormatChooser by remember { mutableStateOf(false) }
@@ -90,45 +90,45 @@ fun SettingsDialog(
         }
     }
 
-    // Export launchers
-    val exportJsonLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        uri?.let {
-            try {
-                val jsonContent = ConfigManager.exportToJson(appState)
-                context.contentResolver.openOutputStream(it)?.use { stream ->
-                    stream.write(jsonContent.toByteArray())
+    fun exportConfig(uri: android.net.Uri, yaml: Boolean) {
+        fileScope.launch {
+            transferStatus = null
+            val saved = withContext(fileDispatcher) {
+                try {
+                    val content = if (yaml) ConfigManager.exportToYaml(appState) else ConfigManager.exportToJson(appState)
+                    // A document provider may return null, or fail while closing the stream.
+                    requireNotNull(context.contentResolver.openOutputStream(uri)).use {
+                        it.write(content.toByteArray())
+                    }
+                    true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
                 }
-                importMessage = context.getString(R.string.home_exported_json_successfully)
-            } catch (e: Exception) {
-                importMessage = context.getString(R.string.settings_export_failed, e.message)
+            }
+            transferStatus = when {
+                !saved -> R.string.settings_export_failed
+                yaml -> R.string.home_exported_yaml_successfully
+                else -> R.string.home_exported_json_successfully
             }
         }
     }
 
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) exportConfig(uri, yaml = false) }
+
     val exportYamlLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/x-yaml")
-    ) { uri ->
-        uri?.let {
-            try {
-                val yamlContent = ConfigManager.exportToYaml(appState)
-                context.contentResolver.openOutputStream(it)?.use { stream ->
-                    stream.write(yamlContent.toByteArray())
-                }
-                importMessage = context.getString(R.string.home_exported_yaml_successfully)
-            } catch (e: Exception) {
-                importMessage = context.getString(R.string.settings_export_failed, e.message)
-            }
-        }
-    }
+    ) { uri -> if (uri != null) exportConfig(uri, yaml = true) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) approvedImportState = null
-        else importScope.launch {
-            val data = withContext(importDispatcher) {
+        else fileScope.launch {
+            val data = withContext(fileDispatcher) {
                 runCatching {
                     val content = requireNotNull(context.contentResolver.openInputStream(uri))
                         .bufferedReader().use { ConfigManager.readBounded(it) }
@@ -139,7 +139,7 @@ fun SettingsDialog(
                     ConfigManager.readImport(content, yaml)
                 }.getOrNull()
             }
-            if (data == null) importMessage = context.getString(R.string.tg_import_invalid)
+            if (data == null) transferStatus = R.string.tg_import_invalid
             else {
                 pendingImportData = data
                 showImportConfirm = true
@@ -507,17 +507,18 @@ fun SettingsDialog(
                 }
 
                 // Status message
-                importMessage?.let { msg ->
+                transferStatus?.let { status ->
+                    val success = status != R.string.tg_import_invalid && status != R.string.settings_export_failed
                     Surface(
                         modifier = Modifier.fillMaxWidth().testTag(TestTags.Settings.STATUS_MESSAGE),
                         shape = RoundedCornerShape(16.dp),
-                        color = if (msg.contains("success", ignoreCase = true)) GuardianTheme.SuccessBackground else GuardianTheme.ErrorDark
+                        color = if (success) GuardianTheme.SuccessBackground else GuardianTheme.ErrorDark
                     ) {
                         Text(
-                            msg.uppercase(),
+                            stringResource(status).uppercase(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (msg.contains("success", ignoreCase = true)) GuardianTheme.Success else GuardianTheme.ErrorText,
+                            color = if (success) GuardianTheme.Success else GuardianTheme.ErrorText,
                             letterSpacing = 0.5.sp,
                             modifier = Modifier.padding(12.dp)
                         )
@@ -703,10 +704,10 @@ fun SettingsDialog(
                         onClick = {
                             val approved = approvedImportState
                             if (approved == null) {
-                                importMessage = context.getString(R.string.tg_import_invalid)
+                                transferStatus = R.string.tg_import_invalid
                             } else viewModel.importConfig(data, mergeMode = true, expectedActiveModes = approved) { ok ->
-                                importMessage = context.getString(if (ok) R.string.home_imported_merged_successfully
-                                    else R.string.tg_import_invalid)
+                                transferStatus = if (ok) R.string.home_imported_merged_successfully
+                                    else R.string.tg_import_invalid
                             }
                             approvedImportState = null
                             showImportConfirm = false
@@ -721,10 +722,10 @@ fun SettingsDialog(
                         onClick = {
                             val approved = approvedImportState
                             if (approved == null) {
-                                importMessage = context.getString(R.string.tg_import_invalid)
+                                transferStatus = R.string.tg_import_invalid
                             } else viewModel.importConfig(data, mergeMode = false, expectedActiveModes = approved) { ok ->
-                                importMessage = context.getString(if (ok) R.string.home_imported_replaced_successfully
-                                    else R.string.tg_import_invalid)
+                                transferStatus = if (ok) R.string.home_imported_replaced_successfully
+                                    else R.string.tg_import_invalid
                             }
                             approvedImportState = null
                             showImportConfirm = false

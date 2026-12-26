@@ -153,6 +153,35 @@ class ConfigManagerTest {
         }
     }
 
+    @Test fun `yaml preserves multiline labels and tag IDs containing colons`() {
+        val label = "Desk\\work\n\"Focus\""
+        val state = AppState(
+            modes = listOf(mode(id = "work", name = label, tagIds = listOf("aa:bb"), limits = mapOf("aa:bb" to 5L))),
+            nfcTags = listOf(tag(id = "aa:bb", name = label))
+        )
+        val restored = ConfigManager.readImport(ConfigManager.exportToYaml(state), isYaml = true)
+        assertEquals(state.modes, restored.modes)
+        assertEquals(state.nfcTags, restored.nfcTags)
+    }
+
+    @Test fun `missing YAML lists and unsupported versions cannot be used to replace a setup`() {
+        val empty = ConfigManager.exportToYaml(AppState())
+        for (invalid in listOf(empty.substringBeforeLast("  []"), empty.replace("version: 2", "version: 9"),
+            empty.replaceFirst("  []", "  broken"), empty + "modes:\n  []")) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                ConfigManager.readImport(invalid, isYaml = true)
+            }
+        }
+        assertTrue(ConfigManager.readImport(empty.replace("version: 2", "version: 1"), true).modes.isEmpty())
+    }
+
+    @Test fun `invalid current JSON limits never fall back to permanent legacy unlocks`() {
+        val invalid = ConfigManager.exportToJson(fullState()).replace(": 30", ": \"broken\"")
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ConfigManager.readImport(invalid, isYaml = false)
+        }
+    }
+
     @Test fun `duplicate ids and oversized documents are rejected`() {
         val backup = fullState()
         assertFalse(ConfigManager.validStructure(

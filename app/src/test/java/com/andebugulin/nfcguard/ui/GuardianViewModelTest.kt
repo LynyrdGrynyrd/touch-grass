@@ -156,6 +156,13 @@ class GuardianViewModelTest {
         vm.addMode("Old", listOf("com.old"))
         val oldId = AppStateRepository.getInstance(app).current.modes.single().id
         vm.activateMode(oldId)
+        vm.handleNfcTag("old-tag")
+        assertNotNull(vm.pendingUnlock.value)
+        kotlinx.coroutines.runBlocking {
+            AppStateRepository.getInstance(app).update {
+                it.copy(scheduleLastStartedAt = mapOf("old-schedule" to 123L))
+            }
+        }
 
         vm.importConfig(ConfigManager.ExportData(
             1, listOf(mode(id = "new", name = "New")), emptyList(), emptyList()
@@ -164,6 +171,8 @@ class GuardianViewModelTest {
         val state = AppStateRepository.getInstance(app).current
         assertEquals(listOf("new"), state.modes.map { it.id })
         assertTrue("runtime state must reset on replace", state.activeModes.isEmpty())
+        assertTrue(state.scheduleLastStartedAt.isEmpty())
+        assertNull(vm.pendingUnlock.value)
     }
 
     @Test fun `merge import replaces matching ids and appends new ones`() {

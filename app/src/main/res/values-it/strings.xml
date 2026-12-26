@@ -59,7 +59,7 @@
     <string name="home_recover_access">Recupera l\'accesso</string>
     <string name="home_recover_access_2">RECUPERA L\'ACCESSO</string>
     <string name="home_replace">SOSTITUISCI</string>
-    <string name="home_replace_will_overwrite_all_current">SOSTITUISCI sovrascriverà tutta la configurazione attuale. UNISCI aggiungerà gli elementi non duplicati.</string>
+    <string name="home_replace_will_overwrite_all_current">SOSTITUISCI sovrascrive tutta la configurazione e termina le sessioni attive. UNISCI aggiunge nuovi elementi e aggiorna quelli con lo stesso ID.</string>
     <string name="home_risky_actions_need_a_timed">Le azioni rischiose richiedono una prova a tempo.</string>
     <string name="home_safe_regime">MODALITÀ SICURA</string>
     <string name="home_schedules">PROGRAMMI</string>
@@ -390,7 +390,7 @@
         <item quantity="many">USATA DA %d ALTRE MODALITÀ</item>
         <item quantity="other">USATA DA %d ALTRE MODALITÀ</item>
     </plurals>
-    <string name="settings_export_failed">Esportazione non riuscita: %s</string>
+    <string name="settings_export_failed">Esportazione non riuscita. Conserva la configurazione e prova a salvare in un’altra posizione.</string>
     <string name="settings_import_failed">Importazione non riuscita: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modalità</item>

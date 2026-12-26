@@ -59,7 +59,7 @@
     <string name="home_recover_access">Toegang herstellen</string>
     <string name="home_recover_access_2">TOEGANG HERSTELLEN</string>
     <string name="home_replace">VERVANGEN</string>
-    <string name="home_replace_will_overwrite_all_current">VERVANGEN overschrijft de hele huidige configuratie. SAMENVOEGEN voegt alleen nieuwe items toe.</string>
+    <string name="home_replace_will_overwrite_all_current">VERVANGEN overschrijft de hele configuratie en beëindigt actieve sessies. SAMENVOEGEN voegt nieuwe items toe en werkt items met dezelfde ID bij.</string>
     <string name="home_risky_actions_need_a_timed">Riskante acties vereisen een test op tijd.</string>
     <string name="home_safe_regime">VEILIGE MODUS</string>
     <string name="home_schedules">SCHEMA\'S</string>
@@ -375,7 +375,7 @@
         <item quantity="one">GEBRUIKT DOOR %d ANDERE MODUS</item>
         <item quantity="other">GEBRUIKT DOOR %d ANDERE MODI</item>
     </plurals>
-    <string name="settings_export_failed">Exporteren mislukt: %s</string>
+    <string name="settings_export_failed">Exporteren mislukt. Bewaar je instellingen en probeer een andere opslaglocatie.</string>
     <string name="settings_import_failed">Importeren mislukt: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d modus</item>

@@ -496,18 +496,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     state.copy(modes = mergedModes, schedules = mergedSchedules, nfcTags = mergedTags)
                 } else {
                     // Replace: overwrite all config, reset runtime state.
-                    state.copy(
-                        modes = data.modes,
-                        schedules = data.schedules,
-                        nfcTags = data.nfcTags,
-                        activeModes = emptySet(),
-                        activeSchedules = emptySet(),
-                        deactivatedSchedules = emptySet(),
-                        manuallyActivatedModes = emptySet(),
-                        timedModeDeactivations = emptyMap(),
-                        timedModeReactivations = emptyMap(),
-                        pausedModeRemainingMs = emptyMap()
-                    )
+                    AppState(modes = data.modes, schedules = data.schedules, nfcTags = data.nfcTags)
                 }
 
                 // Clean up orphaned tag references after import (a mode might
@@ -526,6 +515,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                     candidate to true
                 } else state to false
             }
+            if (accepted) _pendingUnlock.value = null
             onResult(accepted)
         }
     }

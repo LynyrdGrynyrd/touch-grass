@@ -59,7 +59,7 @@
     <string name="home_recover_access">Zugang wiederherstellen</string>
     <string name="home_recover_access_2">ZUGANG WIEDERHERSTELLEN</string>
     <string name="home_replace">ERSETZEN</string>
-    <string name="home_replace_will_overwrite_all_current">ERSETZEN überschreibt die gesamte aktuelle Konfiguration. ZUSAMMENFÜHREN fügt nur neue Einträge hinzu.</string>
+    <string name="home_replace_will_overwrite_all_current">ERSETZEN überschreibt die gesamte Konfiguration und beendet aktive Sitzungen. ZUSAMMENFÜHREN fügt neue Einträge hinzu und aktualisiert Einträge mit gleicher ID.</string>
     <string name="home_risky_actions_need_a_timed">Riskante Aktionen brauchen eine zeitgesteuerte Prüfung.</string>
     <string name="home_safe_regime">SICHERER MODUS</string>
     <string name="home_schedules">ZEITPLÄNE</string>
@@ -375,7 +375,7 @@
         <item quantity="one">VON %d ANDEREN MODUS GENUTZT</item>
         <item quantity="other">VON %d ANDEREN MODI GENUTZT</item>
     </plurals>
-    <string name="settings_export_failed">Export fehlgeschlagen: %s</string>
+    <string name="settings_export_failed">Export fehlgeschlagen. Behalte deine Konfiguration und versuche einen anderen Speicherort.</string>
     <string name="settings_import_failed">Import fehlgeschlagen: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d Modus</item>

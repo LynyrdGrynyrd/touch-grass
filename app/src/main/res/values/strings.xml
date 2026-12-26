@@ -61,7 +61,7 @@
     <string name="home_recover_access">Recover access</string>
     <string name="home_recover_access_2">RECOVER ACCESS</string>
     <string name="home_replace">REPLACE</string>
-    <string name="home_replace_will_overwrite_all_current">REPLACE will overwrite all current config. MERGE will add non-duplicate items.</string>
+    <string name="home_replace_will_overwrite_all_current">REPLACE overwrites your entire setup and ends active sessions. MERGE adds new items and updates items with matching IDs.</string>
     <string name="home_risky_actions_need_a_timed">Risky actions need a timed challenge.</string>
     <string name="home_safe_regime">SAFE REGIME</string>
     <string name="home_schedules">SCHEDULES</string>
@@ -379,7 +379,7 @@
         <item quantity="one">USED BY %d OTHER MODE</item>
         <item quantity="other">USED BY %d OTHER MODES</item>
     </plurals>
-    <string name="settings_export_failed">Export failed: %s</string>
+    <string name="settings_export_failed">Export failed. Keep your current setup and try saving to another location.</string>
     <string name="settings_import_failed">Import failed: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d mode</item>

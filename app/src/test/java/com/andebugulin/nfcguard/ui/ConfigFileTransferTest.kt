@@ -133,7 +133,7 @@ class ConfigFileTransferTest {
             ) {
                 MinimalistTheme {
                     val state by vm.appState.collectAsState()
-                    SettingsDialog(viewModel = vm, appState = state, importDispatcher = Dispatchers.Unconfined, onDismiss = {})
+                    SettingsDialog(viewModel = vm, appState = state, fileDispatcher = Dispatchers.Unconfined, onDismiss = {})
                 }
             }
         }
@@ -244,6 +244,22 @@ class ConfigFileTransferTest {
         exportTo(TestTags.Settings.EXPORT_JSON)
 
         assertVisible("EXPORTED JSON SUCCESSFULLY")   // status messages render .uppercase()
+    }
+
+    @Test fun `a provider failure on close is never reported as a successful export`() {
+        seedConfig()
+        show()
+        val uri = Uri.parse("content://test/full")
+        shadowOf(app.contentResolver).registerOutputStream(uri, object : ByteArrayOutputStream() {
+            override fun close() = throw java.io.IOException("storage full")
+        })
+        tapTag(TestTags.Settings.EXPORT)
+        tapTag(TestTags.Settings.EXPORT_JSON)
+        registry.deliver(uri)
+        settle()
+
+        assertVisibleContaining("EXPORT FAILED.")
+        compose.onAllNodesWithText("EXPORTED JSON SUCCESSFULLY").assertCountEquals(0)
     }
 
     @Test fun `cancelling the file chooser exports nothing and says nothing`() {

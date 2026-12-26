@@ -59,7 +59,7 @@
     <string name="home_recover_access">Erişimi kurtar</string>
     <string name="home_recover_access_2">ERİŞİMİ KURTAR</string>
     <string name="home_replace">DEĞİŞTİR</string>
-    <string name="home_replace_will_overwrite_all_current">DEĞİŞTİR tüm mevcut ayarların üzerine yazar. BİRLEŞTİR yalnızca yeni öğeleri ekler.</string>
+    <string name="home_replace_will_overwrite_all_current">DEĞİŞTİR tüm ayarların üzerine yazar ve etkin oturumları sonlandırır. BİRLEŞTİR yeni öğeleri ekler ve kimlikleri eşleşen öğeleri günceller.</string>
     <string name="home_risky_actions_need_a_timed">Riskli işlemler süreli bir test gerektirir.</string>
     <string name="home_safe_regime">GÜVENLİ MOD</string>
     <string name="home_schedules">PROGRAMLAR</string>
@@ -375,7 +375,7 @@
         <item quantity="one">%d DİĞER MODDA KULLANILIYOR</item>
         <item quantity="other">%d DİĞER MODDA KULLANILIYOR</item>
     </plurals>
-    <string name="settings_export_failed">Dışa aktarma başarısız: %s</string>
+    <string name="settings_export_failed">Dışa aktarma başarısız. Mevcut ayarlarınızı koruyun ve başka bir konuma kaydetmeyi deneyin.</string>
     <string name="settings_import_failed">İçe aktarma başarısız: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d mod</item>

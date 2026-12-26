@@ -59,7 +59,7 @@
     <string name="home_recover_access">Odzyskaj dostęp</string>
     <string name="home_recover_access_2">ODZYSKAJ DOSTĘP</string>
     <string name="home_replace">ZASTĄP</string>
-    <string name="home_replace_will_overwrite_all_current">ZASTĄP nadpisze całą obecną konfigurację. SCAL doda tylko nowe elementy.</string>
+    <string name="home_replace_will_overwrite_all_current">ZASTĄP nadpisze całą konfigurację i zakończy aktywne sesje. SCAL doda nowe elementy i zaktualizuje elementy o tych samych identyfikatorach.</string>
     <string name="home_risky_actions_need_a_timed">Ryzykowne akcje wymagają testu na czas.</string>
     <string name="home_safe_regime">TRYB BEZPIECZNY</string>
     <string name="home_schedules">HARMONOGRAMY</string>
@@ -405,7 +405,7 @@
         <item quantity="many">UŻYWANA W %d INNYCH TRYBACH</item>
         <item quantity="other">UŻYWANA W %d INNEGO TRYBU</item>
     </plurals>
-    <string name="settings_export_failed">Eksport nie powiódł się: %s</string>
+    <string name="settings_export_failed">Eksport nie powiódł się. Zachowaj obecną konfigurację i spróbuj zapisać plik w innym miejscu.</string>
     <string name="settings_import_failed">Import nie powiódł się: %s</string>
     <plurals name="settings_mode_count">
         <item quantity="one">%d tryb</item>

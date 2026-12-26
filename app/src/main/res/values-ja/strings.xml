@@ -59,7 +59,7 @@
     <string name="home_recover_access">アクセスを回復</string>
     <string name="home_recover_access_2">アクセスを回復</string>
     <string name="home_replace">置き換え</string>
-    <string name="home_replace_will_overwrite_all_current">「置き換え」は現在の設定をすべて上書きします。「統合」は重複しない項目を追加します。</string>
+    <string name="home_replace_will_overwrite_all_current">「置き換え」はすべての設定を上書きし、実行中のセッションを終了します。「統合」は新しい項目を追加し、ID が一致する項目を更新します。</string>
     <string name="home_risky_actions_need_a_timed">リスクのある操作には時間制のチャレンジが必要です。</string>
     <string name="home_safe_regime">セーフモード</string>
     <string name="home_schedules">スケジュール</string>
@@ -360,7 +360,7 @@
     <plurals name="editor_used_by_other_modes">
         <item quantity="other">他の %d 件のモードで使用中</item>
     </plurals>
-    <string name="settings_export_failed">エクスポートに失敗しました：%s</string>
+    <string name="settings_export_failed">エクスポートに失敗しました。現在の設定を保持し、別の場所に保存してみてください。</string>
     <string name="settings_import_failed">インポートに失敗しました：%s</string>
     <plurals name="settings_mode_count">
         <item quantity="other">モード %d 件</item>

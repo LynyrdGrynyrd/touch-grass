@@ -59,7 +59,7 @@
     <string name="home_recover_access">恢复访问</string>
     <string name="home_recover_access_2">恢复访问</string>
     <string name="home_replace">替换</string>
-    <string name="home_replace_will_overwrite_all_current">“替换”会覆盖当前全部配置。“合并”只会添加不重复的项目。</string>
+    <string name="home_replace_will_overwrite_all_current">“替换”会覆盖全部配置并结束正在进行的专注会话。“合并”会添加新项目，并更新 ID 相同的项目。</string>
     <string name="home_risky_actions_need_a_timed">有风险的操作需要通过限时挑战。</string>
     <string name="home_safe_regime">安全模式</string>
     <string name="home_schedules">计划</string>
@@ -360,7 +360,7 @@
     <plurals name="editor_used_by_other_modes">
         <item quantity="other">另有 %d 个模式在使用</item>
     </plurals>
-    <string name="settings_export_failed">导出失败：%s</string>
+    <string name="settings_export_failed">导出失败。请保留当前设置，尝试保存到其他位置。</string>
     <string name="settings_import_failed">导入失败：%s</string>
     <plurals name="settings_mode_count">
         <item quantity="other">%d 个模式</item>

@@ -15,6 +15,7 @@ import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import com.andebugulin.nfcguard.BlockMode
@@ -74,6 +75,39 @@ class PuckDashboardTest {
         compose.onNodeWithTag(TestTags.Home.NAV_STATS).performClick()
         compose.onNodeWithTag(TestTags.Home.NAV_MODES).performScrollTo().performClick()
         assertEquals(listOf("stats", "modes"), actions)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp")
+    fun aNewRecapIsVisibleFromTheBottomAndLetsMeKeepReadingAfterRotation() {
+        val finish = mutableStateOf<SessionFinish?>(null)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                MinimalistTheme {
+                    PuckDashboard(
+                        mode = selected, isOn = finish.value == null, otherModes = emptyList(),
+                        needsReview = false, elapsedMinutes = 42, readiness = Readiness(true, true),
+                        nfc = NfcAvailability.READY, log = StatsLog(), today = today, finish = finish.value,
+                        onSetup = {}, onModes = {}, onStats = {}, onSettings = {}, onControls = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag(TestTags.Home.NAV_MODES).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("tg_controls").assertIsNotDisplayed()
+        val first = SessionFinish(1, selected.name, 42, 2, 50)
+        compose.runOnIdle { finish.value = first }
+        val headline = compose.onNodeWithText("Study time ended")
+        headline.assertIsDisplayed()
+
+        val done = compose.onNodeWithTag("session:done")
+        done.performScrollTo().assertIsDisplayed()
+        headline.assertIsNotDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        done.assertIsDisplayed()
+        compose.runOnIdle { finish.value = first.copy(id = 2, sessions = 51) }
+        headline.assertIsDisplayed()
     }
 
     @Test fun splitScreenReturnRechecksUsageAccessWithoutAnActivityRestart() {

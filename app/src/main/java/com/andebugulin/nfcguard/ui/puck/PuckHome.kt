@@ -145,8 +145,11 @@ internal fun PuckDashboard(
         Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.systemBars),
         contentAlignment = Alignment.TopCenter
     ) {
+        // A fresh recap replaces the tap banner. Start it at the top even if
+        // Home was scrolled down, then retain the reader's place on rotation.
+        val scroll = key(finish?.id) { rememberScrollState() }
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {

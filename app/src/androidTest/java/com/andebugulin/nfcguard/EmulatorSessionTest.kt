@@ -59,6 +59,9 @@ class EmulatorSessionTest {
                     check(stats.log.value.completedPuckSessions == 49)
                     val activity = harness.launchWithTagReader()
                     waitForEnforcement(harness)
+                    // End from the bottom of the real dashboard. The summary
+                    // replaces the normal confirmation banner on this screen.
+                    compose.onNodeWithTag("tap_check_link").performScrollTo().assertIsDisplayed()
                     // Both deliveries from the same contact must produce a single stop.
                     activity.onActivity { screen ->
                         val received = SystemClock.elapsedRealtime()
@@ -66,6 +69,9 @@ class EmulatorSessionTest {
                     }
                     compose.waitUntil(15_000) { stats.log.value.completedPuckSessions == 50 }
                     compose.waitUntil(10_000) { has("session:finish") }
+                    val mode = prior.modes.single { it.id == "study" }
+                    compose.onNodeWithText(harness.context.getString(R.string.tap_off, mode.name),
+                        useUnmergedTree = true).assertIsDisplayed()
                     compose.onNodeWithText(harness.context.getString(R.string.meadow_found_fox),
                         useUnmergedTree = true).assertExists()
                     tap("session:done")

@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.ui.puck
 
+import com.andebugulin.nfcguard.data.openSelectedApp
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -170,7 +171,7 @@ class FirstTapGuideTest {
         compose.onNodeWithText("Try News").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Ready to finish?", substring = true).assertDoesNotExist()
         val app = ApplicationProvider.getApplicationContext<Application>()
-        assertFalse(app.openTrialApp("com.example.not_installed"))
+        assertFalse(app.openSelectedApp("com.example.not_installed"))
     }
 
     @Test @Config(qualifiers = "w320dp-h540dp")

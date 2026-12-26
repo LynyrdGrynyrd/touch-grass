@@ -16,7 +16,9 @@ import java.util.TimeZone
 internal data class BlockReason(
     val packageName: String,
     val allowList: Boolean,
-    val causes: List<Cause>
+    val causes: List<Cause>,
+    val intentions: List<String> = emptyList(),
+    val gentle: Boolean = false
 ) {
     data class Cause(
         val name: String,
@@ -45,19 +47,21 @@ internal fun blockReason(
 
     val moment = ScheduleClock.momentOf(now, zone)
     val allowList = rule.blockMode == BlockMode.ALLOW_SELECTED
-    val causes = state.modes.mapNotNull { mode ->
-        if (mode.id !in state.activeModes || mode.blockMode != rule.blockMode) return@mapNotNull null
+    val matching = state.modes.filter { mode ->
+        mode.id in state.activeModes && mode.blockMode == rule.blockMode &&
+            (allowList || packageName in mode.blockedApps)
+    }
+    val causes = matching.map { mode ->
         // BlockDecider combines allow lists by union. A denial means all such lists
         // exclude this app, whereas only matching block lists contribute to a block.
-        if (!allowList && packageName !in mode.blockedApps) return@mapNotNull null
 
         val timer = state.timedModeDeactivations[mode.id]
-        if (timer != null) return@mapNotNull BlockReason.Cause(mode.name, endsAt = timer)
+        if (timer != null) return@map BlockReason.Cause(mode.name, endsAt = timer)
 
         val puck = if (mode.tapToToggle && PuckEligibility.issue(state, mode) == null) {
             state.nfcTags.find { it.id == mode.effectiveNfcTagIds.single() }?.name
         } else null
-        if (puck != null) return@mapNotNull BlockReason.Cause(mode.name, puck = puck)
+        if (puck != null) return@map BlockReason.Cause(mode.name, puck = puck)
 
         // ScheduleTransitions ends an untimed mode at the first linked end alarm.
         // A matching time window alone does not prove a schedule actually started.
@@ -70,7 +74,12 @@ internal fun blockReason(
         }.minOrNull()
         BlockReason.Cause(mode.name, endsAt = end, scheduled = end != null)
     }
-    return if (causes.isEmpty()) null else BlockReason(packageName, allowList, causes)
+    if (causes.isEmpty()) return null
+    return BlockReason(
+        packageName, allowList, causes,
+        intentions = matching.map { it.intention.trim() }.filter { it.isNotEmpty() }.distinct(),
+        gentle = !allowList && matching.all { it.gentle }
+    )
 }
 
 internal fun BlockReason.title(context: Context): String {
@@ -101,6 +110,7 @@ internal fun BlockReason.details(context: Context, now: Long = System.currentTim
 }
 
 internal fun BlockReason.hint(): Int = when {
+    gentle -> R.string.gentle_visit_stay
     allowList -> R.string.block_not_allowed
     causes.size > 1 -> R.string.block_multiple
     causes.single().puck != null -> R.string.block_keep_going

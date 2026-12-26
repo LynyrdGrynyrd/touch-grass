@@ -30,14 +30,16 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     private var lastHomeAccepted = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    override suspend fun block(packageName: String): Boolean {
-        val now = System.currentTimeMillis()
+    override suspend fun block(packageName: String): Boolean = block(packageName) { false }
+
+    internal fun block(packageName: String, gentle: () -> Boolean): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
         if (lastClosedApp == packageName && (now - lastCloseTime) < COOLDOWN_MS) {
             android.util.Log.d(TAG, "Cooldown active for $packageName, skipping")
             // Suppress duplicate launches without turning a failed launch into success.
             return lastHomeAccepted
         }
-        lastHomeAccepted = forceClose(packageName)
+        lastHomeAccepted = forceClose(packageName, gentle())
         lastClosedApp = packageName
         lastCloseTime = now
         return lastHomeAccepted
@@ -62,7 +64,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
         // Nothing to release
     }
 
-    private fun forceClose(packageName: String): Boolean {
+    private fun forceClose(packageName: String, gentle: Boolean): Boolean {
         android.util.Log.d(TAG, "FORCE-CLOSING: $packageName")
         AppLogger.log("SERVICE", "FORCE-CLOSE: $packageName")
 
@@ -105,7 +107,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
             try {
                 android.widget.Toast.makeText(
                     context,
-                    context.getString(R.string.tg_block_toast),
+                    context.getString(if (gentle) R.string.gentle_visit_toast else R.string.tg_block_toast),
                     android.widget.Toast.LENGTH_SHORT
                 ).show()
             } catch (e: Exception) {

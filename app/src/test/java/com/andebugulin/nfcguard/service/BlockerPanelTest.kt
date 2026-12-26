@@ -60,6 +60,26 @@ class BlockerPanelTest {
         assertEquals(View.VISIBLE, panel.visibility)
     }
 
+    @Test fun aPersonalReminderAndPauseLeaveTheScreenWhenTheRuleChanges() {
+        val panel = BlockerPanel(app)
+        val reason = BlockReason("example.news", false, listOf(BlockReason.Cause("Study")),
+            intentions = listOf("One chapter at a time"), gentle = true)
+        panel.showReason(reason)
+        val option = panel.descendants.filterIsInstance<GentlePauseView>().single()
+        val note = panel.descendants.filterIsInstance<TextView>().single { it.text.contains("One chapter") }
+        assertEquals(View.VISIBLE, note.visibility)
+        assertEquals(View.VISIBLE, option.visibility)
+        // This panel isn't backed by a service. It should explain the failure.
+        panel.button(R.string.gentle_visit_begin).performClick()
+        assertTrue(option.descendants.filterIsInstance<TextView>().any {
+            it.text == app.getString(R.string.gentle_visit_failed)
+        })
+        panel.showReason(reason.copy(intentions = emptyList(), gentle = false))
+        assertEquals(View.GONE, option.visibility)
+        assertEquals(View.GONE, note.visibility)
+        assertTrue(note.text.isEmpty())
+    }
+
     @Test fun knownAppsUseFriendlyNamesAndExpiredTimersNeverPredictAnUnlock() {
         val pkg = "example.social"
         shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply {

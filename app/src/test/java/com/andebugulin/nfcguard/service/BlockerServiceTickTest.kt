@@ -246,6 +246,83 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.recentBlock.value)
     }
 
+    private fun confirmedGentleBlock(): BlockerService {
+        runBlocking {
+            com.andebugulin.nfcguard.data.AppStateRepository.getInstance(app).update {
+                it.copy(modes = listOf(com.andebugulin.nfcguard.Mode(
+                    "m1", "Deep Work", listOf(blocked), gentle = true
+                )), activeModes = setOf("m1"))
+            }
+        }
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        return service
+    }
+
+    @Test fun `gentle visit needs the same confirmed app and expires when the screen locks`() {
+        val service = confirmedGentleBlock()
+        assertEquals(null, BlockerService.beginPause(app, "another", true))
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        assertFalse(BlockerService.openVisit(app, pause))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        assertTrue(BlockerService.openVisit(app, pause))
+        drainStartedActivities()
+        accessibilityReports(blocked)
+        tick(service)
+        assertFalse(sentHome())
+        assertEquals(null, BlockerService.recentBlock.value)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+        screen(interactive = false, locked = true)
+        tick(service)
+        screen(interactive = true, locked = false)
+        accessibilityReports(blocked)
+        tick(service)
+        assertTrue(sentHome())
+    }
+
+    @Test fun `a quick switch between monitor ticks still closes a gentle visit`() {
+        val service = confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        assertTrue(BlockerService.openVisit(app, pause))
+        drainStartedActivities()
+        BlockerService.observedWindow("example.other", app.packageName)
+        BlockerService.observedWindow(blocked, app.packageName)
+        accessibilityReports(blocked)
+        tick(service)
+        assertTrue(sentHome())
+    }
+
+    @Test fun `a fresh command cancels a gentle pause even for the same rule`() {
+        val service = confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        service.onStartCommand(Intent(), 0, 2)
+        assertEquals(null, BlockerService.remainingPause(pause))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        assertFalse(BlockerService.openVisit(app, pause))
+    }
+
+    @Test fun `a new service request invalidates the visit before Android handles the command`() {
+        confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        BlockerService.start(app, setOf(blocked), BlockMode.BLOCK_SELECTED, setOf("m1"))
+        assertEquals(null, BlockerService.remainingPause(pause))
+    }
+
+    @Test fun `unlaunchable accessibility return never leaves an app pass behind`() {
+        val service = confirmedGentleBlock()
+        accessibilityReports(app.packageName)
+        tick(service)
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, false))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        assertFalse(BlockerService.openVisit(app, pause))
+        drainStartedActivities()
+        accessibilityReports(blocked)
+        tick(service)
+        assertTrue(sentHome())
+    }
+
     @Test fun `a rule change keeps the explanation only while this app remains blocked`() {
         val service = service()
         accessibilityReports(blocked)

@@ -32,12 +32,16 @@ import com.andebugulin.nfcguard.ui.MainActivity
 import com.andebugulin.nfcguard.ui.puck.drawPuckLandscape
 import kotlin.math.roundToInt
 
-/** Both actions navigate away from the blocked app. Only the service dismisses this window. */
+/** Only the service dismisses this window, including after a gentle visit is approved. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
         visibility = GONE
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val intention = label(null, 20f, GrassPalette.Cream, 14, true).apply { visibility = GONE }
+    private val pause = GentlePauseView(context, fromOverlay = true, requestCheck = onTouch).apply {
+        visibility = GONE
     }
     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
 
@@ -70,6 +74,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             ViewCompat.setAccessibilityHeading(title, true)
             addView(title)
             addView(modes)
+            addView(intention)
             addView(instructions)
             addView(Meadow(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
@@ -78,6 +83,9 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         })
         column.addView(action(R.string.tg_block_open, primary = false) {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        })
+        column.addView(pause, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(20)
         })
         center.addView(column, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         scroller.addView(center, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -90,6 +98,12 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         if (title.text != heading) title.text = heading
         if (modes.text != details) modes.text = details
         modes.visibility = if (details.isEmpty()) GONE else VISIBLE
+        val reminder = reason?.intentions.orEmpty().joinToString("\n") {
+            context.getString(R.string.gentle_visit_reminder, it)
+        }
+        if (intention.text != reminder) intention.text = reminder
+        intention.visibility = if (reminder.isBlank()) GONE else VISIBLE
+        pause.bind(reason?.takeIf { it.gentle }?.packageName)
         instructions.setText(reason?.hint() ?: R.string.tg_block_instructions)
     }
 

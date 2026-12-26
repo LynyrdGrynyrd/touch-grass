@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.data
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.graphics.drawable.Drawable
 
@@ -17,4 +18,17 @@ object InstalledApps {
 
     fun icon(context: Context, packageName: String): Drawable? =
         runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
+}
+
+/** Called only by a deliberate button press. A launch is never proof of a block. */
+internal fun Context.openSelectedApp(packageName: String): Boolean {
+    return try {
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 }

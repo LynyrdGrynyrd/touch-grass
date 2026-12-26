@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.andebugulin.nfcguard.service.GentlePauseView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.R
@@ -53,14 +55,23 @@ internal fun RecentBlock(state: AppState) {
 internal fun BlockReasonCard(reason: BlockReason, now: Long) {
     val context = LocalContext.current
     val title = remember(context, reason.packageName) { reason.title(context) }
-    Surface(color = Panel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()
-        .semantics { liveRegion = LiveRegionMode.Polite }) {
+    Surface(color = Panel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.block_why), color = Lime, fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            Text(title, color = Cream, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+            Text(title, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Cream, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
             Text(reason.details(context, now), color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
-            if (reason.allowList || reason.causes.size > 1) {
+            reason.intentions.forEach { note ->
+                Text(stringResource(R.string.gentle_visit_reminder, note), color = Cream,
+                    fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (reason.gentle) {
+                AndroidView(
+                    factory = { GentlePauseView(it, fromOverlay = false) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    update = { it.bind(reason.packageName) }
+                )
+            } else if (reason.allowList || reason.causes.size > 1) {
                 Text(stringResource(reason.hint()), color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
             }
         }

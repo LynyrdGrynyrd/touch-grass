@@ -1,7 +1,5 @@
 package com.andebugulin.nfcguard.ui.puck
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,19 +27,6 @@ import com.andebugulin.nfcguard.ui.GrassPalette.Fog
 import com.andebugulin.nfcguard.ui.GrassPalette.Lime
 import com.andebugulin.nfcguard.ui.GrassPalette.Panel
 import kotlinx.coroutines.delay
-
-/** Called only by a deliberate button press. A launch is never proof of a block. */
-internal fun Context.openTrialApp(packageName: String): Boolean {
-    return try {
-        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return false
-        startActivity(intent)
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: SecurityException) {
-        false
-    }
-}
 
 private enum class TrialProgress { PAIRED, REQUESTED, CONFIRMED, TRIED }
 

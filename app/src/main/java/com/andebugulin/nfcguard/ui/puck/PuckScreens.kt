@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.ui.puck
 
+import com.andebugulin.nfcguard.data.openSelectedApp
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -240,7 +241,7 @@ fun PuckSetup(
                         confirmed = if (state.activeModes.isEmpty()) idle else readiness.monitoring,
                         permissions = readiness.permissions, completedSessions = log.completedPuckSessions,
                         appName = app?.appName, appBlocked = blocked,
-                        onOpenApp = { app != null && context.openTrialApp(app.packageName) },
+                        onOpenApp = { app != null && context.openSelectedApp(app.packageName) },
                         onReviewPermissions = onReviewPermissions, onRecover = onRecover
                     )
                 }

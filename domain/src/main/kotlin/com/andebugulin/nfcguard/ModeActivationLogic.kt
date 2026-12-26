@@ -94,16 +94,7 @@ object ModeActivationLogic {
      * paused remaining for this mode.
      */
     fun applyModeDeactivation(state: AppState, modeId: String): DeactivateModeResult {
-        val schedulesToDeactivate = state.schedules
-            .filter { schedule ->
-                schedule.linkedModeIds.contains(modeId) &&
-                    state.activeSchedules.contains(schedule.id) &&
-                    schedule.linkedModeIds.all { linkedId ->
-                        linkedId == modeId || !state.activeModes.contains(linkedId)
-                    }
-            }
-            .map { it.id }
-            .toSet()
+        val schedulesToDeactivate = ScheduleTransitions.schedulesEndingWith(state, modeId)
 
         val newState = state.copy(
             activeModes = state.activeModes - modeId,

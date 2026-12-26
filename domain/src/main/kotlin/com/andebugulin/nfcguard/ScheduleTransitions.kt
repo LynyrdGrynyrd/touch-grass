@@ -257,6 +257,14 @@ object ScheduleTransitions {
         ) : TimedDeactivationResult()
     }
 
+    /** Only active schedules that lose their last active linked mode end with this stop. */
+    internal fun schedulesEndingWith(state: AppState, modeId: String): Set<String> =
+        state.schedules.filter { schedule ->
+            schedule.id in state.activeSchedules &&
+                modeId in schedule.linkedModeIds &&
+                schedule.linkedModeIds.none { it != modeId && it in state.activeModes }
+        }.mapTo(mutableSetOf()) { it.id }
+
     /**
      * Deactivate a mode whose user-set timer expired. Cascades to
      * schedules: any active schedule that linked this mode AND whose
@@ -271,16 +279,7 @@ object ScheduleTransitions {
             return TimedDeactivationResult.AlreadyInactive(state)
         }
 
-        val schedulesToDeactivate = state.schedules
-            .filter { schedule ->
-                schedule.linkedModeIds.contains(modeId) &&
-                    state.activeSchedules.contains(schedule.id) &&
-                    schedule.linkedModeIds.all { linkedId ->
-                        linkedId == modeId || !state.activeModes.contains(linkedId)
-                    }
-            }
-            .map { it.id }
-            .toSet()
+        val schedulesToDeactivate = schedulesEndingWith(state, modeId)
 
         val newState = state.copy(
             activeModes = state.activeModes - modeId,

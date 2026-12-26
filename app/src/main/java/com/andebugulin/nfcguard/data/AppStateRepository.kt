@@ -106,7 +106,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
         val decoded = try {
             json.decodeFromString<AppState>(raw)
         } catch (e: Exception) {
-            AppLogger.log("REPO", "Failed to decode app_state, falling back to empty: ${e.message}")
+            AppLogger.log("REPO", "Failed to decode app_state, falling back to empty: ${e.javaClass.simpleName}")
             return AppState()
         }
 

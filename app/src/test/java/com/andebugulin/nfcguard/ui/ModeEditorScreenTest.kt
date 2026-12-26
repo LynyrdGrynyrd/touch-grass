@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.tag
 import com.andebugulin.nfcguard.ui.TestTags
@@ -90,8 +92,7 @@ class ModeEditorScreenTest {
     private fun show(
         m: com.andebugulin.nfcguard.Mode = mode(id = "m1", name = "Focus", apps = emptyList()),
         tags: List<com.andebugulin.nfcguard.NfcTag> = listOf(tag(id = "t1", name = "Desk")),
-        onSave: (List<String>, BlockMode, List<String>, Map<String, Long?>, Boolean) -> Unit =
-            { apps, blockMode, _, _, _ -> savedApps = apps; savedBlockMode = blockMode }
+        onSave: (Mode) -> Unit = { savedApps = it.blockedApps; savedBlockMode = it.blockMode }
     ) = compose.setContent {
         MinimalistTheme {
             ModeEditorScreen(
@@ -135,7 +136,7 @@ class ModeEditorScreenTest {
         show(
             m = mode(id = "m1", name = "Focus", apps = listOf(CHATTER), tagIds = listOf("ANY")),
             tags = listOf(tag(id = "t1", name = "Desk"), tag(id = "t2", name = "Door")),
-            onSave = { _, _, ids, _, toggle -> savedTags = ids; savedToggle = toggle }
+            onSave = { savedTags = it.nfcTagIds; savedToggle = it.tapToToggle }
         )
 
         tapTag(TestTags.ModeEditor.TAP_TO_TOGGLE)
@@ -255,7 +256,7 @@ class ModeEditorScreenTest {
                     mode = mode(id = "m1", name = "Study", apps = emptyList()),
                     availableNfcTags = emptyList(),
                     onBack = {},
-                    onSave = { apps, policy, _, _, _ -> savedApps = apps; savedBlockMode = policy }
+                    onSave = { savedApps = it.blockedApps; savedBlockMode = it.blockMode }
                 )
             }
         }
@@ -278,6 +279,46 @@ class ModeEditorScreenTest {
         tap("Allow only")
         compose.onNodeWithText("Allow only").assertIsSelected()
         compose.onNodeWithText("Only selected apps and essential system apps will be available.").assertIsDisplayed()
+    }
+
+    @Test fun `a private reminder can be saved without relaxing a block`() {
+        var saved: Mode? = null
+        show(mode(apps = listOf(CHATTER)), onSave = { saved = it })
+        tapTag("mode:focus-options")
+        compose.onNodeWithTag("mode:gentle").assertIsOff()
+        compose.onNodeWithTag("mode:intention").performTextInput("  Finish this chapter.  ")
+        tapTag(TestTags.ModeEditor.SAVE)
+        assertEquals("Finish this chapter.", saved?.intention)
+        assertEquals(false, saved?.gentle)
+    }
+
+    @Test fun `gentle focus and the note survive restoring an unfinished edit`() {
+        val restoration = StateRestorationTester(compose)
+        var saved: Mode? = null
+        restoration.setContent {
+            MinimalistTheme {
+                ModeEditorScreen(mode(apps = listOf(CHATTER)), emptyList(), onBack = {}, onSave = { saved = it })
+            }
+        }
+        tapTag("mode:focus-options")
+        tapTag("mode:gentle")
+        compose.onNodeWithTag("mode:intention").performTextInput("Read a page")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithTag("mode:gentle").assertIsOn()
+        tapTag(TestTags.ModeEditor.SAVE)
+        assertEquals(true, saved?.gentle)
+        assertEquals("Read a page", saved?.intention)
+    }
+
+    @Test fun `switching to allow only clears gentle and keeps the reminder`() {
+        var saved: Mode? = null
+        show(mode(apps = listOf(CHATTER)).copy(gentle = true, intention = "Wind down"), onSave = { saved = it })
+        tapTag("mode:focus-options")
+        tap("Allow only")
+        compose.onNodeWithTag("mode:gentle").assertDoesNotExist()
+        tapTag(TestTags.ModeEditor.SAVE)
+        assertEquals(false, saved?.gentle)
+        assertEquals("Wind down", saved?.intention)
     }
 
     @Test fun `a mode with no apps cannot be saved`() {

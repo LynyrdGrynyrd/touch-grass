@@ -102,11 +102,15 @@ fun ModesScreen(
                 allModes = appState.modes,
                 isScheduled = appState.schedules.any { mode.id in it.linkedModeIds },
                 onBack = ::closeEditor,
-                onSave = { apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle ->
-                    if (appState.modes.any { it.id == mode.id }) {
-                        viewModel.updateMode(mode.id, mode.name, apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle)
-                    } else {
-                        viewModel.addMode(mode.name, apps, blockMode, nfcTagIds, tagUnlockLimits, tapToToggle)
+                onSave = { draft ->
+                    with(draft) {
+                        if (newName != null) {
+                            viewModel.addMode(name, blockedApps, blockMode, nfcTagIds, tagUnlockLimits,
+                                tapToToggle, intention, gentle)
+                        } else {
+                            viewModel.updateMode(id, name, blockedApps, blockMode, nfcTagIds, tagUnlockLimits,
+                                tapToToggle, intention, gentle)
+                        }
                     }
                     closeEditor()
                 },
@@ -457,6 +461,16 @@ fun ModeCard(
                     }
                 }
             )
+            if (mode.gentle && mode.blockMode == BlockMode.BLOCK_SELECTED) {
+                Row(
+                    Modifier.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Spa, null, Modifier.size(17.dp), tint = Lime)
+                    Text(stringResource(R.string.mode_gentle_summary), color = Lime, fontSize = 14.sp, lineHeight = 19.sp)
+                }
+            }
             Row(
                 Modifier.padding(top = 4.dp, bottom = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)

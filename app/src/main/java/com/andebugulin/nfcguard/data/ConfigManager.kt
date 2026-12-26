@@ -55,7 +55,10 @@ object ConfigManager {
             distinctIds(data.modes.map { it.id }) &&
             distinctIds(data.nfcTags.map { it.id }) &&
             distinctIds(data.schedules.map { it.id }) &&
-            data.modes.all { it.blockedApps.none(String::isBlank) && it.tagUnlockLimits.values.all { n -> n == null || n > 0 } } &&
+            data.modes.all {
+                (!it.gentle || it.blockMode == BlockMode.BLOCK_SELECTED) &&
+                    it.blockedApps.none(String::isBlank) && it.tagUnlockLimits.values.all { n -> n == null || n > 0 }
+            } &&
             data.schedules.all { schedule ->
                 val days = schedule.timeSlot.dayTimes
                 days.map { it.day }.distinct().size == days.size &&
@@ -103,7 +106,7 @@ object ConfigManager {
 
     fun exportToJson(appState: AppState): String {
         val data = ExportData(
-            modes = appState.modes,
+            modes = appState.modes.map { it.copy(intention = "") },
             schedules = appState.schedules,
             nfcTags = appState.nfcTags
         )
@@ -144,7 +147,8 @@ object ConfigManager {
             } ?: emptyMap()
 
             Mode(id, name, blockedApps, blockMode, nfcTagId = null, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits,
-                tapToToggle = obj["tapToToggle"]?.jsonPrimitive?.booleanOrNull ?: false)
+                tapToToggle = obj["tapToToggle"]?.jsonPrimitive?.booleanOrNull ?: false,
+                gentle = obj["gentle"]?.jsonPrimitive?.booleanOrNull ?: false)
         }
 
         val schedules = schedulesArray.map { el ->
@@ -187,10 +191,8 @@ object ConfigManager {
     /** Normalize imported data: migrate legacy fields, ensure consistent state */
     private fun migrateExportData(data: ExportData): ExportData {
         val migratedModes = data.modes.map { mode ->
-            val effectiveIds = mode.effectiveNfcTagIds
-            if (effectiveIds != mode.nfcTagIds || @Suppress("DEPRECATION") mode.nfcTagId != null) {
-                mode.copy(nfcTagId = null, nfcTagIds = effectiveIds)
-            } else mode
+            // A backup can never set the user's private reminder.
+            mode.copy(nfcTagId = null, nfcTagIds = mode.effectiveNfcTagIds, intention = "")
         }
         return data.copy(modes = migratedModes)
     }
@@ -216,6 +218,7 @@ object ConfigManager {
                 sb.appendLine("    name: \"${escapeYaml(mode.name)}\"")
                 sb.appendLine("    blockMode: ${mode.blockMode.name}")
                 if (mode.tapToToggle) sb.appendLine("    tapToToggle: true")
+                if (mode.gentle) sb.appendLine("    gentle: true")
                 sb.appendLine("    nfcTagIds:")
                 if (mode.effectiveNfcTagIds.isEmpty()) {
                     sb.appendLine("      []")
@@ -366,6 +369,7 @@ object ConfigManager {
                     var nfcTagIds = listOf<String>(); var blockedApps = listOf<String>()
                     var tagUnlockLimits = mapOf<String, Long?>()
                     var tapToToggle = false
+                    var gentle = false
                     id = parseQuotedString(trimmed.removePrefix("- id:"))
                     advance()
                     while (currentLine() != null) {
@@ -395,6 +399,10 @@ object ConfigManager {
                             }
                             mt.startsWith("tapToToggle:") -> {
                                 tapToToggle = mt.removePrefix("tapToToggle:").trim() == "true"
+                                advance()
+                            }
+                            mt.startsWith("gentle:") -> {
+                                gentle = mt.removePrefix("gentle:").trim().toBooleanStrict()
                                 advance()
                             }
                             mt.startsWith("tagUnlockLimits:") -> {
@@ -429,7 +437,7 @@ object ConfigManager {
                             else -> advance()
                         }
                     }
-                    modes.add(Mode(id, name, blockedApps, blockMode, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle))
+                    modes.add(Mode(id, name, blockedApps, blockMode, nfcTagIds = nfcTagIds, tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle, gentle = gentle))
                 } else {
                     advance()
                 }

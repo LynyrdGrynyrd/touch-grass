@@ -115,7 +115,16 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         return accepted
     }
 
-    fun addMode(name: String, blockedApps: List<String>, blockMode: BlockMode = BlockMode.BLOCK_SELECTED, nfcTagIds: List<String> = emptyList(), tagUnlockLimits: Map<String, Long?> = emptyMap(), tapToToggle: Boolean = false) {
+    fun addMode(
+        name: String,
+        blockedApps: List<String>,
+        blockMode: BlockMode = BlockMode.BLOCK_SELECTED,
+        nfcTagIds: List<String> = emptyList(),
+        tagUnlockLimits: Map<String, Long?> = emptyMap(),
+        tapToToggle: Boolean = false,
+        intention: String = "",
+        gentle: Boolean = false
+    ) {
         viewModelScope.launch {
             val newMode = Mode(
                 id = java.util.UUID.randomUUID().toString(),
@@ -124,15 +133,29 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 blockMode = blockMode,
                 nfcTagIds = nfcTagIds,
                 tagUnlockLimits = tagUnlockLimits,
-                tapToToggle = tapToToggle
+                tapToToggle = tapToToggle,
+                intention = Mode.intentionDraft(intention).trim(),
+                gentle = gentle && blockMode == BlockMode.BLOCK_SELECTED
             )
             mutateConfig { it.copy(modes = it.modes + newMode) }
         }
     }
 
-    fun updateMode(id: String, name: String, blockedApps: List<String>, blockMode: BlockMode, nfcTagIds: List<String>, tagUnlockLimits: Map<String, Long?> = emptyMap(), tapToToggle: Boolean = false) {
+    fun updateMode(
+        id: String,
+        name: String,
+        blockedApps: List<String>,
+        blockMode: BlockMode,
+        nfcTagIds: List<String>,
+        tagUnlockLimits: Map<String, Long?> = emptyMap(),
+        tapToToggle: Boolean = false,
+        intention: String? = null,
+        gentle: Boolean? = null
+    ) {
         viewModelScope.launch {
             mutateConfig { state ->
+                // An NFC tap or schedule may have activated the mode after the editor opened.
+                if (id in state.activeModes || id in state.timedModeReactivations) return@mutateConfig state
                 state.copy(
                     modes = state.modes.map { mode ->
                         if (mode.id == id) mode.copy(
@@ -141,7 +164,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                             blockMode = blockMode,
                             nfcTagIds = nfcTagIds,
                             tagUnlockLimits = tagUnlockLimits,
-                            tapToToggle = tapToToggle
+                            tapToToggle = tapToToggle,
+                            intention = intention?.let { Mode.intentionDraft(it).trim() } ?: mode.intention,
+                            gentle = (gentle ?: mode.gentle) && blockMode == BlockMode.BLOCK_SELECTED
                         ) else mode
                     }
                 )
@@ -531,13 +556,15 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 // Clean up orphaned tag references after import (a mode might
                 // reference a tag id that no longer exists in nfcTags).
                 val validTagIds = afterImport.nfcTags.map { it.id }.toSet()
+                val localModes = state.modes.associateBy { it.id }
                 val candidate = afterImport.copy(
                     modes = afterImport.modes.map { mode ->
                         val cleaned = mode.nfcTagIds.filter { it in validTagIds || it == "ANY" }
                         val cleanedLimits = mode.tagUnlockLimits.filterKeys { it in validTagIds || it == "ANY" }
-                        if (cleaned != mode.nfcTagIds || cleanedLimits != mode.tagUnlockLimits) {
-                            mode.copy(nfcTagIds = cleaned, tagUnlockLimits = cleanedLimits)
-                        } else mode
+                        // Keep the note on its original device when restoring the same mode.
+                        val local = localModes[mode.id]?.takeIf { it.name == mode.name }
+                        mode.copy(nfcTagIds = cleaned, tagUnlockLimits = cleanedLimits,
+                            intention = local?.intention.orEmpty())
                     }
                 )
                 if (ConfigManager.validLinks(candidate) && PuckEligibility.acceptsChange(state, candidate)) {

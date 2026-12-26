@@ -314,4 +314,36 @@ class GuardianViewModelTest {
         assertNull(vm.pendingUnlock.value)
         assertFalse(AppStateRepository.getInstance(app).current.activeModes.contains("m1"))
     }
+
+    @Test fun `saving a note keeps one line and a whole code point at the length limit`() {
+        val note = "A\n" + "a".repeat(117) + "🌱"
+        vm.addMode("Study", listOf("com.a"), gentle = true, intention = note + "extra")
+        val saved = vm.appState.value.modes.single()
+        assertEquals("A " + "a".repeat(117) + "🌱", saved.intention)
+        assertTrue(saved.gentle)
+        vm.updateMode(saved.id, saved.name, saved.blockedApps, BlockMode.ALLOW_SELECTED, emptyList(), gentle = true)
+        val changed = vm.appState.value.modes.single()
+        assertFalse(changed.gentle)
+        assertEquals(saved.intention, changed.intention)
+    }
+
+    @Test fun `restoring on this phone only keeps reminders for matching modes`() {
+        vm.addMode("Focus", listOf("com.a"), intention = "Read a page")
+        val local = vm.appState.value.modes.single()
+        val backup = ConfigManager.ExportData(2, listOf(local.copy(intention = "External")), emptyList(), emptyList())
+        for (merge in listOf(true, false)) {
+            vm.importConfig(backup, mergeMode = merge)
+            assertEquals("Read a page", vm.appState.value.modes.single().intention)
+        }
+        vm.importConfig(backup.copy(modes = listOf(local.copy(name = "Different"))))
+        assertEquals("", vm.appState.value.modes.single().intention)
+    }
+
+    @Test fun `a late editor save cannot make a running mode gentle`() {
+        vm.addMode("Work", listOf("com.a"))
+        val local = vm.appState.value.modes.single()
+        vm.activateMode(local.id)
+        vm.updateMode(local.id, local.name, local.blockedApps, local.blockMode, emptyList(), gentle = true)
+        assertFalse(vm.appState.value.modes.single().gentle)
+    }
 }

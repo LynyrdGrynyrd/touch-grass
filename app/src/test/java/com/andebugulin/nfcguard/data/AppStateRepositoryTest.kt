@@ -160,4 +160,22 @@ class AppStateRepositoryTest {
         """.trimIndent())
         assertEquals(0, AppStateRepository.getInstance(context).current.modes.size)
     }
+
+    @Test fun `older modes default to strict and local edits survive process restart`() = runTest {
+        seedPersistedState(context, """{"modes":[{"id":"a","name":"Books","blockedApps":["reader"]}]}""")
+        val repo = AppStateRepository.getInstance(context)
+        val original = repo.current.modes.single()
+        assertEquals(false, original.gentle)
+        assertEquals("", original.intention)
+        val edited = original.copy(gentle = true, intention = "Read a chapter")
+        repo.update { it.copy(modes = listOf(edited)) }
+        resetAppStateRepository()
+        assertEquals(edited, AppStateRepository.getInstance(context).current.modes.single())
+    }
+
+    @Test fun `a malformed local file cannot send a note to the log`() {
+        seedPersistedState(context, """{"modes":[{"intention":"private-note-123","gentle":BAD}]}""")
+        AppStateRepository.getInstance(context)
+        assertTrue(!AppLogger.getLogText().contains("private-note-123"))
+    }
 }

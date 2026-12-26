@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_focus_options" translatable="false">When an app is blocked</string>
+    <string name="mode_focus_expand" translatable="false">Show focus options</string>
+    <string name="mode_focus_collapse" translatable="false">Hide focus options</string>
+    <string name="mode_focus_default" translatable="false">Strict · Add a reminder or try Gentle focus</string>
+    <string name="mode_focus_allow" translatable="false">Strict · Add a reminder</string>
+    <string name="mode_focus_note_added" translatable="false">Strict · Reminder set</string>
+    <string name="mode_intention_label" translatable="false">My reminder (optional)</string>
+    <string name="mode_intention_hint" translatable="false">I want to finish this chapter.</string>
+    <string name="mode_intention_privacy" translatable="false">Shown on the blocking screen and in Touch Grass. Stays on this phone, out of backups.</string>
+    <string name="mode_intention_limit" translatable="false">%1$d / %2$d</string>
+    <string name="mode_gentle" translatable="false">Gentle focus</string>
+    <string name="mode_gentle_summary" translatable="false">Gentle focus · 10-second pause</string>
+    <string name="mode_gentle_hint" translatable="false">Wait 10 seconds, then choose whether to visit that app for up to 5 minutes.</string>
+    <string name="mode_gentle_details" translatable="false">Leaving the app or locking your phone ends the visit. Other modes stay on. A strict block always wins.</string>
+    <string name="mode_gentle_access" translatable="false">With accessibility force-close, reopen Touch Grass to start the pause.</string>
+    <string name="mode_gentle_unavailable" translatable="false">Allow only stays strict. Choose Block to use Gentle focus.</string>
+</resources>

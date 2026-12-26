@@ -73,7 +73,7 @@ fun ModeEditorScreen(
     availableNfcTags: List<NfcTag>,
     allModes: List<Mode> = emptyList(),  // FIX #8: Pass all modes for NFC usage count
     onBack: () -> Unit,
-    onSave: (List<String>, BlockMode, List<String>, Map<String, Long?>, Boolean) -> Unit,
+    onSave: (Mode) -> Unit,
     scannedNfcTagId: MutableState<String?>? = null,
     nfcRegistrationMode: MutableState<Boolean>? = null,
     isScheduled: Boolean = false,
@@ -85,6 +85,9 @@ fun ModeEditorScreen(
     var selectedNfcTagIds by rememberSaveable(mode.id) { mutableStateOf(mode.effectiveNfcTagIds.toSet()) }
     var tagUnlockLimits by rememberSaveable(mode.id) { mutableStateOf(mode.tagUnlockLimits) }
     var tapToToggle by rememberSaveable(mode.id) { mutableStateOf(mode.tapToToggle) }
+    var intention by rememberSaveable(mode.id) { mutableStateOf(mode.intention) }
+    var gentle by rememberSaveable(mode.id) { mutableStateOf(mode.gentle) }
+    var focusExpanded by rememberSaveable(mode.id) { mutableStateOf(false) }
     var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
     var searchQuery by rememberSaveable(mode.id) { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
@@ -166,7 +169,9 @@ fun ModeEditorScreen(
 
     val draft = mode.copy(
         nfcTagId = null, nfcTagIds = selectedNfcTagIds.toList(),
-        tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle
+        tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle,
+        blockMode = blockMode, blockedApps = selectedApps.toList(), intention = intention.trim(),
+        gentle = gentle && blockMode == BlockMode.BLOCK_SELECTED
     )
     // A tag with no explicit limit inherits the wildcard cap, even when
     // the wildcard is no longer selected. Use the same rule as NFC dispatch.
@@ -194,7 +199,7 @@ fun ModeEditorScreen(
                         if (!hasPermanentUnlockWay) {
                             showPermanentUnlockWarning = true
                         } else {
-                            onSave(selectedApps.toList(), blockMode, selectedNfcTagIds.toList(), tagUnlockLimits, tapToToggle)
+                            onSave(draft)
                         }
                     },
                     enabled = selectedApps.isNotEmpty() && toggleIssue == null,
@@ -245,6 +250,13 @@ fun ModeEditorScreen(
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
+                }
+                item("focus-options") {
+                    ModeFocusOptions(
+                        blockMode = blockMode, intention = intention, gentle = draft.gentle,
+                        expanded = focusExpanded, onExpand = { focusExpanded = !focusExpanded },
+                        onIntention = { intention = it }, onGentle = { gentle = it }
+                    )
                 }
                 item("nfc-pairing") {
                     Column {
@@ -546,7 +558,7 @@ fun ModeEditorScreen(
                     modifier = Modifier.testTag(TestTags.ModeEditor.NO_PERMANENT_SAVE_ANYWAY),
                     onClick = {
                         showPermanentUnlockWarning = false
-                        onSave(selectedApps.toList(), blockMode, selectedNfcTagIds.toList(), tagUnlockLimits, tapToToggle)
+                        onSave(draft)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = GuardianTheme.Warning,

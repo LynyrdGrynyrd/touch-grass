@@ -13,7 +13,7 @@ import kotlin.math.sin
 
 /**
  * Small, local variations for the in-app landscape. Reopening or rotating never
- * rerolls an encounter. The launcher and service keep their static, clock-free art.
+ * rerolls an encounter. The launcher and service omit time-of-day variations.
  */
 internal data class MeadowDetails(
     val morning: Boolean,
@@ -56,13 +56,13 @@ internal fun DrawScope.drawDew(angle: Float) {
 }
 
 /** A white hare peers through the tall flowers, then listens to the wind. */
-internal fun DrawScope.drawHare(light: Float, angle: Float, welcome: Boolean) {
+internal fun DrawScope.drawHare(light: Float, angle: Float, cue: Float) {
     val winter = lerp(Color(0xFFD8E8F1), Color(0xFFFFF3D7), light)
     val shadow = lerp(Color(0xFF8DABCB), Color(0xFFDDAC8F), light)
     val ink = Color(0xFF393046)
     val breath = sin(angle * 2f)
     // One small hop, with the shadow staying on the grass as the ears lift.
-    val progress = if (welcome) ((angle / TURN - .08f) / .16f).coerceIn(0f, 1f) else 0f
+    val progress = ((cue - .23f) / .46f).coerceIn(0f, 1f)
     val lift = 4f * progress * (1f - progress)
     drawOval(Color(0x63232531), Offset(16f + 4f * lift, 98f), Size(34f - 8f * lift, 7f))
     translate(34f, 102f - 9f * lift) {

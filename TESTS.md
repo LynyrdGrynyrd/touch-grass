@@ -32,7 +32,7 @@ Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 
 - In **Try a 10-tap check**, start each tap separately and compare ten loose attempts with ten mounted. Hold the sticker, lift it, change IDs mid-run and manually mark a missed read. Rotate while waiting. Verify that a repeat never fills an extra slot, that the comparison uses the same reference sticker, and that Back clears the comparison. Review the first ordinary tap after a full second away.
 - Start and stop a real puck with the phone warm and after a cold launch. In **Tap response**, compare the newest outcomes and both medians to observed confirmations. Try a second paired puck between echoes of the first. Force a permission interruption on a test phone. Verify that unconfirmed taps stay out of the medians, a scan here cannot change focus, and clearing the list affects neither sessions nor flowers. Record physical placement-to-feedback time separately.
 - The Android 14 emulator workflow exercises practice after an upgrade with synthetic IDs at the Activity boundary. See [the runbook](docs/device-upgrade.md) for what that covers. Physical stickers are still required for reader, vibration and placement measurements.
-- In **Meadow style**, try each season, preview day and night, then return to Home. Confirm that previewing full bloom never adds flowers. Check that the widget and overlay match. Try Battery Saver, disabled system animations and the motion switch separately. Confirm there is no recurring animation after four seconds at normal animation speed.
+- In **Meadow style**, try each season, preview day and night, then return to Home. Confirm that previewing full bloom never adds flowers. Check the same season on the blocking screen and launcher widget. The widget and its preview stay still.
 - Save a **Bedtime** ritual with two sample apps and a private reminder, first without a schedule and then with a unique name and overnight hours. Save inside the current window and restart. Focus should stay off until the next start. Check both Modes and Schedules. Verify the reminder stays private on export.
 - At 200% font size on a narrow phone, use TalkBack and a keyboard to explore permissions, the Info screen, practice taps, ritual app selection and the recovery challenge. Verify the timed response is visible and focusable, and that scrolling never hides Cancel.
 - Start with NFC off. Check that pairing offers Android NFC settings. Turn NFC on and verify the scan prompt returns.
@@ -690,9 +690,13 @@ actual launcher.
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
 
-## Candidate 33 phone pilot
+## Candidate 34 phone pilot
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
+
+- Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.
+- Scroll the art fully out of view and back. Cover the app, lock the phone, then return. Check for stopped drawing while hidden and a breeze without a new ripple on return. Check the overlay with a long block explanation and 200% text. The screen should time out normally.
+- Toggle **Animate the meadow**, Battery Saver and Android’s animator duration scale individually. With motion disabled, verify an immediate change of light after a confirmed tap, readable milestone text, a still blocking screen and no replay when re-enabled.
 
 - Run 20 complete start → block → stop → reopen cycles on each of three phone families, including a Pixel, Samsung and a third vendor. Split the 20 evenly by loose or mounted sticker and case on or off. Include cold and warm starts. Count every attempt, missed read, duplicate, wrong sticker, unreadable result and unexpected state. Time detection separately from a confirmed service start. Verify actual enforcement and restored access independently.
 - With Return to Home off and on, start from the launcher and from Touch Grass Home. Only a fresh confirmed start on the ordinary Home route may send you to the launcher. Touch the screen during the pause to stay. Check TalkBack, 200% text, small screens, rotation, reduced motion, Battery Saver and revoked access.

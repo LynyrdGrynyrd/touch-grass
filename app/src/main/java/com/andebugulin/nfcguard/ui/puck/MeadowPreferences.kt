@@ -26,8 +26,26 @@ private fun SharedPreferences.selectedSeason(): MeadowSeason? {
     return MeadowSeason.entries.firstOrNull { it.name == key }
 }
 
-/** Static surfaces use the same selection, even in a fresh service process. */
+/** Widget and service surfaces use the same selection, even in a fresh service process. */
 internal fun Context.meadowSeason(): MeadowSeason = meadowStorage().selectedSeason() ?: currentMeadowSeason()
+
+private fun Context.meadowMotionEnabled(): Boolean = meadowStorage().getBoolean(MOTION, true)
+
+/** A service window has no LocalMeadowMotion provider. Follow the same switch while attached. */
+internal fun Context.observeBlockerMotion(onChange: (Boolean) -> Unit): () -> Unit {
+    val prefs = meadowStorage()
+    fun refresh() = onChange(meadowMotionEnabled() && allowsMeadowMotion())
+    val preference = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == MOTION || key == null) refresh()
+    }
+    val stop = observeMeadowMotion(::refresh)
+    prefs.registerOnSharedPreferenceChangeListener(preference)
+    refresh()
+    return {
+        prefs.unregisterOnSharedPreferenceChangeListener(preference)
+        stop()
+    }
+}
 
 @Stable
 internal class MeadowPreferences(
@@ -40,7 +58,7 @@ internal class MeadowPreferences(
 
     var season by mutableStateOf(prefs.selectedSeason())
         private set
-    var motion by mutableStateOf(prefs.getBoolean(MOTION, true))
+    var motion by mutableStateOf(app.meadowMotionEnabled())
         private set
     val effectiveSeason: MeadowSeason get() = season ?: calendarSeason
 

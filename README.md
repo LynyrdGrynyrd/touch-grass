@@ -46,7 +46,7 @@ Every completed puck session counts. At 13 sessions, mushrooms sprout. At 25, a 
 
 ![From twelve wildflowers to a sleeping fox under the northern lights](assets/touch-grass-growth.webp)
 
-This preview steps through sample session counts, seasons and lighting. In the app, motion settles after four seconds at normal speed.
+This preview steps through sample session counts, seasons and lighting. In the app, the breeze continues while the meadow is in view. Watch for butterflies by day and fireflies at night. The ripple and the hare’s first hop each play once.
 
 </details>
 
@@ -75,7 +75,7 @@ Before leaving the replacement screen, **Test my new sticker** lets you verify t
 ![A practice attempt, a placement comparison and Tap response with sample data](assets/touch-grass-field.png)
 
 - **Modes → Start from a ritual** offers Work, Study, Family and Bedtime. Choose your apps and edit the reminder. Hours are optional. A new schedule starts at its next start time, even if you save it midway through today’s window. A ritual creates a regular mode. Set up a puck separately for two-way tap control.
-- **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The widget and blocking screen use the same season. Movement lasts four seconds and respects Battery Saver, system animations and the meadow switch.
+- **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The blocking screen shares the breeze. The launcher widget and its preview show a still of the same season. Turn off **Animate the meadow** for a still scene throughout the app. Battery Saver and disabled system animations also stop the motion.
 
 <details>
 <summary>Watch the meadow change through all four seasons</summary>
@@ -175,7 +175,7 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 
 ## Status and limitations
 
-Experimental beta candidate 33 (`1.3.4-touchgrass.7`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 34 (`1.3.4-touchgrass.8`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

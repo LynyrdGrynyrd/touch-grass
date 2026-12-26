@@ -1,8 +1,10 @@
 package com.andebugulin.nfcguard
 
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +36,105 @@ class NfcUnlockFlowTest {
     )
 
     // ─── Round-trip scenarios ──────────────────────────────────────────────
+
+    @Test
+    fun breakPastScheduleEnd_doesNotRestartBlocking_evenIfAlarmWasMissed() {
+        val start = 9 * 3_600_000L // Thursday 1970-01-01 UTC
+        val end = 17 * 3_600_000L
+        val now = end - 60_000L
+        val resume = now + 300_000L
+        val initial = AppState(
+            modes = listOf(mode("work"), mode("timer")),
+            schedules = listOf(dailySchedule("weekday", listOf("work", "timer"))),
+            timedModeDeactivations = mapOf("timer" to now + 600_000L)
+        )
+        val active = ScheduleTransitions.applyScheduleActivation(initial, "weekday", start).newState
+        val pending = NfcUnlockLogic.computePendingUnlock(active, "tag", 4, 16 * 60 + 59)!!
+        val paused = NfcUnlockLogic.applyUnlock(
+            active, pending, null, resume, now, 4, 16 * 60 + 59
+        ).newState
+        assertEquals(setOf("weekday"), paused.deactivatedSchedules)
+        assertEquals(setOf("work", "timer"), paused.timedModeReactivations.keys)
+
+        val missed = ScheduleTransitions.missedScheduleEnds(
+            paused, 4, 17 * 60 + 4, resume, TimeZone.getTimeZone("UTC")
+        )
+        assertEquals(listOf("weekday"), missed)
+        val ended = ScheduleTransitions.applyScheduleDeactivation(paused, missed.single()).newState
+        assertEquals(mapOf("timer" to resume), ended.timedModeReactivations)
+        val stale = NfcUnlockLogic.applyReactivation(ended, "work", resume)
+        assertTrue(stale is NfcUnlockLogic.ReactivationResult.NotPending)
+        assertSame(ended, stale.newState)
+
+        val resumed = NfcUnlockLogic.applyReactivation(ended, "timer", resume).newState
+        assertEquals(setOf("timer"), resumed.activeModes)
+        assertEquals(resume + 600_000L, resumed.timedModeDeactivations["timer"])
+        assertTrue(resumed.activeSchedules.isEmpty())
+    }
+
+    @Test
+    fun confirmingAfterScheduleEnds_cannotCreateAResumeTimer() {
+        val initial = AppState(
+            modes = listOf(mode("work")),
+            schedules = listOf(dailySchedule("weekday", listOf("work")))
+        )
+        val active = ScheduleTransitions.applyScheduleActivation(initial, "weekday", 0L).newState
+        val pending = NfcUnlockLogic.computePendingUnlock(active, "tag", 4, 16 * 60 + 59)!!
+        val ended = ScheduleTransitions.applyScheduleDeactivation(active, "weekday").newState
+        val result = NfcUnlockLogic.applyUnlock(ended, pending, null, 300_000L, 0L, 4, 17 * 60)
+        assertTrue(result.unlockedModeIds.isEmpty())
+        assertSame(ended, result.newState)
+    }
+
+    @Test
+    fun confirmUnlock_onlyAppliesToModesThatStillMatchTheScanAndSelection() {
+        val initial = AppState(
+            modes = listOf(mode("first"), mode("second"), mode("other", nfcTagIds = listOf("other-tag"))),
+            activeModes = setOf("first", "second", "other")
+        )
+        val pending = NfcUnlockLogic.computePendingUnlock(initial, "tag", 1, 600)!!
+        val changed = initial.copy(modes = listOf(
+            mode("first", nfcTagIds = listOf("other-tag")), mode("second"), mode("other")
+        ))
+        val result = NfcUnlockLogic.applyUnlock(changed, pending, changed.activeModes, null, 0L, 1, 600)
+        assertEquals(setOf("second"), result.unlockedModeIds)
+        assertEquals(setOf("first", "other"), result.newState.activeModes)
+    }
+
+    @Test
+    fun confirmUnlock_rechecksLimitForSelectedModesOnly() {
+        val initial = AppState(
+            modes = listOf(mode("limited", nfcTagIds = listOf("tag")), mode("free")),
+            activeModes = setOf("limited", "free")
+        )
+        val pending = NfcUnlockLogic.computePendingUnlock(initial, "tag", 1, 600)!!
+        val changed = initial.copy(modes = listOf(
+            initial.modes.first().copy(tagUnlockLimits = mapOf("tag" to 5L)), mode("free")
+        ))
+        fun confirm(deadline: Long?, selected: Set<String>? = null) =
+            NfcUnlockLogic.applyUnlock(changed, pending, selected, deadline, 0L, 1, 600)
+        assertSame(changed, confirm(null).newState)
+        assertSame(changed, confirm(300_001L).newState)
+        assertEquals(changed.activeModes, confirm(300_000L).unlockedModeIds)
+        assertEquals(setOf("free"), confirm(null, setOf("free")).unlockedModeIds)
+    }
+
+    @Test
+    fun expiredOrPermanentlyStoppedUserTimer_leavesNoPausedState() {
+        val active = AppState(
+            modes = listOf(mode("timer")),
+            activeModes = setOf("timer"),
+            timedModeDeactivations = mapOf("timer" to 1_000L)
+        )
+        val pending = NfcUnlockLogic.computePendingUnlock(active, "tag", 1, 600)!!
+        val permanent = NfcUnlockLogic.applyUnlock(active, pending, null, null, 500L, 1, 600)
+        val expired = NfcUnlockLogic.applyUnlock(active, pending, null, 2_000L, 1_000L, 1, 600)
+        for (result in listOf(permanent, expired)) {
+            assertEquals(setOf("timer"), result.unlockedModeIds)
+            assertTrue(result.newState.pausedModeRemainingMs.isEmpty())
+            assertTrue(result.newState.timedModeReactivations.isEmpty())
+        }
+    }
 
     @Test
     fun nfc_unlock_with_running_user_timer_pauses_remaining_then_restores_on_reactivation() {

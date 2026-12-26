@@ -11,6 +11,7 @@ import com.andebugulin.nfcguard.data.InstalledApps
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import com.andebugulin.nfcguard.receiver.ServiceRestartReceiver
+import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.ui.MainActivity
 
 import android.app.*
@@ -489,7 +490,7 @@ class BlockerService : Service() {
         try {
             val appState = AppStateRepository.getInstance(applicationContext).current
 
-            if (appState.activeModes.isNotEmpty()) {
+            if (StateSyncer.needsMonitoring(appState)) {
                 val restartIntent =
                     Intent(applicationContext, ServiceRestartReceiver::class.java)
                 val pendingIntent = android.app.PendingIntent.getBroadcast(

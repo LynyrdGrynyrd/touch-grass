@@ -127,8 +127,8 @@ object ScheduleTransitions {
     }.map { it.id }
 
     /**
-     * Active schedules whose end alarm should have fired but did not: the
-     * mirror image of [missedScheduleStarts]. Apply
+     * Active or temporarily paused schedules whose end alarm should have
+     * fired but did not. Apply
      * [applyScheduleDeactivation] to each result.
      *
      * A schedule counts as missed when it has an end time, is not running
@@ -144,7 +144,10 @@ object ScheduleTransitions {
         now: Long,
         timeZone: TimeZone = TimeZone.getDefault()
     ): List<String> = state.schedules.filter { schedule ->
-        if (schedule.id !in state.activeSchedules || !schedule.hasEndTime) return@filter false
+        if (!schedule.hasEndTime) return@filter false
+        val paused = schedule.id in state.deactivatedSchedules &&
+            schedule.linkedModeIds.any { it in state.timedModeReactivations }
+        if (schedule.id !in state.activeSchedules && !paused) return@filter false
         if (ScheduleClock.isRunning(schedule, day, minuteOfDay)) return@filter false
         val lastStarted = state.scheduleLastStartedAt[schedule.id] ?: return@filter false
         schedule.timeSlot.dayTimes.any { slot ->
@@ -172,9 +175,9 @@ object ScheduleTransitions {
     }
 
     /**
-     * End a schedule. Linked modes are removed from active UNLESS they
-     * have an entry in `timedModeDeactivations` — a user-set timer
-     * takes priority over the schedule's end time.
+     * End a schedule. A user-set timer takes priority over the schedule's
+     * end time, including when that timer is paused for an NFC break.
+     * Otherwise the end also cancels the break's pending reactivation.
      *
      * The schedule itself is removed from both activeSchedules and
      * deactivatedSchedules (the schedule cycle ends cleanly either way).
@@ -186,14 +189,18 @@ object ScheduleTransitions {
         val schedule = state.schedules.find { it.id == scheduleId }
             ?: return ScheduleDeactivationResult.ScheduleNotFound(state)
 
-        val (deactivate, keep) = schedule.linkedModeIds.partition {
-            !state.timedModeDeactivations.containsKey(it)
+        val (keep, deactivate) = schedule.linkedModeIds.partition {
+            it in state.timedModeDeactivations ||
+                (it in state.timedModeReactivations && it in state.pausedModeRemainingMs)
         }
         val deactivateSet = deactivate.toSet()
         val keepSet = keep.toSet()
 
         val newState = state.copy(
             activeModes = state.activeModes - deactivateSet,
+            manuallyActivatedModes = state.manuallyActivatedModes - deactivateSet,
+            timedModeReactivations = state.timedModeReactivations - deactivateSet,
+            pausedModeRemainingMs = state.pausedModeRemainingMs - deactivateSet,
             activeSchedules = state.activeSchedules - scheduleId,
             deactivatedSchedules = state.deactivatedSchedules - scheduleId
         )

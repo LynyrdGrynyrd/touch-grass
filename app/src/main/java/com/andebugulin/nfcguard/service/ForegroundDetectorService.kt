@@ -96,8 +96,7 @@ class ForegroundDetectorService : AccessibilityService() {
         try {
             ScheduleAlarmReceiver.catchUpMissedTransitions(this)
             val state = AppStateRepository.getInstance(this).current
-            val hasWork = state.activeModes.isNotEmpty() || state.schedules.isNotEmpty()
-            if (hasWork && !BlockerService.isRunning()) {
+            if (StateSyncer.needsMonitoring(state) && !BlockerService.isRunning()) {
                 AppLogger.log("SERVICE", "Blocker service missing on app switch, restoring")
                 StateSyncer.sync(this, state)
             }

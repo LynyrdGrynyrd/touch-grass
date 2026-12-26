@@ -38,7 +38,7 @@ import kotlinx.coroutines.isActive
 
 class GuardianViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val context: Context = application
+    private val context: Application = application
     private val repo: AppStateRepository = AppStateRepository.getInstance(application)
 
     val appState: StateFlow<AppState> = repo.state
@@ -75,8 +75,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             while (isActive) {
                 delay(5000)  // Check every 5 seconds
-                checkTimedDeactivations()
-                checkTimedReactivations()
                 ScheduleAlarmReceiver.catchUpMissedTransitions(context)
             }
         }
@@ -84,10 +82,8 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
 
     private fun ensureServiceRunning() {
         val currentState = repo.current
-        if (currentState.activeModes.isNotEmpty() || currentState.schedules.isNotEmpty()) {
-            if (!BlockerService.isRunning()) {
-                StateSyncer.sync(context, currentState)
-            }
+        if (StateSyncer.needsMonitoring(currentState) && !BlockerService.isRunning()) {
+            StateSyncer.sync(context, currentState)
         }
     }
 
@@ -453,20 +449,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         _pendingUnlock.value = null
     }
 
-    /** Check for expired timed reactivations and re-enable modes (called from polling loop) */
-    private fun checkTimedReactivations() {
-        val currentState = repo.current
-        if (currentState.timedModeReactivations.isEmpty()) return
-
-        val now = System.currentTimeMillis()
-        val expired = currentState.timedModeReactivations.filter { (_, deadline) -> now >= deadline }
-        if (expired.isNotEmpty()) {
-            AppLogger.log("TIMER", "Timed reactivation: ${expired.keys}")
-            expired.keys.forEach { modeId -> reactivateMode(modeId) }
-        }
-    }
-
-    /** Reactivate a mode after timed unlock expires */
+    /** User requested an early end to a temporary unlock. */
     fun reactivateMode(modeId: String) {
         viewModelScope.launch {
             mutate { current ->
@@ -568,19 +551,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 }
                 ActivationResult.SUCCESS
             }
-        }
-    }
-
-    /** Check for expired timed modes and deactivate them (called from polling loop) */
-    private fun checkTimedDeactivations() {
-        val currentState = repo.current
-        if (currentState.timedModeDeactivations.isEmpty()) return
-
-        val now = System.currentTimeMillis()
-        val expired = currentState.timedModeDeactivations.filter { (_, deadline) -> now >= deadline }
-        if (expired.isNotEmpty()) {
-            AppLogger.log("TIMER", "Timed deactivation: ${expired.keys}")
-            expired.keys.forEach { modeId -> deactivateMode(modeId) }
         }
     }
 

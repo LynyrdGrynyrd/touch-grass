@@ -199,7 +199,7 @@ private fun EditorHeading(label: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ScheduleDays(days: Set<Int>, onChange: (Set<Int>) -> Unit) {
+internal fun ScheduleDays(days: Set<Int>, onChange: (Set<Int>) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val scale = LocalDensity.current.fontScale
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

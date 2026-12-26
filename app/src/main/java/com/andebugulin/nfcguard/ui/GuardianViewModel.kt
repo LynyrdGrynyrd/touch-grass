@@ -18,6 +18,7 @@ import com.andebugulin.nfcguard.NfcUnlockLogic
 import com.andebugulin.nfcguard.PendingUnlock
 import com.andebugulin.nfcguard.PuckEligibility
 import com.andebugulin.nfcguard.PuckSetupLogic
+import com.andebugulin.nfcguard.FocusRitual
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.service.BlockerService
@@ -113,6 +114,19 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             context, R.string.tg_config_rejected, android.widget.Toast.LENGTH_LONG
         ).show()
         return accepted
+    }
+
+    internal fun addRitual(draft: FocusRitual, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val modeId = java.util.UUID.randomUUID().toString()
+            val scheduleId = java.util.UUID.randomUUID().toString()
+            val saved = repo.updateWith { state ->
+                val next = draft.addTo(state, modeId, scheduleId, System.currentTimeMillis())
+                if (next != null && context.packageName !in draft.apps &&
+                    PuckEligibility.acceptsChange(state, next)) next to true else state to false
+            }
+            onResult(saved)
+        }
     }
 
     fun addMode(

@@ -3,6 +3,8 @@ package com.andebugulin.nfcguard.ui
 import com.andebugulin.nfcguard.ActivationResult
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.DayTime
+import com.andebugulin.nfcguard.FocusRitual
+import com.andebugulin.nfcguard.RitualWindow
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.data.ConfigManager
@@ -115,6 +117,27 @@ class GuardianViewModelTest {
         val raw = app.getSharedPreferences("guardian_stats", Context.MODE_PRIVATE).getString("stats_log", null)!!
         assertEquals(stats.log.value,
             kotlinx.serialization.json.Json.decodeFromString<com.andebugulin.nfcguard.StatsLog>(raw))
+    }
+
+    @Test fun `saving a ritual persists both choices once and keeps the reminder out of backups`() {
+        val draft = FocusRitual("Study", "Read the private letter", listOf("example.news"),
+            RitualWindow(setOf(2, 4), 15 * 60, 16 * 60))
+        val results = mutableListOf<Boolean>()
+        vm.addRitual(draft.copy(apps = listOf(app.packageName))) { results.add(it) }
+        assertTrue(vm.appState.value.modes.isEmpty())
+        assertTrue(vm.appState.value.schedules.isEmpty())
+
+        repeat(2) { vm.addRitual(draft) { results.add(it) } }
+
+        assertEquals(listOf(false, true, false), results)
+        val saved = vm.appState.value
+        val mode = saved.modes.single()
+        assertEquals(draft.intention, mode.intention)
+        assertEquals(listOf(mode.id), saved.schedules.single().linkedModeIds)
+        assertTrue(saved.activeModes.isEmpty())
+        assertTrue(saved.activeSchedules.isEmpty())
+        assertFalse(ConfigManager.exportToJson(saved).contains(draft.intention))
+        assertFalse(ConfigManager.exportToYaml(saved).contains(draft.intention))
     }
 
     @Test fun `addMode persists a mode`() {

@@ -72,6 +72,26 @@ fun ModesScreen(
     val appState by viewModel.appState.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    var choosingRitual by rememberSaveable { mutableStateOf(false) }
+    var ritual by rememberSaveable { mutableStateOf<RitualPreset?>(null) }
+    if (choosingRitual) {
+        val choice = ritual
+        if (choice == null) {
+            RitualPicker(onBack = { choosingRitual = false }, onPick = { ritual = it })
+        } else {
+            RitualEditor(choice, appState, onBack = { ritual = null }, onCreate = { draft, onResult ->
+                viewModel.addRitual(draft) { saved ->
+                    onResult(saved)
+                    if (saved) {
+                        ritual = null
+                        choosingRitual = false
+                        listState.requestScrollToItem(viewModel.appState.value.modes.size)
+                    }
+                }
+            })
+        }
+        return
+    }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var newName by rememberSaveable { mutableStateOf<String?>(null) }
     fun closeEditor() {
@@ -178,6 +198,7 @@ fun ModesScreen(
                         }
                         PuckButton(actionLabel(R.string.modes_create_mode), { showAddDialog = true },
                             modifier = Modifier.testTag(TestTags.Modes.ADD))
+                        RitualLink { choosingRitual = true }
                     }
                 } else {
                     LazyColumn(
@@ -185,6 +206,7 @@ fun ModesScreen(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        item { RitualLink { choosingRitual = true } }
                         items(appState.modes, key = { it.id }) { mode ->
                             // Compute schedule end time for this mode
                             val scheduleEndStr = ScheduleClock.modeHeldUntil(

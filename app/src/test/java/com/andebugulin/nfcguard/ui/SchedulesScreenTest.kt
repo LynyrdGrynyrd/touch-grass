@@ -2,17 +2,26 @@ package com.andebugulin.nfcguard.ui
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.DayTime
+import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.ConfigManager
 import com.andebugulin.nfcguard.testing.cancelViewModel
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.schedule
+import com.andebugulin.nfcguard.testing.tag
+import com.andebugulin.nfcguard.ui.schedules.ScheduleCard
+import com.andebugulin.nfcguard.ui.schedules.ScheduleState
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +29,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -54,6 +64,15 @@ class SchedulesScreenTest {
         MinimalistTheme { SchedulesScreen(viewModel = vm, onBack = {}) }
     }
 
+    @Test fun `late alarm warning opens Android settings for this app`() {
+        org.robolectric.shadows.ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        show()
+        compose.onNodeWithText("Open alarm settings").assertIsDisplayed().performClick()
+        val intent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        org.junit.Assert.assertEquals(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, intent.action)
+        org.junit.Assert.assertEquals("package:${app.packageName}", intent.dataString)
+    }
+
     @Test fun `renders the schedules header`() {
         show()
         compose.onNodeWithText("SCHEDULES").assertIsDisplayed()
@@ -63,7 +82,7 @@ class SchedulesScreenTest {
         show()
         // A schedule is meaningless without a mode to link, so the screen
         // steers the user to modes rather than offering an unusable form.
-        compose.onNodeWithText("CREATE MODES FIRST").assertIsDisplayed()
+        compose.onNodeWithText("Create a mode").assertIsDisplayed()
     }
 
     @Test fun `offers schedule creation once a mode exists`() {
@@ -71,7 +90,7 @@ class SchedulesScreenTest {
             1, listOf(mode(id = "m1", name = "Focus")), emptyList(), emptyList()
         ))
         show()
-        compose.onAllNodesWithText("CREATE SCHEDULE", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("New schedule", substring = true).onFirst().assertIsDisplayed()
     }
 
     @Test fun `lists an existing schedule by name`() {
@@ -82,7 +101,7 @@ class SchedulesScreenTest {
             emptyList()
         ))
         show()
-        compose.onAllNodesWithText("WORK HOURS", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Work Hours", substring = true).onFirst().assertIsDisplayed()
     }
 
     @Test fun `renders several schedules`() {
@@ -96,7 +115,50 @@ class SchedulesScreenTest {
             emptyList()
         ))
         show()
-        compose.onAllNodesWithText("WORK HOURS", substring = true).onFirst().assertIsDisplayed()
-        compose.onAllNodesWithText("SLEEP TIME", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Work Hours", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Sleep Time", substring = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test fun `a puck alone offers a route to create a separate scheduled mode`() {
+        vm.importConfig(ConfigManager.ExportData(1,
+            listOf(mode(tagIds = listOf("t1")).copy(tapToToggle = true)), emptyList(), listOf(tag())))
+        var opened = false
+        compose.setContent {
+            MinimalistTheme { SchedulesScreen(viewModel = vm, onBack = {}, onModes = { opened = true }) }
+        }
+        compose.onNodeWithText("Go to modes").performClick()
+        assertTrue(opened)
+    }
+
+    @Test fun `a shared weekday range shows overnight and the actual linked mode`() {
+        val weekday = schedule().copy(timeSlot = TimeSlot((1..5).map { DayTime(it, 22, 0, 7, 0) }))
+        compose.setContent {
+            MinimalistTheme {
+                ScheduleCard(weekday, listOf(mode(name = "Wind down")), ScheduleState.NONE, false,
+                    onActivate = {}, onEdit = {}, onDelete = {})
+            }
+        }
+        compose.onNodeWithText("Weekdays").assertIsDisplayed()
+        compose.onNodeWithText("22:00 – 07:00 next day").assertIsDisplayed()
+        compose.onNodeWithText("Wind down").assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Schedules.linkTags(weekday.id)).assertDoesNotExist()
+    }
+
+    @Test fun `dedicated puck tags stay out of the schedule tag picker`() {
+        val puckMode = mode(id = "m2", name = "Desk", tagIds = listOf("t1")).copy(tapToToggle = true)
+        vm.importConfig(ConfigManager.ExportData(1, listOf(mode(), puckMode), listOf(schedule()), listOf(tag())))
+        show()
+        compose.onNodeWithTag(TestTags.Schedules.linkTags("s1")).performClick()
+        compose.onNodeWithTag(TestTags.Schedules.tagOption("t1")).assertDoesNotExist()
+        compose.onNodeWithTag(TestTags.Schedules.TAGS_SAVE).assertIsNotEnabled()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h500dp")
+    fun `a start-only schedule explains the missing end and keeps actions reachable`() {
+        vm.importConfig(ConfigManager.ExportData(1, listOf(mode()), listOf(schedule(hasEndTime = false)), emptyList()))
+        show()
+        compose.onNodeWithText("No automatic end").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(TestTags.Schedules.delete("s1")).performScrollTo().performClick()
+        compose.onNodeWithText("DELETE SCHEDULE?").assertIsDisplayed()
     }
 }

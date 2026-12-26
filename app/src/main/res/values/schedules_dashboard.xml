@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_empty_title" translatable="false">Make focus a routine</string>
+    <string name="schedule_empty_hint" translatable="false">Pick the days, times and modes you want to start automatically.</string>
+    <string name="schedule_needs_mode" translatable="false">Create a mode first, then choose the days and times when it should start.</string>
+    <string name="schedule_needs_regular" translatable="false">Tap-to-toggle modes start with a puck. Create a separate mode without tap-to-toggle to use a schedule.</string>
+    <string name="schedule_create_mode" translatable="false">Create a mode</string>
+    <string name="schedule_manage_modes" translatable="false">Go to modes</string>
+    <string name="schedule_new" translatable="false">New</string>
+    <string name="schedule_tomorrow" translatable="false">Tomorrow</string>
+    <string name="schedule_next" translatable="false">Next start · %1$s at %2$s</string>
+    <string name="schedule_end" translatable="false">Ends · %1$s at %2$s</string>
+    <string name="schedule_no_end" translatable="false">No automatic end</string>
+    <string name="schedule_every_day" translatable="false">Every day</string>
+    <string name="schedule_weekdays" translatable="false">Weekdays</string>
+    <string name="schedule_weekend" translatable="false">Weekend</string>
+    <string name="schedule_overnight" translatable="false">%1$s – %2$s next day</string>
+    <string name="schedule_from" translatable="false">Start</string>
+    <string name="schedule_start_only" translatable="false">Without an end time, focus continues until you unlock it.</string>
+    <string name="schedule_apply_all" translatable="false">Copy to all selected days</string>
+    <string name="schedule_pick_days" translatable="false">Choose days to set their times.</string>
+    <string name="schedule_active_save" translatable="false">Saving changes to an active mode requires the attention challenge.</string>
+    <string name="schedule_puck_tags" translatable="false">Dedicated puck tags are reserved for their tap-to-toggle modes.</string>
+    <string name="schedule_time_description" translatable="false">%1$s, %2$s, %3$s</string>
+    <string name="schedule_earlier" translatable="false">Decrease by one</string>
+    <string name="schedule_later" translatable="false">Increase by one</string>
+    <string name="schedule_alarm_settings" translatable="false">Open alarm settings</string>
+    <string name="schedule_alarm_help" translatable="false">Look for Alarms &amp; reminders in Android Settings.</string>
+</resources>

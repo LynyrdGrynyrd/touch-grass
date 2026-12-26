@@ -120,6 +120,23 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         return accepted
     }
 
+    /** Recheck the empty configuration and access before committing both mode and timer. */
+    internal fun startFirstTimer(app: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val id = java.util.UUID.randomUUID().toString()
+            val started = repo.updateWith { state ->
+                if (!Permissions.allEssentialGranted(context) ||
+                    !com.andebugulin.nfcguard.ui.puck.canTryTimer(context, app)
+                ) return@updateWith state to false
+                val next = com.andebugulin.nfcguard.FirstTimer.start(
+                    state, id, context.getString(R.string.first_timer_name), app, System.currentTimeMillis()
+                )
+                if (next != null) next to true else state to false
+            }
+            onResult(started)
+        }
+    }
+
     internal fun addRitual(draft: FocusRitual, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             val modeId = java.util.UUID.randomUUID().toString()

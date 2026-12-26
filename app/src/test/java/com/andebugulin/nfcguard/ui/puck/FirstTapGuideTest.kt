@@ -18,7 +18,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.NfcTag
+import com.andebugulin.nfcguard.service.blockReason
 import com.andebugulin.nfcguard.ui.MinimalistTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +46,7 @@ class FirstTapGuideTest {
     private val nfc = mutableStateOf(NfcAvailability.READY)
     private val actions = mutableListOf<String>()
 
-    private fun show(scale: Float = 1f, opens: Boolean = true): StateRestorationTester {
+    private fun show(scale: Float = 1f, opens: Boolean = true, remaining: AppState? = null, flower: Boolean = false): StateRestorationTester {
         val tester = StateRestorationTester(compose)
         tester.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
@@ -56,7 +59,9 @@ class FirstTapGuideTest {
                             completedSessions = 1, appName = "News", appBlocked = active.value || otherBlocks.value,
                             onOpenApp = { actions.add("open"); opens },
                             onReviewPermissions = { actions.add("permissions") },
-                            onRecover = { actions.add("recover") }
+                            onRecover = { actions.add("recover") },
+                            remaining = remaining?.let { blockReason(it, "example.news") },
+                            firstFlower = flower
                         )
                     }
                 }
@@ -114,6 +119,48 @@ class FirstTapGuideTest {
         }
         compose.onNodeWithText("Puck mode ended").assertDoesNotExist()
         compose.onNodeWithText("We couldn’t confirm", substring = true).assertExists()
+    }
+
+    @Test fun remainingTimerAndNamedStickerAreExplainedOnlyAfterNewRulesAreConfirmed() {
+        val bedtime = Mode("bed", "Bedtime", listOf("example.news"))
+        val work = Mode("desk", "Work", listOf("example.news"), nfcTagIds = listOf("07"), tapToToggle = true)
+        val unrelated = Mode("other", "Games", listOf("example.game"))
+        val overlap = AppState(modes = listOf(bedtime, work, unrelated),
+            nfcTags = listOf(NfcTag("07", "Desk sticker")), activeModes = setOf("bed", "desk", "other"),
+            timedModeDeactivations = mapOf("bed" to System.currentTimeMillis() + 900_000L))
+        active.value = true
+        confirmed.value = true
+        val restore = show(scale = 2f, remaining = overlap, flower = true)
+        compose.onNodeWithText("Try News").performScrollTo().performClick()
+        compose.runOnIdle {
+            otherBlocks.value = true
+            active.value = false
+            confirmed.value = false
+        }
+        compose.onNodeWithTag("trial:remaining").assertDoesNotExist()
+        compose.runOnIdle { confirmed.value = true }
+        restore.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Bedtime · Timer ends at", substring = true).assertExists()
+        compose.onNodeWithText("Work · Tap Desk sticker to end", substring = true).assertExists()
+        compose.onNodeWithText("Games", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Your first flower", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("tg_trial_open").assertDoesNotExist()
+        compose.onNodeWithText("Recover access").performScrollTo().performClick()
+        assertEquals(listOf("open", "recover"), actions)
+        compose.runOnIdle { otherBlocks.value = false }
+        compose.onNodeWithTag("trial:remaining").assertDoesNotExist()
+        compose.onNodeWithText("Open News again").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun theFirstFlowerOnlyAppearsAfterConfirmedCompletion() {
+        active.value = true
+        confirmed.value = true
+        show(flower = true)
+        compose.onNodeWithText("Your first flower", substring = true).assertDoesNotExist()
+        compose.runOnIdle { active.value = false; confirmed.value = false }
+        compose.onNodeWithText("Your first flower", substring = true).assertDoesNotExist()
+        compose.runOnIdle { confirmed.value = true }
+        compose.onNodeWithText("Your first flower", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun aTesterCanReviewSettingsAndRetryWithoutChangingFocus() {

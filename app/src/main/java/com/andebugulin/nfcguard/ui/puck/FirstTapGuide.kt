@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.ui.puck
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.service.BlockReason
+import com.andebugulin.nfcguard.service.details
 import com.andebugulin.nfcguard.ui.GrassPalette.Amber
 import com.andebugulin.nfcguard.ui.GrassPalette.Cream
 import com.andebugulin.nfcguard.ui.GrassPalette.Fog
@@ -44,7 +47,9 @@ internal fun FirstTapGuide(
     appBlocked: Boolean,
     onOpenApp: () -> Boolean,
     onReviewPermissions: (() -> Unit)?,
-    onRecover: (() -> Unit)?
+    onRecover: (() -> Unit)?,
+    remaining: BlockReason? = null,
+    firstFlower: Boolean = false
 ) {
     val context = LocalContext.current
     var progress by rememberSaveable(mode?.id) { mutableStateOf(TrialProgress.PAIRED) }
@@ -93,7 +98,9 @@ internal fun FirstTapGuide(
         needsHelp -> R.string.trial_permissions
         else -> R.string.trial_paired
     }
+    val overlap = remaining?.takeIf { ended && appBlocked && appName != null }
     val hint = when {
+        overlap != null -> stringResource(R.string.first_still_paused, appName.orEmpty())
         timedOut -> stringResource(R.string.trial_timeout)
         waiting -> stringResource(R.string.trial_wait)
         ended && appBlocked && appName != null -> stringResource(R.string.trial_other, appName)
@@ -119,6 +126,24 @@ internal fun FirstTapGuide(
                     Text(stringResource(title), color = if (ready || ended) Lime else Cream, fontSize = 30.sp,
                         lineHeight = 35.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                     Text(hint, color = Fog, fontSize = 17.sp, lineHeight = 24.sp)
+                    if (overlap != null) {
+                        Text(overlap.details(context), color = Cream, fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp, lineHeight = 23.sp, modifier = Modifier.testTag("trial:remaining"))
+                        val help = when {
+                            overlap.allowList -> R.string.block_not_allowed
+                            overlap.causes.size > 1 -> R.string.block_multiple
+                            overlap.causes.singleOrNull()?.puck == null && overlap.causes.singleOrNull()?.endsAt == null ->
+                                R.string.first_untimed
+                            else -> null
+                        }
+                        if (help != null) Text(stringResource(help), color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
+                    } else if (ended && firstFlower && !appBlocked) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.LocalFlorist, null, tint = Lime, modifier = Modifier.size(22.dp))
+                            Text(stringResource(R.string.first_flower), color = Lime,
+                                fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)
+                        }
+                    }
                 }
             }
             PuckLandscape(daylight = confirmedDaylight(mode.id, ready, waiting),
@@ -151,14 +176,15 @@ internal fun FirstTapGuide(
     if (nfc == NfcAvailability.OFF) {
         PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
     }
-    if (!ended) {
+    if (!ended || overlap != null) {
         if (!attempted && !active) Text(stringResource(R.string.trial_before), color = Fog,
             fontSize = 15.sp, lineHeight = 21.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Shield, null, tint = Lime, modifier = Modifier.size(20.dp))
-            Text(stringResource(R.string.trial_recover), color = Cream, fontSize = 15.sp, lineHeight = 21.sp)
+            val help = if (overlap != null) R.string.first_recover_all else R.string.trial_recover
+            Text(stringResource(help), color = Cream, fontSize = 15.sp, lineHeight = 21.sp)
         }
-        if (active && onRecover != null) {
+        if ((active || overlap != null) && onRecover != null) {
             OutlinedButton(onClick = onRecover, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(18.dp)) {
                 Text(stringResource(R.string.home_recover_access), color = Cream)

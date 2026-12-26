@@ -1,0 +1,28 @@
+<resources>
+    <string name="first_still_paused" translatable="false">Why %s is still paused</string>
+    <string name="first_untimed" translatable="false">Check All controls for the sticker or unlock options for this mode.</string>
+    <string name="first_recover_all" translatable="false">Need access now? Review every active mode before you decide what to do.</string>
+    <string name="first_flower" translatable="false">Your first flower is here to stay.</string>
+    <string name="first_timer_label" translatable="false">FOCUS TIMER</string>
+    <string name="first_timer_welcome" translatable="false">Start with a timer</string>
+    <string name="first_timer_hint" translatable="false">This phone has no NFC reader. Pick one app to pause or use All controls to set a schedule.</string>
+    <string name="first_timer_link" translatable="false">Try five minutes without a sticker</string>
+    <string name="first_timer_step" translatable="false">STEP %1$d OF 2</string>
+    <string name="first_timer_picker" translatable="false">Choose one app</string>
+    <string name="first_timer_continue" translatable="false">Review timer</string>
+    <string name="first_timer_title" translatable="false">Five minutes away</string>
+    <string name="first_timer_name" translatable="false">Quick focus</string>
+    <string name="first_timer_app" translatable="false">Pause %s for five minutes</string>
+    <string name="first_timer_how" translatable="false">The timer ends this session automatically. Quick focus stays in Modes. Choose a timer each time you use it without a sticker.</string>
+    <string name="first_timer_recovery" translatable="false">To finish early, choose Recover access on Home and complete a %1$d-second challenge.</string>
+    <string name="first_timer_alarm" translatable="false">Allow Alarms &amp; reminders so Android can end the session on time.</string>
+    <string name="first_timer_start" translatable="false">Start five minutes</string>
+    <string name="first_timer_error" translatable="false">The app, permissions or setup changed. Go back and check your selection.</string>
+    <string name="first_timer_missing" translatable="false">Go back and choose an available app.</string>
+    <string name="first_timer_wait" translatable="false">Waiting for Android to confirm blocking.</string>
+    <string name="first_timer_due" translatable="false">The timer is up. Waiting for focus to end.</string>
+    <plurals name="first_timer_left" translatable="false">
+        <item quantity="one">%1$s · %2$d minute left</item>
+        <item quantity="other">%1$s · %2$d minutes left</item>
+    </plurals>
+</resources>

@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.FirstTimer
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.Mode
@@ -52,9 +53,12 @@ import com.andebugulin.nfcguard.ui.GrassPalette.Panel
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.home.BlockedAppsDialog
 import com.andebugulin.nfcguard.ui.visibleClock
+import com.andebugulin.nfcguard.ui.remainingMinutes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+
+internal data class TimerSummary(val name: String, val minutesLeft: Int)
 
 internal data class Readiness(val permissions: Boolean, val monitoring: Boolean, val idle: Boolean = true)
 
@@ -89,13 +93,20 @@ internal fun PuckHome(
     val started = state.puckStartedAt[mode?.id]
     val tagId = mode?.effectiveNfcTagIds?.singleOrNull()
     val sticker = state.nfcTags.find { it.id == tagId }?.name
-    val now by visibleClock(listOfNotNull(started))
+    val nfc = rememberNfcAvailability()
+    val timed = if (nfc == NfcAvailability.UNAVAILABLE && mode == null)
+        state.modes.find { it.id == state.activeModes.singleOrNull() } else null
+    val endsAt = state.timedModeDeactivations[timed?.id]
+    val now by visibleClock(listOfNotNull(started, endsAt))
     PuckDashboard(
         mode = mode, isOn = mode?.id in state.activeModes, sticker = sticker,
         otherModes = state.modes.filter { it.id != mode?.id && it.id in state.activeModes }.map { it.name },
         needsReview = mode == null && state.modes.any { it.tapToToggle },
         elapsedMinutes = started?.takeIf { it <= now }?.let { (now - it) / 60_000L },
-        readiness = rememberReadiness(state), nfc = rememberNfcAvailability(),
+        readiness = rememberReadiness(state), nfc = nfc,
+        offerTimer = FirstTimer.available(state),
+        timer = if (timed != null && endsAt != null) TimerSummary(timed.name,
+            remainingMinutes(endsAt, now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) else null,
         log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
         recentBlock = { if (state.activeModes.isNotEmpty()) com.andebugulin.nfcguard.ui.home.RecentBlock(state) },
         onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onRecover = onRecover, onPractice = onPractice, onControls = onControls
@@ -115,6 +126,8 @@ internal fun PuckDashboard(
     today: LocalDate,
     sticker: String? = null,
     recentBlock: @Composable () -> Unit = {},
+    offerTimer: Boolean = false,
+    timer: TimerSummary? = null,
     onSetup: () -> Unit,
     onModes: () -> Unit,
     onStats: () -> Unit,
@@ -144,7 +157,8 @@ internal fun PuckDashboard(
                     }
                 }
             }
-            PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring,
+            PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring, timer = timer,
+                welcome = offerTimer && nfc == NfcAvailability.UNAVAILABLE,
                 elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty(),
                 completedSessions = log.completedPuckSessions, sticker = sticker,
                 checking = mode != null && !isOn && !(if (otherModes.isEmpty()) readiness.idle else readiness.monitoring))
@@ -184,6 +198,8 @@ internal fun PuckDashboard(
             }
             if (mode == null && !needsReview && nfc != NfcAvailability.UNAVAILABLE) {
                 PuckButton(stringResource(R.string.tg_setup_puck), onSetup, modifier = Modifier.testTag("tg_setup"))
+            } else if (offerTimer && nfc == NfcAvailability.UNAVAILABLE) {
+                PuckButton(stringResource(R.string.first_timer_link), onSetup, modifier = Modifier.testTag("timer:open"))
             }
             if (mode != null || otherModes.isNotEmpty() || log.days.isNotEmpty()) {
                 TodaySummary(log, today, onStats)
@@ -199,10 +215,11 @@ internal fun PuckDashboard(
             ) {
                 Text(stringResource(action), color = Cream, fontWeight = FontWeight.SemiBold)
             }
-            if (isOn && onRecover != null) {
+            if ((isOn || timer != null) && onRecover != null) {
                 TextButton(onClick = onRecover, modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 48.dp).testTag("puck_recover")) {
-                    Text(stringResource(R.string.recovery_lost), color = Fog, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(if (timer != null) R.string.home_recover_access else R.string.recovery_lost),
+                        color = Fog, fontWeight = FontWeight.SemiBold)
                 }
             }
             if (nfc != NfcAvailability.UNAVAILABLE) {
@@ -224,16 +241,20 @@ internal fun PuckStatus(
     otherActive: Boolean = false,
     completedSessions: Int = 0,
     sticker: String? = null,
-    checking: Boolean = false
+    checking: Boolean = false,
+    timer: TimerSummary? = null,
+    welcome: Boolean = false
 ) {
     val context = LocalContext.current
-    val active = isOn && enforcing
+    val active = (isOn || timer != null) && enforcing
     val accent = when {
-        active -> Lime
+        active || welcome -> Lime
         isOn || checking || needsReview || nfc != NfcAvailability.READY -> Amber
         else -> Fog
     }
     val title = when {
+        welcome -> R.string.first_timer_welcome
+        timer != null -> if (enforcing) R.string.tg_focus_on else R.string.tg_focus_requested
         needsReview -> R.string.tg_review_title
         mode == null && nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable
         mode == null && nfc == NfcAvailability.OFF -> R.string.tg_nfc_off
@@ -246,6 +267,7 @@ internal fun PuckStatus(
         else -> R.string.tg_focus_off
     }
     val hint = when {
+        welcome -> R.string.first_timer_hint
         checking -> R.string.tap_check
         needsReview -> R.string.tg_review_hint
         nfc == NfcAvailability.UNAVAILABLE && isOn -> R.string.tg_nfc_recovery_hint
@@ -263,7 +285,8 @@ internal fun PuckStatus(
             Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(8.dp).background(accent, CircleShape))
-                    Text(mode?.name ?: stringResource(R.string.tg_puck_mode), color = accent, fontSize = 14.sp,
+                    val label = if (welcome || timer != null) R.string.first_timer_label else R.string.tg_puck_mode
+                    Text(mode?.name ?: stringResource(label), color = accent, fontSize = 14.sp,
                         modifier = Modifier.weight(1f), letterSpacing = .6.sp, fontWeight = FontWeight.Bold)
                     if (active && elapsedMinutes != null) {
                         Row(verticalAlignment = Alignment.CenterVertically,
@@ -284,6 +307,10 @@ internal fun PuckStatus(
                         fontWeight = FontWeight.Black, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(8.dp))
                     val instruction = when {
+                        timer != null && !enforcing -> stringResource(R.string.first_timer_wait)
+                        timer != null && timer.minutesLeft == 0 -> stringResource(R.string.first_timer_due)
+                        timer != null -> pluralStringResource(R.plurals.first_timer_left,
+                            timer.minutesLeft, timer.name, timer.minutesLeft)
                         sticker.isNullOrBlank() || sticker == stringResource(R.string.tg_tag_name) -> stringResource(hint)
                         hint == R.string.tg_tap_to_unblock -> stringResource(R.string.tap_named_end, sticker)
                         hint == R.string.tg_tap_to_focus -> stringResource(R.string.tap_named_start, sticker)

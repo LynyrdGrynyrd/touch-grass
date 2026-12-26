@@ -36,7 +36,8 @@ jobs:
         run: bash scripts/test-device-preflight.sh
       - name: Run JVM tests, lint and compile both debug APKs
         run: >-
-          ./gradlew --continue :domain:test :app:testDebugUnitTest :app:lintDebug
+          ./gradlew --init-script .github/android-ci.init.gradle.kts --continue
+          :domain:test :app:testDebugUnitTest :app:lintDebug
           :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify the local-only app has no Internet permission
         run: |
@@ -48,7 +49,7 @@ jobs:
           fi
       - name: Build and inspect the unsigned release APK
         run: |
-          ./gradlew -PtouchGrassUnsigned :app:assembleRelease
+          ./gradlew --init-script .github/android-ci.init.gradle.kts -PtouchGrassUnsigned :app:assembleRelease
           scripts/check-release.sh
       - name: Collect reports
         if: always()

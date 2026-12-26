@@ -1,0 +1,14 @@
+<resources>
+    <string name="sticker_import_title" translatable="false">Sticker rules differ</string>
+    <string name="sticker_import_any" translatable="false">Any sticker</string>
+    <string name="sticker_import_missing" translatable="false">Unknown sticker</string>
+    <string name="sticker_import_here" translatable="false">On this phone · %1$s</string>
+    <string name="sticker_import_file" translatable="false">In this file · %1$s</string>
+    <string name="sticker_import_same_name" translatable="false">Same label, different sticker links</string>
+    <string name="sticker_import_limits" translatable="false">Break limits differ</string>
+    <string name="sticker_import_toggle" translatable="false">Tap to toggle differs</string>
+    <string name="sticker_import_all" translatable="false">Review all %1$d modes</string>
+    <string name="sticker_import_keep" translatable="false">Keep my current stickers</string>
+    <string name="sticker_import_local_note" translatable="false">Both import options will keep this phone’s sticker links, break limits and tap behavior for the modes listed here.</string>
+    <string name="sticker_import_file_note" translatable="false">Both options will use the file’s sticker rules. You may need your old sticker again.</string>
+</resources>

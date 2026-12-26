@@ -610,7 +610,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     fun importConfig(
         data: ConfigManager.ExportData,
         mergeMode: Boolean = false,
-        expectedActiveModes: Set<String>? = null,
+        reviewed: AppState? = null,
         onResult: (Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -619,7 +619,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             val accepted = repo.updateWith { state ->
-                if (expectedActiveModes != null && state.activeModes != expectedActiveModes) {
+                // Protect the entire reviewed pairing and session snapshot, including
+                // paused modes and any sticker changed while the picker was open.
+                if (reviewed != null && state != reviewed) {
                     return@updateWith state to false
                 }
                 // ConfigManager has already normalized data.modes (legacy
@@ -659,6 +661,8 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                         val cleanedLimits = mode.tagUnlockLimits.filterKeys { it in validTagIds || it == "ANY" }
                         // Keep the note on its original device when restoring the same mode.
                         val local = localModes[mode.id]?.takeIf { it.name == mode.name }
+                        // Removing every explicit sticker would quietly grant any sticker access.
+                        if (mode.nfcTagIds.isNotEmpty() && cleaned.isEmpty()) return@updateWith state to false
                         mode.copy(nfcTagIds = cleaned, tagUnlockLimits = cleanedLimits,
                             intention = local?.intention.orEmpty())
                     }

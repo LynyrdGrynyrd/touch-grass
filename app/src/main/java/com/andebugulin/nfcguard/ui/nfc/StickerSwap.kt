@@ -8,7 +8,7 @@ import com.andebugulin.nfcguard.StickerReplacement
 
 /** Owned by the ViewModel, so an unverified ID never goes to saved instance state. */
 internal class StickerSwap(val plan: StickerReplacement) {
-    enum class Step { PROTECTED, SCAN, LIFT, VERIFIED, SAVING, DONE, STALE }
+    enum class Step { PROTECTED, SCAN, LIFT, VERIFIED, SAVING, DONE, TESTING, TESTED, STALE }
     enum class Hint { UNREADABLE, ORIGINAL, IN_USE, DIFFERENT, TOO_SOON }
     var step by mutableStateOf(if (plan.requiresChallenge) Step.PROTECTED else Step.SCAN)
         private set
@@ -35,10 +35,24 @@ internal class StickerSwap(val plan: StickerReplacement) {
 
     fun read(id: String, now: Long) {
         receivedScan = true
-        if (step != Step.SCAN && step != Step.LIFT) return
         val previous = lastRead
         if (previous != null && now < previous) return
         lastRead = now
+        if (step == Step.TESTING) {
+            hint = when {
+                previous != null && now - previous < TapPractice.LIFT_MS -> Hint.TOO_SOON
+                id.isBlank() -> Hint.UNREADABLE
+                id == plan.sticker.id -> Hint.ORIGINAL
+                id != candidate -> Hint.DIFFERENT
+                else -> {
+                    candidate = null
+                    step = Step.TESTED
+                    null
+                }
+            }
+            return
+        }
+        if (step != Step.SCAN && step != Step.LIFT) return
         val issue = when (plan.problem(id)) {
             StickerReplacement.Problem.UNREADABLE -> Hint.UNREADABLE
             StickerReplacement.Problem.ORIGINAL -> Hint.ORIGINAL
@@ -75,7 +89,14 @@ internal class StickerSwap(val plan: StickerReplacement) {
     }
 
     fun finish(saved: Boolean) {
-        candidate = null
+        if (!saved) candidate = null
         step = if (saved) Step.DONE else Step.STALE
+    }
+
+    /** A queued scan or an echo from saving can't count as an intentional test. */
+    fun beginTest(now: Long) {
+        if (step != Step.DONE || candidate == null) return
+        lastRead = maxOf(now, lastRead ?: now)
+        step = Step.TESTING
     }
 }

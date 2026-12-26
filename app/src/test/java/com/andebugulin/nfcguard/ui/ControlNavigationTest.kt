@@ -341,6 +341,14 @@ class ControlNavigationTest {
         assertEquals(before, vm.appState.value)
         tap("replace:apply")
         compose.onNodeWithText("Desk is ready").assertExists()
+        tap("replace:test")
+        restoration.emulateSavedInstanceStateRestore()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan("04aabbcc") }
+        compose.onNodeWithText("That’s the old sticker").assertExists()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan(next); scan(next) }
+        compose.onNodeWithText("Desk recognized").assertExists()
         tap("replace:done")
         compose.runOnIdle { scan(next) }
         compose.runOnIdle {

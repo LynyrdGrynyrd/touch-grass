@@ -72,7 +72,7 @@ internal fun SettingsDashboard(
 ) {
     val context = LocalContext.current
     val fileScope = rememberCoroutineScope()
-    var approvedImportState by remember { mutableStateOf<Set<String>?>(null) }
+    var approvedImportState by remember { mutableStateOf<AppState?>(null) }
     var transferStatus by remember { mutableStateOf<Int?>(null) }
     var transferring by remember { mutableStateOf(false) }
     var pendingImportData by remember { mutableStateOf<ConfigManager.ExportData?>(null) }
@@ -145,7 +145,6 @@ internal fun SettingsDashboard(
 
     fun pickConfig() {
         transferStatus = null
-        approvedImportState = appState.activeModes
         importLauncher.launch(arrayOf("application/json", "application/x-yaml", "*/*"))
     }
 
@@ -191,7 +190,9 @@ internal fun SettingsDashboard(
                         showExportFormatChooser = true
                     },
                     onImport = {
-                        if (appState.activeModes.isNotEmpty()) showImportChallenge = true
+                        approvedImportState = appState
+                        if (appState.activeModes.isNotEmpty() || appState.timedModeReactivations.isNotEmpty() ||
+                            appState.pausedModeRemainingMs.isNotEmpty()) showImportChallenge = true
                         else pickConfig()
                     }
                 )
@@ -240,7 +241,7 @@ internal fun SettingsDashboard(
                 showImportChallenge = false
                 pickConfig()
             },
-            onCancel = { showImportChallenge = false }
+            onCancel = { showImportChallenge = false; approvedImportState = null }
         )
     }
 
@@ -261,19 +262,18 @@ internal fun SettingsDashboard(
     }
 
     pendingImportData?.let { data ->
+        val reviewed = approvedImportState ?: return@let
+        val stickers = remember(reviewed, data) { StickerImport(reviewed, data) }
+        var keepCurrent by remember(stickers) { mutableStateOf(true) }
         fun clearImport() {
             approvedImportState = null
             pendingImportData = null
         }
         fun applyImport(merge: Boolean) {
-            val approved = approvedImportState
+            if (approvedImportState != reviewed || transferring) return
             clearImport()
-            if (approved == null) {
-                transferStatus = R.string.tg_import_invalid
-                return
-            }
             transferring = true
-            viewModel.importConfig(data, mergeMode = merge, expectedActiveModes = approved) { ok ->
+            viewModel.importConfig(stickers.resolve(keepCurrent), mergeMode = merge, reviewed = reviewed) { ok ->
                 transferring = false
                 transferStatus = when {
                     !ok -> R.string.tg_import_invalid
@@ -292,6 +292,7 @@ internal fun SettingsDashboard(
                 Text(pluralStringResource(R.plurals.settings_mode_count, data.modes.size, data.modes.size), color = Cream)
                 Text(pluralStringResource(R.plurals.settings_schedule_count, data.schedules.size, data.schedules.size), color = Cream)
                 Text(pluralStringResource(R.plurals.settings_nfc_tag_count, data.nfcTags.size, data.nfcTags.size), color = Cream)
+                if (stickers.changes.isNotEmpty()) StickerConflictReview(stickers, keepCurrent) { keepCurrent = it }
                 Text(stringResource(R.string.home_replace_will_overwrite_all_current), color = Amber,
                     fontSize = 14.sp, lineHeight = 20.sp)
                 Button(

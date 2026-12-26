@@ -25,7 +25,14 @@
     <string name="replace_retry" translatable="false">Try another sticker</string>
     <string name="replace_saving" translatable="false">Moving your settings…</string>
     <string name="replace_done" translatable="false">%1$s is ready</string>
-    <string name="replace_done_note" translatable="false">Your new sticker has the same name and rules. Choose Done and keep your phone away for a full second before the next tap.</string>
+    <string name="replace_done_note" translatable="false">Your new sticker has the same name and rules. Try a practice tap here or choose Done. Wait a full second after leaving before your next tap.</string>
+    <string name="replace_test" translatable="false">Test my new sticker</string>
+    <string name="replace_test_tap" translatable="false">Try a practice tap</string>
+    <string name="replace_test_note" translatable="false">Lift your phone away for a full second, then tap the new sticker once. You can choose Done at any time.</string>
+    <string name="replace_test_offline" translatable="false">The new sticker is saved. You can finish now or test it when NFC is available.</string>
+    <string name="replace_test_other" translatable="false">That’s a different sticker</string>
+    <string name="replace_test_passed" translatable="false">%1$s recognized</string>
+    <string name="replace_test_passed_note" translatable="false">That tap matches the sticker you saved. Focus and your meadow stayed the same. Choose Done, lift away for a second, then tap as usual.</string>
     <string name="replace_moved" translatable="false">What moved</string>
     <string name="replace_back" translatable="false">Done</string>
     <string name="replace_wildcard" translatable="false">Modes that accept any sticker will still accept the old one.</string>

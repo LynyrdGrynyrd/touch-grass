@@ -62,4 +62,68 @@ class StickerSwapTest {
         assertNull(trial.update(state))
         assertEquals(setOf("a"), trial.update(active)!!.activeModes)
     }
+
+    @Test fun onlyASavedStickerCanPassAnOptionalTestAfterAFreshLift() {
+        val trial = swap()
+        trial.read("cc", 0)
+        trial.read("cc", 1200)
+        trial.beginTest(1300)
+        assertTrue(trial.startSaving())
+        val saved = trial.update(state)!!
+        trial.finish(true)
+        trial.read("cc", 2400)
+        trial.beginTest(2700)
+        trial.read("cc", 2600) // queued before the button
+        trial.read("cc", 3500)
+        trial.read("cc", 4200)
+        assertEquals(StickerSwap.Hint.TOO_SOON, trial.hint)
+        trial.read("", 5300)
+        assertEquals(StickerSwap.Hint.UNREADABLE, trial.hint)
+        trial.read("aa", 6400)
+        assertEquals(StickerSwap.Hint.ORIGINAL, trial.hint)
+        trial.read("bb", 7500)
+        assertEquals(StickerSwap.Hint.DIFFERENT, trial.hint)
+        assertEquals(StickerSwap.Step.TESTING, trial.step)
+        trial.read("cc", 8500)
+        trial.read("aa", 9700)
+        assertEquals(StickerSwap.Step.TESTED, trial.step)
+        assertNull(trial.hint)
+        assertFalse(trial.startSaving())
+        assertNull(trial.update(saved))
+    }
+
+    @Test fun pausedSessionKeepsItsReturnTimeAndBreakLimitThroughAnOptionalTest() {
+        val paused = state.copy(
+            modes = listOf(state.modes.single().copy(tapToToggle = false, tagUnlockLimits = mapOf("aa" to 10L))),
+            timedModeReactivations = mapOf("a" to 500_000L),
+            pausedModeRemainingMs = mapOf("a" to 120_000L)
+        )
+        val trial = swap(paused)
+        assertEquals(StickerSwap.Step.PROTECTED, trial.step)
+        trial.approve()
+        trial.read("ee", 0)
+        trial.read("ee", 1100)
+        assertTrue(trial.startSaving())
+        assertNull(trial.update(paused.copy(timedModeReactivations = emptyMap())))
+        val updated = trial.update(paused)!!
+        trial.finish(true)
+        trial.beginTest(1200)
+        trial.read("ee", 2300)
+        assertEquals(StickerSwap.Step.TESTED, trial.step)
+        assertEquals(paused.timedModeReactivations, updated.timedModeReactivations)
+        assertEquals(paused.pausedModeRemainingMs, updated.pausedModeRemainingMs)
+        assertEquals(paused.activeModes, updated.activeModes)
+        assertEquals(mapOf("ee" to 10L), updated.modes.single().tagUnlockLimits)
+    }
+
+    @Test fun staleSaveCanNeverPassAPracticeCheck() {
+        val trial = swap()
+        trial.read("cc", 0)
+        trial.read("cc", 1100)
+        assertTrue(trial.startSaving())
+        trial.finish(false)
+        trial.beginTest(1200)
+        trial.read("cc", 2300)
+        assertEquals(StickerSwap.Step.STALE, trial.step)
+    }
 }

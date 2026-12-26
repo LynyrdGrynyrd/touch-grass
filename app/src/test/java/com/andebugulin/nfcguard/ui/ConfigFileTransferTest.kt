@@ -336,6 +336,52 @@ class ConfigFileTransferTest {
         assertEquals(listOf("Deep Work"), vm.appState.value.modes.map { it.name })
     }
 
+    private fun deskBackup(id: String, minutes: Long, app: String) = com.andebugulin.nfcguard.AppState(
+        modes = listOf(mode("m1", "Study", apps = listOf(app), tagIds = listOf(id), limits = mapOf(id to minutes))),
+        nfcTags = listOf(tag(id, "Desk"))
+    )
+
+    private fun previewOlderSticker() {
+        val here = deskBackup("04112233", 5, "before")
+        vm.importConfig(ConfigManager.ExportData(2, here.modes, emptyList(), here.nfcTags))
+        show()
+        importFrom("old.json", ConfigManager.exportToJson(deskBackup("04665544", 15, "after")))
+        assertImportSucceeded()
+        assertTagPresent("backup:keep")
+        compose.onAllNodesWithText("Same label, different sticker links").assertCountEquals(1)
+        compose.onAllNodesWithText("04112233", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("04665544", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `merge keeps replacement and break rule without reintroducing the old sticker`() {
+        previewOlderSticker()
+        tapTag(TestTags.Settings.IMPORT_MERGE)
+        assertEquals(deskBackup("04112233", 5, "after"), vm.appState.value)
+    }
+
+    @Test fun `replace can keep the new sticker and the rest of the file`() {
+        previewOlderSticker()
+        tapTag(TestTags.Settings.IMPORT_REPLACE)
+        assertEquals(deskBackup("04112233", 5, "after"), vm.appState.value)
+    }
+
+    @Test fun `opting into the original sticker restores its original limit`() {
+        previewOlderSticker()
+        tapTag("backup:keep")
+        tapTag(TestTags.Settings.IMPORT_REPLACE)
+        assertEquals(deskBackup("04665544", 15, "after"), vm.appState.value)
+    }
+
+    @Test fun `a stale pairing snapshot cannot overwrite a second replacement`() {
+        previewOlderSticker()
+        val updated = deskBackup("04778899", 7, "before")
+        vm.importConfig(ConfigManager.ExportData(2, updated.modes, emptyList(), updated.nfcTags))
+        settle()
+        tapTag(TestTags.Settings.IMPORT_MERGE)
+        assertVisibleContaining("Config not imported.")
+        assertEquals(updated, vm.appState.value)
+    }
+
     /** The heuristic's first branch: trust the extension. */
     @Test fun `a yaml extension is parsed as YAML`() {
         show()

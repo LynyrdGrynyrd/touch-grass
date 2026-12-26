@@ -270,6 +270,19 @@ class GuardianViewModelTest {
         assertEquals("orphan tag reference must be cleaned up", listOf("real-tag"), m.nfcTagIds)
     }
 
+    @Test fun `an import cannot turn a specific sticker into any sticker by removing all references`() {
+        val existing = vm.appState.value
+        for (merge in listOf(true, false)) {
+            var accepted: Boolean? = null
+            vm.importConfig(ConfigManager.ExportData(
+                modes = listOf(mode("m1", tagIds = listOf("missing"))),
+                schedules = emptyList(), nfcTags = emptyList()
+            ), mergeMode = merge) { accepted = it }
+            assertEquals(false, accepted)
+            assertEquals(existing, vm.appState.value)
+        }
+    }
+
     // ─── schedules and tags ───────────────────────────────────────────────
 
     @Test fun `addSchedule persists it`() {

@@ -63,4 +63,31 @@ class ReplaceStickerScreenTest {
         compose.onNodeWithTag("replace:apply").assertDoesNotExist()
         compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()
     }
+
+    @Test fun savedStickerCanBeTestedAndDismissedAtDoubleFontSize() {
+        val swap = StickerSwap(plan)
+        val next = "04001122"
+        swap.read(next, 0)
+        swap.read(next, 1200)
+        check(swap.startSaving() && swap.update(plan.reviewed) != null)
+        swap.finish(true)
+        var closed = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                MinimalistTheme {
+                    ReplaceStickerScreen(swap, NfcAvailability.READY, 90, { closed = true }, { error("saved") }, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("replace:test").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("replace:apply").assertDoesNotExist()
+        compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { swap.read(next, android.os.SystemClock.elapsedRealtime() + 5000) }
+        compose.onNodeWithText("recognized", substring = true).assertExists()
+        compose.onNodeWithText(next, substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp).performClick()
+        compose.runOnIdle { assertEquals(true, closed) }
+    }
 }

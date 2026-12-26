@@ -54,9 +54,10 @@ internal fun ReplaceStickerScreen(
     val scroll = rememberScrollState()
     var challenge by remember(swap) { mutableStateOf(false) }
     val step = swap?.step
-    val done = step == Step.DONE
+    val testing = step == Step.TESTING
+    val done = step == Step.DONE || testing || step == Step.TESTED
     val stale = step == null || step == Step.STALE
-    val scanning = step == Step.SCAN || step == Step.LIFT
+    val scanning = step == Step.SCAN || step == Step.LIFT || testing
     val offline = scanning && nfc != NfcAvailability.READY
     val hint = swap?.hint
     val name = swap?.plan?.sticker?.name.orEmpty()
@@ -72,8 +73,11 @@ internal fun ReplaceStickerScreen(
                 .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val title = when {
                     stale -> R.string.replace_restart
-                    done -> R.string.replace_done
+                    step == Step.DONE -> R.string.replace_done
+                    step == Step.TESTED -> R.string.replace_test_passed
                     offline -> if (nfc == NfcAvailability.OFF) R.string.tg_nfc_off else R.string.tg_nfc_unavailable
+                    testing && hint == Hint.DIFFERENT -> R.string.replace_test_other
+                    testing && (hint == null || hint == Hint.TOO_SOON) -> R.string.replace_test_tap
                     step == Step.PROTECTED -> R.string.replace_protected
                     step == Step.VERIFIED -> R.string.replace_verified
                     step == Step.SAVING -> R.string.replace_saving
@@ -87,7 +91,11 @@ internal fun ReplaceStickerScreen(
                 val detail = when {
                     swap == null -> R.string.replace_expired
                     stale -> R.string.replace_stale
-                    done -> R.string.replace_done_note
+                    step == Step.DONE -> R.string.replace_done_note
+                    step == Step.TESTED -> R.string.replace_test_passed_note
+                    testing && offline -> R.string.replace_test_offline
+                    testing && hint == Hint.TOO_SOON -> R.string.replace_early
+                    testing -> R.string.replace_test_note
                     offline -> if (nfc == NfcAvailability.OFF) R.string.replace_unavailable else R.string.nfc_no_reader
                     step == Step.PROTECTED -> R.string.replace_protected_note
                     step == Step.VERIFIED -> R.string.replace_verified_note
@@ -99,10 +107,10 @@ internal fun ReplaceStickerScreen(
                 }
                 Surface(color = Moss, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!stale) TransferArt(done, step == Step.VERIFIED || step == Step.SAVING)
+                        if (!stale) TransferArt(done, !testing && (done || step == Step.VERIFIED || step == Step.SAVING))
                         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(if (done) stringResource(title, name) else stringResource(title),
+                            Text(if (step == Step.DONE || step == Step.TESTED) stringResource(title, name) else stringResource(title),
                                 color = if (hint != null || stale || offline) Amber else Cream,
                                 fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.semantics { heading() })
@@ -111,7 +119,16 @@ internal fun ReplaceStickerScreen(
                         }
                     }
                 }
-                if (!stale && swap != null) TransferSummary(swap.plan, done)
+                if (swap != null && step == Step.DONE) {
+                    OutlinedButton(
+                        onClick = { swap.beginTest(android.os.SystemClock.elapsedRealtime()) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("replace:test"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Lime)
+                    ) { Text(stringResource(R.string.replace_test)) }
+                }
+                if (!stale && step != Step.TESTED && !testing) TransferSummary(swap.plan, done)
+                if (testing && nfc == NfcAvailability.OFF)
+                    PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
                 when {
                     done || swap == null -> PuckButton(stringResource(R.string.replace_back), onBack,
                         Modifier.testTag("replace:done"))
@@ -124,7 +141,7 @@ internal fun ReplaceStickerScreen(
                     offline && nfc == NfcAvailability.OFF ->
                         PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
                 }
-                if (swap != null && !done && !stale && step != Step.SAVING) {
+                if (swap != null && (!done || testing) && !stale && step != Step.SAVING) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.Shield, null, tint = Lime, modifier = Modifier.size(19.dp))
                         Text(stringResource(R.string.replace_safe), color = Fog, fontSize = 14.sp, lineHeight = 20.sp)
@@ -153,7 +170,7 @@ private fun TransferArt(done: Boolean, matched: Boolean) {
             StickerDisc(Fog, false)
             Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Lime, modifier = Modifier.size(23.dp))
         }
-        StickerDisc(Lime, matched || done)
+        StickerDisc(Lime, matched)
     }
 }
 

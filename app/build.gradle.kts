@@ -7,8 +7,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// The release check can run on the maintainer's machine without invoking their signer.
+val unsignedRelease = providers.gradleProperty("touchGrassUnsigned").isPresent
 val releaseProperties = Properties().apply {
-    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+    if (!unsignedRelease) {
+        rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+    }
 }
 val releaseKey = releaseProperties.getProperty("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let { file(it) }
 val releaseCredentials = listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")

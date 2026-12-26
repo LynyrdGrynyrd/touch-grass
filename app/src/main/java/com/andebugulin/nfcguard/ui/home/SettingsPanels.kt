@@ -1,5 +1,13 @@
 package com.andebugulin.nfcguard.ui.home
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.view.View
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.andebugulin.nfcguard.data.StatsRepository
+import com.andebugulin.nfcguard.service.BlockerService
+import com.andebugulin.nfcguard.widget.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -155,6 +163,59 @@ internal fun BackupPanel(appState: AppState, enabled: Boolean, onExport: () -> U
         DividerLine()
         SettingsAction(Icons.Default.FileUpload, actionLabel(R.string.home_import_config),
             TestTags.Settings.IMPORT, enabled = enabled, onClick = onImport)
+    }
+}
+
+@Composable
+internal fun MeadowSettings(state: AppState) {
+    val context = LocalContext.current
+    val refresh by rememberPermissionRefresh()
+    val log by StatsRepository.getInstance(context).log.collectAsStateWithLifecycle()
+    val applied by BlockerService.enforcement.collectAsStateWithLifecycle()
+    val idle by BlockerService.idle.collectAsStateWithLifecycle()
+    val permitted = remember(context, refresh) { Permissions.allEssentialGranted(context) }
+    val manager = remember(context) { AppWidgetManager.getInstance(context) }
+    val canPin = remember(manager, refresh) {
+        runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
+    }
+    MeadowPanel(meadowStatus(state, applied, idle, permitted), log.completedPuckSessions, canPin) {
+        // A true result only means the launcher received the request. Android
+        // still asks the user to place the widget, so never claim it was added.
+        runCatching { manager.requestPinAppWidget(ComponentName(context, MeadowWidget::class.java), null, null) }
+            .getOrDefault(false)
+    }
+}
+
+@Composable
+internal fun MeadowPanel(status: MeadowStatus, sessions: Int, canPin: Boolean, requestPin: () -> Boolean) {
+    var manual by remember(canPin) { mutableStateOf(!canPin) }
+    SettingsGroup {
+        GroupTitle(Icons.Default.Widgets, stringResource(R.string.meadow_pin_title))
+        key(status, sessions) {
+            AndroidView(factory = { context ->
+                meadowViews(context, status, sessions).apply(context, android.widget.FrameLayout(context)).apply {
+                    setOnClickListener(null)
+                    isClickable = false
+                    isFocusable = false
+                    contentDescription = context.getString(R.string.meadow_pin_preview,
+                        findViewById<android.widget.TextView>(R.id.meadow_status).text,
+                        findViewById<android.widget.TextView>(R.id.meadow_count).text)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                }
+            }, modifier = Modifier.padding(horizontal = 18.dp).height(84.dp).fillMaxWidth())
+        }
+        Detail(stringResource(R.string.meadow_pin_hint),
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
+        if (manual) {
+            Detail(stringResource(R.string.meadow_pin_manual),
+                Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite })
+        } else {
+            DividerLine()
+            SettingsAction(Icons.Default.AddToHomeScreen, stringResource(R.string.meadow_pin_add), "settings:pin") {
+                if (!requestPin()) manual = true
+            }
+        }
     }
 }
 

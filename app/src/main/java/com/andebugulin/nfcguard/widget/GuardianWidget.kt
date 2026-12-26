@@ -279,6 +279,7 @@ class GuardianWidget : AppWidgetProvider() {
 
         /** Call this from anywhere state changes to refresh all widget instances */
         fun notifyAllWidgets(context: Context) {
+            MeadowWidget.refresh(context)
             try {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(ComponentName(context, GuardianWidget::class.java))

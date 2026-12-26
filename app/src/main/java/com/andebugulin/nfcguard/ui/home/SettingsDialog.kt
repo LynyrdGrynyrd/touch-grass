@@ -195,6 +195,7 @@ internal fun SettingsDashboard(
                         else pickConfig()
                     }
                 )
+                MeadowSettings(appState)
             }
         }
     }

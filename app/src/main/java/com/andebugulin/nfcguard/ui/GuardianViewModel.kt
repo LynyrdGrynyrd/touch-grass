@@ -78,14 +78,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             prefs.getInt("safe_regime_challenge_seconds", CHALLENGE_DEFAULT_SECONDS)
                 .coerceAtLeast(CHALLENGE_MIN_SECONDS)
 
-        ensureServiceRunning()
-    }
-
-    private fun ensureServiceRunning() {
-        val currentState = repo.current
-        if (StateSyncer.needsMonitoring(currentState) && !BlockerService.isRunning()) {
-            StateSyncer.sync(context, currentState)
-        }
+        StateSyncer.restartIfMissing(context)
     }
 
     fun setSafeRegimeEnabled(enabled: Boolean) {

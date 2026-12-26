@@ -1,7 +1,6 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.data.AppLogger
-import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.sync.StateSyncer
 
 import android.content.BroadcastReceiver
@@ -22,14 +21,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             try {
-                // A schedule that started while the phone was off is due now.
-                ScheduleAlarmReceiver.catchUpMissedTransitions(context)
-                val appState = AppStateRepository.getInstance(context).current
-                AppLogger.log("BOOT", "State loaded: ${appState.modes.size} modes, ${appState.activeModes.size} active, ${appState.schedules.size} schedules")
-                // One call restores everything: service start (or empty-keep-alive
-                // for schedule monitoring), schedule alarms, widget refresh.
-                StateSyncer.sync(context, appState)
-                ScheduleAlarmReceiver.scheduleWatchdog(context)
+                StateSyncer.restoreMonitoring(context)
                 AppLogger.log("BOOT", "Boot restoration complete")
             } catch (e: Exception) {
                 AppLogger.log("BOOT", "ERROR: ${e.javaClass.simpleName} - ${e.message}")

@@ -7,7 +7,6 @@ import com.andebugulin.nfcguard.NfcUnlockLogic
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.ScheduleClock.isOvernight
 import com.andebugulin.nfcguard.ScheduleTransitions
-import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
 
 import com.andebugulin.nfcguard.sync.AlarmDelivery
@@ -21,22 +20,6 @@ import java.util.TimeZone
 
 class ScheduleAlarmReceiver : BroadcastReceiver() {
 
-    private fun ensureServiceRunning(context: Context) {
-        if (BlockerService.isRunning()) {
-            AppLogger.log("ALARM", "Watchdog: service alive ✓")
-            return
-        }
-
-        val appState = AppStateRepository.getInstance(context).current
-        if (!StateSyncer.needsMonitoring(appState)) {
-            AppLogger.log("ALARM", "Watchdog: no pending work, skip")
-            return
-        }
-
-        AppLogger.log("ALARM", "Watchdog: SERVICE DEAD - restarting with ${appState.activeModes.size} active modes")
-        StateSyncer.sync(context, appState)
-    }
-
     override fun onReceive(context: Context, intent: Intent) {
         AppLogger.init(context)  // Ensure logger is ready (receivers run independently)
         AppLogger.log("ALARM", "Alarm received: action=${intent.action}")
@@ -45,7 +28,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             ACTION_CHECK_SCHEDULE -> {
                 AppLogger.log("ALARM", "Watchdog CHECK fired")
                 catchUpMissedTransitions(context)
-                ensureServiceRunning(context)
+                StateSyncer.restartIfMissing(context)
                 // Self-chain: schedule the next watchdog
                 scheduleWatchdog(context)
             }

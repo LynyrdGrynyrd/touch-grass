@@ -1,7 +1,6 @@
 package com.andebugulin.nfcguard.service
 
 import com.andebugulin.nfcguard.data.AppLogger
-import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import com.andebugulin.nfcguard.sync.StateSyncer
 
@@ -53,15 +52,8 @@ class ForegroundDetectorService : AccessibilityService() {
         // system rebinds on its own, which makes this the only dependable
         // recovery hook. Restore enforcement from persisted state.
         try {
-            ScheduleAlarmReceiver.catchUpMissedTransitions(this)
-            val state = AppStateRepository.getInstance(this).current
-            StateSyncer.sync(this, state)
-            ScheduleAlarmReceiver.scheduleWatchdog(this)
-            AppLogger.log(
-                "SERVICE",
-                "Blocking restored on accessibility connect " +
-                    "(${state.activeModes.size} active modes)"
-            )
+            StateSyncer.restoreMonitoring(this)
+            AppLogger.log("SERVICE", "Blocking restored on accessibility connect")
         } catch (e: Exception) {
             AppLogger.log("SERVICE", "Restore on accessibility connect failed: ${e.message}")
         }
@@ -100,11 +92,7 @@ class ForegroundDetectorService : AccessibilityService() {
         lastHealAt = now
         try {
             ScheduleAlarmReceiver.catchUpMissedTransitions(this)
-            val state = AppStateRepository.getInstance(this).current
-            if (StateSyncer.needsMonitoring(state) && !BlockerService.isRunning()) {
-                AppLogger.log("SERVICE", "Blocker service missing on app switch, restoring")
-                StateSyncer.sync(this, state)
-            }
+            StateSyncer.restartIfMissing(this)
         } catch (e: Exception) {
             AppLogger.log("SERVICE", "Heal on app switch failed: ${e.message}")
         }

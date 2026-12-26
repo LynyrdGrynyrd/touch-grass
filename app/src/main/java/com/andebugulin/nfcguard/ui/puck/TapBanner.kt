@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material.icons.filled.Nfc
@@ -55,7 +56,7 @@ internal fun BoxScope.TapFeedbackHost(
     }
     Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
         .widthIn(max = 550.dp).fillMaxWidth().padding(18.dp)) {
-        TapBanner(item, completedSessions) {
+        TapBanner(item, completedSessions, onDismiss = taps::dismiss) {
             taps.dismiss()
             onReviewPermissions()
         }
@@ -74,7 +75,9 @@ private fun View.pulse(stage: TapStage) {
 }
 
 @Composable
-internal fun TapBanner(item: TapNotice, completedSessions: Int, onReviewPermissions: () -> Unit) {
+internal fun TapBanner(
+    item: TapNotice, completedSessions: Int, onDismiss: () -> Unit = {}, onReviewPermissions: () -> Unit
+) {
     val title = when (item.stage) {
         TapStage.STARTING -> stringResource(R.string.tap_starting, item.name)
         TapStage.ENDING -> stringResource(R.string.tap_ending, item.name)
@@ -83,6 +86,7 @@ internal fun TapBanner(item: TapNotice, completedSessions: Int, onReviewPermissi
         TapStage.CANCELLED -> stringResource(R.string.tap_cancelled, item.name)
         TapStage.NEEDS_ACCESS -> stringResource(R.string.tap_access)
         TapStage.UNCONFIRMED -> stringResource(R.string.tap_unconfirmed)
+        TapStage.UNREADABLE -> stringResource(R.string.tap_no_id)
         TapStage.UNAVAILABLE -> stringResource(R.string.tap_unavailable)
         TapStage.WRONG_TAG -> stringResource(R.string.common_wrong_tag)
         TapStage.UNLINKED -> stringResource(R.string.tap_read)
@@ -100,6 +104,7 @@ internal fun TapBanner(item: TapNotice, completedSessions: Int, onReviewPermissi
         }
         TapStage.NEEDS_ACCESS -> stringResource(R.string.tg_permissions_hint)
         TapStage.UNCONFIRMED -> stringResource(R.string.tap_check)
+        TapStage.UNREADABLE -> stringResource(R.string.tap_no_id_help)
         TapStage.UNAVAILABLE -> stringResource(R.string.touch_grass_unavailable)
         TapStage.WRONG_TAG -> if (item.name.isBlank()) stringResource(R.string.common_this_mode_requires_a_specific)
             else stringResource(R.string.tap_wrong, item.name)
@@ -114,7 +119,7 @@ internal fun TapBanner(item: TapNotice, completedSessions: Int, onReviewPermissi
         else -> Icons.Default.Info
     }
     val accent = when (item.stage) {
-        TapStage.UNCONFIRMED, TapStage.NEEDS_ACCESS, TapStage.WRONG_TAG, TapStage.UNAVAILABLE -> Amber
+        TapStage.UNCONFIRMED, TapStage.NEEDS_ACCESS, TapStage.WRONG_TAG, TapStage.UNAVAILABLE, TapStage.UNREADABLE -> Amber
         TapStage.ENDED -> if (item.remaining.isNotEmpty()) Amber else Lime
         else -> Lime
     }
@@ -126,14 +131,22 @@ internal fun TapBanner(item: TapNotice, completedSessions: Int, onReviewPermissi
         Row(Modifier.then(if (item.stage == TapStage.NEEDS_ACCESS)
             Modifier.clickable(onClick = onReviewPermissions) else Modifier).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(shape = CircleShape, color = accent) {
-                Icon(icon, contentDescription = null, tint = Night, modifier = Modifier.padding(10.dp).size(22.dp))
+            val review = item.stage == TapStage.NEEDS_ACCESS
+            if (!review) {
+                Surface(shape = CircleShape, color = accent) {
+                    Icon(icon, contentDescription = null, tint = Night, modifier = Modifier.padding(10.dp).size(22.dp))
+                }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, color = Cream, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 22.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail != null) Text(detail, color = Fog, fontSize = 15.sp, lineHeight = 20.sp,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (review) {
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("tap_feedback_dismiss").size(48.dp)) {
+                    Icon(Icons.Default.Close, stringResource(R.string.tap_dismiss), tint = Cream)
+                }
             }
         }
     }

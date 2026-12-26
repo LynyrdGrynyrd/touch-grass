@@ -102,6 +102,60 @@ class ControlNavigationTest {
         compose.onNodeWithTag("tg_controls").assertIsDisplayed()
     }
 
+    @Test fun `practice across recreation never changes focus and absorbs the last echo on exit`() {
+        val id = "04aabbcc"
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study), emptyList(), listOf(tag(id, "Desk puck"))))
+        }
+        val before = vm.appState.value
+        val log = vm.statsLog.value
+        tap("tap_check_link")
+        compose.runOnIdle { scan.value = id }
+        compose.onNodeWithText("First tap received").assertIsDisplayed()
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Desk puck  ·  1 of 3 taps").assertIsDisplayed()
+        repeat(2) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+            compose.runOnIdle { scan.value = id }
+            compose.runOnIdle { assertEquals(it + 2, vm.practice.result.count) }
+        }
+        compose.onNodeWithText("Three taps in a row").assertIsDisplayed()
+        back()
+        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle {
+            assertEquals(null, scan.value)
+            assertEquals(null, vm.pendingUnlock.value)
+            assertEquals(0, vm.practice.result.count)
+            assertEquals(before, vm.appState.value)
+            assertEquals(log, vm.statsLog.value)
+        }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+        compose.onNodeWithTag("tap_feedback_dismiss").performClick()
+        tap("tap_check_link")
+        compose.onNodeWithText("Find your sweet spot").assertIsDisplayed()
+        compose.runOnIdle { scan.value = id }
+        compose.onNodeWithText("First tap received").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+    }
+
+    @Test fun `an unreadable tag cannot unlock a mode accepting any sticker`() {
+        val mode = mode("study", "Study", listOf("example.news"), tagIds = listOf("ANY"))
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(mode), emptyList(), emptyList()))
+        }
+        compose.runOnIdle { vm.activateMode(mode.id) }
+        compose.runOnIdle { scan.value = "" }
+        compose.onNodeWithText("Couldn’t read this sticker").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(null, scan.value)
+            assertEquals(null, vm.pendingUnlock.value)
+            assertEquals(setOf("study"), vm.appState.value.activeModes)
+        }
+    }
+
     @Test fun `inspection owns the tap across rotation and the next regular tap starts focus`() {
         val id = "04aabbcc"
         val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)

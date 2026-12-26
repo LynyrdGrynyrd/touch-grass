@@ -24,7 +24,7 @@ internal enum class NfcAvailability { UNAVAILABLE, OFF, READY }
 internal val LocalTagReader = staticCompositionLocalOf<NfcAvailability?> { null }
 
 private fun Context.nfcAvailability(): NfcAvailability =
-    when (NfcAdapter.getDefaultAdapter(this)?.isEnabled) {
+    when (runCatching { NfcAdapter.getDefaultAdapter(this)?.isEnabled }.getOrNull()) {
         null -> NfcAvailability.UNAVAILABLE
         false -> NfcAvailability.OFF
         true -> NfcAvailability.READY

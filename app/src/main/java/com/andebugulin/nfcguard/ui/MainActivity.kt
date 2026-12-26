@@ -1,7 +1,12 @@
 package com.andebugulin.nfcguard.ui
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Bundle
@@ -49,12 +54,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 enum class Screen {
-    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO
+    HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO, TAP_CHECK
 }
 
 class MainActivity : ComponentActivity() {
     private var nfcAdapter: NfcAdapter? = null
     private var pendingIntent: PendingIntent? = null
+    private var readerStatus by mutableStateOf<NfcAvailability?>(null)
     private var scannedNfcTagId = mutableStateOf<String?>(null)
     var nfcRegistrationMode = mutableStateOf(false)
     // The registration tests supply a simulated reader on emulators without an NFC adapter.
@@ -75,7 +81,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
 
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         pendingIntent = PendingIntent.getActivity(
             this, 0,
             Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -95,7 +100,7 @@ class MainActivity : ComponentActivity() {
                         viewModel = viewModel,
                         scannedNfcTagId = scannedNfcTagId,
                         nfcRegistrationMode = nfcRegistrationMode,
-                        tagReaderStatus = tagReaderStatus
+                        tagReaderStatus = tagReaderStatus ?: readerStatus
                     )
                 }
             }
@@ -125,14 +130,48 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        nfcAdapter?.enableForegroundDispatch(this, pendingIntent, null, null)
+        ContextCompat.registerReceiver(this, adapterChanges,
+            IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        refreshReader()
         val state = AppStateRepository.getInstance(this).current
         com.andebugulin.nfcguard.sync.StateSyncer.reconcileRunningBlock(this, state)
     }
 
     override fun onPause() {
+        unregisterReceiver(adapterChanges)
+        runCatching { nfcAdapter?.disableForegroundDispatch(this) }
+        nfcAdapter = null
         super.onPause()
-        nfcAdapter?.disableForegroundDispatch(this)
+    }
+
+    private val adapterChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshReader()
+        }
+    }
+
+    private fun refreshReader() {
+        // The NFC service can restart while the screen stays open, including from Quick Settings.
+        readerStatus = runCatching {
+            val adapter = NfcAdapter.getDefaultAdapter(this)
+            when {
+                adapter == null -> NfcAvailability.UNAVAILABLE
+                !adapter.isEnabled -> {
+                    runCatching { nfcAdapter?.disableForegroundDispatch(this) }
+                    nfcAdapter = null
+                    NfcAvailability.OFF
+                }
+                else -> {
+                    if (adapter !== nfcAdapter) adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+                    nfcAdapter = adapter
+                    NfcAvailability.READY
+                }
+            }
+        }.getOrElse {
+            nfcAdapter = null
+            AppLogger.log("NFC", "Reader unavailable")
+            NfcAvailability.UNAVAILABLE
+        }
     }
 
     private fun handleNfcIntent(intent: Intent?) {
@@ -140,13 +179,17 @@ class MainActivity : ComponentActivity() {
             intent?.action == NfcAdapter.ACTION_TECH_DISCOVERED ||
             intent?.action == NfcAdapter.ACTION_NDEF_DISCOVERED
         ) {
-            val tag: Tag? = intent.getParcelableExtra(NfcAdapter.EXTRA_TAG)
-            tag?.let {
-                val tagId = it.id.joinToString("") { byte -> "%02x".format(byte) }
-                android.util.Log.d("NFC_SCAN", "NFC tag received")
-                AppLogger.log("NFC", "NFC tag received")
-
-                scannedNfcTagId.value = tagId
+            val tag = runCatching {
+                IntentCompat.getParcelableExtra(intent, NfcAdapter.EXTRA_TAG, Tag::class.java)
+            }.getOrNull()
+            val id = tag?.id
+            scannedNfcTagId.value = id?.joinToString("") { "%02x".format(it) }.orEmpty()
+            if (tag != null && id != null && id.isNotEmpty()) {
+                // Ask the controller to wait for removal. Some devices only support the software gate.
+                runCatching {
+                    // A cold launch or onNewIntent can precede onResume.
+                    (nfcAdapter ?: NfcAdapter.getDefaultAdapter(this))?.ignore(tag, 300, null, null)
+                }
             }
         }
     }
@@ -188,11 +231,22 @@ internal fun MainNavigation(
     var route by rememberSaveable { mutableStateOf(listOf(Screen.HOME)) }
     val screenState = rememberSaveableStateHolder()
     val currentScreen = route.last()
+    val registrationScan = remember { mutableStateOf<String?>(null) }
     fun navigate(screen: Screen) {
+        if (screen == Screen.TAP_CHECK) {
+            scannedNfcTagId.value = null
+            registrationScan.value = null
+            viewModel.practice.clear()
+            viewModel.taps.dismiss()
+        }
         if (screen != route.last()) route = route + screen
     }
     fun goBack() {
         if (route.size <= 1) return
+        if (route.last() == Screen.TAP_CHECK) {
+            scannedNfcTagId.value = null
+            viewModel.practice.clear()
+        }
         screenState.removeState(route.last().name)
         route = route.dropLast(1)
     }
@@ -202,12 +256,21 @@ internal fun MainNavigation(
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var recoveryOpen by remember { mutableStateOf(false) }
 
-    // Consume the scan even when nothing is active: it may start a toggle mode.
+    // Dispatch exactly once. A practice scan must never reach pairing or focus,
+    // including the last echo when the user leaves with a sticker still in range.
     LaunchedEffect(scannedNfcTagId.value) {
-        val tagId = scannedNfcTagId.value
-        if (tagId != null && !nfcRegistrationMode.value) {
-            scannedNfcTagId.value = null
-            if (!setupPending) viewModel.handleNfcTag(tagId)
+        val id = scannedNfcTagId.value ?: return@LaunchedEffect
+        scannedNfcTagId.value = null
+        if (setupPending) return@LaunchedEffect
+        val now = android.os.SystemClock.elapsedRealtime()
+        val practice = viewModel.practice
+        when {
+            currentScreen == Screen.TAP_CHECK ->
+                practice.read(id, appState.nfcTags.find { it.id == id }?.name, now)
+            practice.consumeExitEcho(now) -> Unit
+            id.isBlank() -> viewModel.taps.unreadable()
+            nfcRegistrationMode.value -> registrationScan.value = id
+            else -> viewModel.handleNfcTag(id)
         }
     }
 
@@ -253,13 +316,15 @@ internal fun MainNavigation(
                                 onStats = { navigate(Screen.STATS) },
                                 onSettings = { settingsOpen = true },
                                 onRecover = { recoveryOpen = true },
+                                onPractice = { navigate(Screen.TAP_CHECK) },
                                 onControls = { navigate(Screen.CONTROLS) }
                             )
                         }
                         Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
                             viewModel = viewModel,
                             state = appState,
-                            scannedTag = scannedNfcTagId,
+                            scannedTag = registrationScan,
+                            onPractice = { navigate(Screen.TAP_CHECK) },
                             isRegistering = nfcRegistrationMode,
                             onReviewPermissions = { settingsOpen = true },
                             onRecover = { recoveryOpen = true },
@@ -272,7 +337,7 @@ internal fun MainNavigation(
                         Screen.MODES -> ModesScreen(
                             viewModel = viewModel,
                             onBack = ::goBack,
-                            scannedNfcTagId = scannedNfcTagId,
+                            scannedNfcTagId = registrationScan,
                             nfcRegistrationMode = nfcRegistrationMode
                         )
                         Screen.SCHEDULES -> SchedulesScreen(
@@ -280,11 +345,18 @@ internal fun MainNavigation(
                             onModes = { navigate(Screen.MODES) },
                             onBack = ::goBack
                         )
+                        Screen.TAP_CHECK -> com.andebugulin.nfcguard.ui.nfc.TapCheckScreen(
+                            result = viewModel.practice.result,
+                            nfc = rememberNfcAvailability(),
+                            onReset = viewModel.practice::clear,
+                            onBack = ::goBack
+                        )
                         Screen.NFC_TAGS -> NfcTagsScreen(
+                            onPractice = { navigate(Screen.TAP_CHECK) },
                             nfc = rememberNfcAvailability(),
                             viewModel = viewModel,
                             onModes = { navigate(Screen.MODES) },
-                            scannedNfcTagId = scannedNfcTagId,
+                            scannedNfcTagId = registrationScan,
                             nfcRegistrationMode = nfcRegistrationMode,
                             onBack = ::goBack
                         )

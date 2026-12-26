@@ -78,6 +78,7 @@ internal fun PuckHome(
     onStats: () -> Unit,
     onSettings: () -> Unit,
     onRecover: (() -> Unit)? = null,
+    onPractice: (() -> Unit)? = null,
     onControls: () -> Unit
 ) {
     val mode = remember(state) {
@@ -97,7 +98,7 @@ internal fun PuckHome(
         readiness = rememberReadiness(state), nfc = rememberNfcAvailability(),
         log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
         recentBlock = { if (state.activeModes.isNotEmpty()) com.andebugulin.nfcguard.ui.home.RecentBlock(state) },
-        onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onRecover = onRecover, onControls = onControls
+        onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onRecover = onRecover, onPractice = onPractice, onControls = onControls
     )
 }
 
@@ -119,6 +120,7 @@ internal fun PuckDashboard(
     onStats: () -> Unit,
     onSettings: () -> Unit,
     onRecover: (() -> Unit)? = null,
+    onPractice: (() -> Unit)? = null,
     onControls: () -> Unit
 ) {
     Box(
@@ -202,6 +204,9 @@ internal fun PuckDashboard(
                     .heightIn(min = 48.dp).testTag("puck_recover")) {
                     Text(stringResource(R.string.recovery_lost), color = Fog, fontWeight = FontWeight.SemiBold)
                 }
+            }
+            if (nfc != NfcAvailability.UNAVAILABLE) {
+                onPractice?.let { com.andebugulin.nfcguard.ui.nfc.TapCheckLink(it) }
             }
         }
     }

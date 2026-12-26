@@ -92,6 +92,10 @@ fun HomeScreen(viewModel: GuardianViewModel, onNavigate: (Screen) -> Unit) {
                     pluralStringResource(R.plurals.home_tags_registered, appState.nfcTags.size, appState.nfcTags.size)
                 ) { onNavigate(Screen.NFC_TAGS) }
                 RowDivider()
+                ControlRow(stringResource(R.string.practice_title), Icons.Default.Sensors, "practice_start",
+                    stringResource(R.string.practice_intro)
+                ) { onNavigate(Screen.TAP_CHECK) }
+                RowDivider()
                 ControlRow(stringResource(R.string.stats_title), Icons.Default.BarChart, TestTags.Home.NAV_STATS,
                     stringResource(R.string.home_stats_today, attempts)
                 ) { onNavigate(Screen.STATS) }

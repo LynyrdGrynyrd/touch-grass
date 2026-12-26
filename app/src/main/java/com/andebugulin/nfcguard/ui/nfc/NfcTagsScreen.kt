@@ -63,6 +63,7 @@ internal fun NfcTagsScreen(
     nfcRegistrationMode: MutableState<Boolean>,
     onBack: () -> Unit,
     nfc: NfcAvailability,
+    onPractice: (() -> Unit)? = null,
     onModes: (() -> Unit)? = null
 ) {
     val state by viewModel.appState.collectAsStateWithLifecycle()
@@ -163,6 +164,9 @@ internal fun NfcTagsScreen(
                 items(state.nfcTags, key = { it.id }) { tag ->
                     TagCard(tag, state, onEdit = { editId = tag.id }, onDelete = { deleteId = tag.id }, nfc = nfc,
                         onLinkModes = { linkId = tag.id })
+                }
+                if (onPractice != null && nfc != NfcAvailability.UNAVAILABLE) {
+                    item { TapCheckLink(onPractice) }
                 }
             }
         }

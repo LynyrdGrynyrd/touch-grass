@@ -17,7 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal const val TAP_CONFIRMATION_TIMEOUT_MS = 3_500L
 
 internal enum class TapStage {
-    STARTING, ENDING, STARTED, ENDED, CANCELLED, NEEDS_ACCESS, UNCONFIRMED, UNAVAILABLE, WRONG_TAG, UNLINKED, UNLOCK_ONLY
+    STARTING, ENDING, STARTED, ENDED, CANCELLED, NEEDS_ACCESS, UNCONFIRMED, UNAVAILABLE, UNREADABLE, WRONG_TAG, UNLINKED, UNLOCK_ONLY
 }
 
 internal data class TapNotice(
@@ -58,6 +58,8 @@ internal class TapFeedback(
         ++serial
         current.value = null
     }
+
+    fun unreadable() = explain(TapStage.UNREADABLE, "")
 
     fun unavailable() = explain(TapStage.UNAVAILABLE, "")
 

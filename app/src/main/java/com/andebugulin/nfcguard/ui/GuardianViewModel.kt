@@ -412,6 +412,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         now = android.os.SystemClock::elapsedRealtime, completed = stats::recordPuckCompletion
     )
 
+    internal val practice = com.andebugulin.nfcguard.ui.nfc.TapPractice()
     private val scanGate = NfcScanGate()
 
     fun createPuckMode(apps: List<String>, tagId: String, focusName: String, tagName: String, onResult: (String?) -> Unit) {
@@ -431,6 +432,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun handleNfcTag(tagId: String, onWrongTag: () -> Unit = {}) {
+        if (tagId.isBlank()) return taps.unreadable()
         viewModelScope.launch {
             AppLogger.log("NFC", "Handling a tag for ${repo.current.activeModes.size} active modes")
             var changedMode: Mode? = null

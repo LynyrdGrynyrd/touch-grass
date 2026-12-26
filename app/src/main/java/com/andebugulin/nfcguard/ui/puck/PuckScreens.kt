@@ -90,6 +90,7 @@ fun PuckSetup(
     isRegistering: MutableState<Boolean>,
     onReviewPermissions: (() -> Unit)? = null,
     onRecover: (() -> Unit)? = null,
+    onPractice: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -225,6 +226,9 @@ fun PuckSetup(
                     Text(stringResource(R.string.tg_pair_hint), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
                     if (pairError) Text(stringResource(R.string.tg_pair_error), color = Lime,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    if (!saving && nfc != NfcAvailability.UNAVAILABLE) {
+                        onPractice?.let { com.andebugulin.nfcguard.ui.nfc.TapCheckLink(it) }
+                    }
                     if (saving) CircularProgressIndicator(color = Lime, modifier = Modifier.size(26.dp))
                 } else {
                     val readiness = rememberReadiness(state)

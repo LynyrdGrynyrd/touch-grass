@@ -110,6 +110,92 @@ class SessionFinishTest {
         assertEquals(49, log.completedPuckSessions)
     }
 
+    @Test fun leavingWhileStoppingKeepsOnlyTheConfirmedProgress() = runTest {
+        val taps = make()
+        state.value = off
+        taps.toggled(mode, false, true, 42L)
+        advanceTimeBy(200)
+        assertEquals(TapStage.ENDING, taps.notice.value?.stage)
+        taps.onBackground()
+        assertNull(taps.notice.value)
+        idle.value = true
+        report.value = null
+        runCurrent()
+        assertEquals(50, log.completedPuckSessions)
+        assertEquals(TapOutcome.CONFIRMED, taps.responses.value.single().outcome)
+        assertNull(taps.finish.value)
+        assertNull(taps.notice.value)
+        advanceTimeBy(4_000)
+        assertEquals(50, log.completedPuckSessions)
+    }
+
+    @Test fun aScanQueuedBeforeLeavingCannotPresentAfterReturningButAFreshOneCan() = runTest {
+        val taps = make()
+        val firstRead = currentTime
+        advanceTimeBy(50)
+        taps.onBackground()
+        advanceTimeBy(100)
+        state.value = off
+        taps.toggled(mode, false, true, 42L, receivedAt = firstRead)
+        advanceTimeBy(200)
+        assertNull(taps.notice.value)
+        idle.value = true
+        report.value = null
+        runCurrent()
+        assertNull(taps.finish.value)
+        assertNull(taps.notice.value)
+        assertEquals(50, log.completedPuckSessions)
+
+        advanceTimeBy(1_200)
+        state.value = on
+        report.value = on.expectedRules()
+        idle.value = false
+        taps.toggled(mode, true, false)
+        runCurrent()
+        val fresh = taps.notice.value!!
+        assertTrue(taps.takePulse(fresh, foreground = true))
+        taps.onBackground()
+        advanceTimeBy(1_400)
+        assertFalse(taps.mayReturnHome(fresh))
+        assertNull(taps.notice.value)
+    }
+
+    @Test fun leavingAfterConfirmationClearsTheRecapAndAnyPendingPulse() = runTest {
+        val taps = make()
+        state.value = off
+        report.value = null
+        idle.value = true
+        taps.toggled(mode, false, true, 42L)
+        runCurrent()
+        val stop = taps.notice.value!!
+        assertNotNull(taps.finish.value)
+        taps.onBackground()
+        assertNull(taps.finish.value)
+        assertFalse(taps.takePulse(stop, foreground = true))
+        assertEquals(50, log.completedPuckSessions)
+    }
+
+    @Test fun aStartConfirmedInTheBackgroundIsQuietAndStillCountsAtTheNextStop() = runTest {
+        val taps = make()
+        report.value = null
+        taps.toggled(mode, true, false)
+        advanceTimeBy(200)
+        taps.onBackground()
+        report.value = on.expectedRules()
+        runCurrent()
+        assertNull(taps.notice.value)
+        assertEquals(TapOutcome.CONFIRMED, taps.responses.value.single().outcome)
+
+        advanceTimeBy(2_000)
+        state.value = off
+        report.value = null
+        idle.value = true
+        taps.toggled(mode, false, previouslyEnforced = false, previousStart = 42L)
+        runCurrent()
+        assertEquals(50, taps.finish.value?.sessions)
+        assertEquals(50, log.completedPuckSessions)
+    }
+
     @Test fun doNotGuessAfterHistoryIsPruned() {
         assertNull(AttemptBaseline(log).delta(StatsLog()))
     }

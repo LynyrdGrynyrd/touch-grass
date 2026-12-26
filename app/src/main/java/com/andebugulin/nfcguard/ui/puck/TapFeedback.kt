@@ -69,6 +69,7 @@ internal class TapFeedback(
     fun closeFinish() { endCard.value = null }
     private val baselines = mutableMapOf<String, AttemptBaseline>()
     private var serial = 0L
+    private var hiddenThrough = -1L
     private var stayThrough = 0L
     fun stayHere() { stayThrough = serial }
     private var lastPulse = 0L
@@ -79,6 +80,13 @@ internal class TapFeedback(
     val responses = history.values
 
     fun clearResponses() = history.clear()
+
+    fun onBackground() {
+        // A scan may still be queued or waiting for the repository. Retire its
+        // presentation too, even if we resume before the service responds.
+        hiddenThrough = now()
+        dismiss()
+    }
 
     fun dismiss() {
         // Only retire the presentation. Even if a different sticker is read,
@@ -134,6 +142,7 @@ internal class TapFeedback(
         val expected = target.expected
         val stillOn = snapshot.modes.filter { it.id != mode.id && it.id in expected.modes }.map { it.name }
         val id = serial
+        fun canPresent() = id == serial && receivedAt > hiddenThrough
         val wasOn = previouslyEnforced || (previousStart != null && confirmedStarts[mode.id] == previousStart)
         val baseline = baselines.remove(mode.id)?.takeIf {
             previousStart != null && confirmedStarts[mode.id] == previousStart
@@ -144,7 +153,7 @@ internal class TapFeedback(
         confirmedStarts.keys.retainAll(snapshot.activeModes)
         confirmedStarts.remove(mode.id)
         fun show(stage: TapStage) {
-            if (id != serial) return
+            if (!canPresent()) return
             current.value = TapNotice(id, stage, mode.name, stillOn, now(),
                 expected.rule.apps.size, expected.rule.blockMode == com.andebugulin.nfcguard.BlockMode.ALLOW_SELECTED)
         }
@@ -189,7 +198,7 @@ internal class TapFeedback(
                 }
             }
             if (stage == TapStage.ENDED) completed()
-            if (id != serial) return@launch
+            if (!canPresent()) return@launch
             if (stage == TapStage.ENDED && target.empty) {
                 val log = stats()
                 endCard.value = SessionFinish(id, mode.name, minutes, baseline?.delta(log), log.completedPuckSessions)

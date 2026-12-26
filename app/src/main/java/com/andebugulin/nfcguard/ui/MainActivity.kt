@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) guardian.taps.closeFinish()
+        if (!isChangingConfigurations) guardian.taps.onBackground()
         super.onStop()
     }
 

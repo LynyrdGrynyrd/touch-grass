@@ -480,13 +480,12 @@ The clock picker the editor opens is covered on the JVM instead — see
 
 ### Simulating an NFC tap
 
-TESTS.md used to list NFC scanning as permanently uncoverable — "requires
-physically tapping a tag; no harness can simulate it". That turns out to be
-wrong. The NFC stack hands the Activity an `ACTION_TECH_DISCOVERED` intent
-carrying an `android.nfc.Tag` parcelable; everything the app does is downstream
-of that intent. `MockNfcTag` fabricates the `Tag`, and the whole flow runs
-unmodified: hex encoding, the wrong-tag guard, `MainNavigation`'s routing
-`LaunchedEffect`, the unlock dialog, and the resulting state write.
+The Android NFC stack delivers a discovery intent with an `android.nfc.Tag`.
+`MockNfcTag` provides a sample tag so instrumentation can exercise hex
+encoding, scan routing, the unlock dialog and persistence. Registration tests
+use `launchWithTagReader()` to show the scanner on emulators without NFC.
+This substitutes the reader status for that screen on that activity only.
+Physical tap detection and launcher dispatch still need a phone and sticker.
 
 Three things make it work:
 
@@ -512,18 +511,16 @@ Those belong to the platform.
 
 ### The end-to-end harness
 
-`GuardianHarness` + `Robots.kt` (in `app/src/androidTest/.../harness/`) drive
-the real app: seed a known state, launch `MainActivity`, then interact as a
-user. The Robolectric screen suites compose one screen at a time with a
-ViewModel they own, so they cannot see the seams between screens — the
-`when (currentScreen)` dispatch, the BackHandler that sends sub-screens Home
-instead of exiting, the onboarding gate, or whether a mode created through the
-UI actually survives in `AppStateRepository`. That is what these cover.
+`GuardianHarness` and `Robots.kt` in `app/src/androidTest/.../harness/`
+seed a known state, launch `MainActivity` and drive the real app.
+`ControlNavigationTest` also exercises the Compose routes on the JVM.
+It checks navigation after recreation, opening the permissions checklist,
+and how inspection and ordinary NFC taps interact. Back returns to the
+previous screen, which depends on where the user opened the current one.
 
-Robots are text-driven page objects (the app sets no `testTag`s) and encode the
-app's UI conventions once: names render uppercased, lists are `LazyColumn`s so
-off-screen rows must be scrolled into composition, and dialog controls are
-matched with `isDialog()`.
+Robots use `TestTags` for actions and visible text for content checks.
+Scroll off-screen list items into view before interacting with them.
+Scope ambiguous dialog controls to the dialog.
 
 Four things learned the hard way here, all encoded in the harness:
 

@@ -6,22 +6,15 @@
     <string name="common_more_information">More information</string>
     <string name="common_this_mode_requires_a_specific">This mode requires\na specific NFC tag</string>
     <string name="common_wrong_tag">WRONG TAG</string>
-    <string name="home_accessibility_off_overlay_mode_active">Accessibility OFF - overlay mode active. Enable accessibility for force-close</string>
-    <string name="home_accessibility_on_force_close_avoids">Accessibility ON - force-close avoids overlay conflicts on Samsung/Pixel</string>
     <string name="home_active">ACTIVE</string>
     <string name="home_allowed_apps">ALLOWED APPS</string>
     <string name="home_anti_bypass_protection">ANTI-BYPASS PROTECTION</string>
     <string name="home_apply">APPLY</string>
-    <string name="home_auto">AUTO</string>
     <string name="home_because_this_switches_blocking_off">Because this switches blocking off, it runs behind the attention challenge.</string>
     <string name="home_blocked_apps">BLOCKED APPS</string>
-    <string name="home_blocked_apps_are_force_closed">Blocked apps are force-closed instantly</string>
-    <string name="home_blocked_apps_show_a_full">Blocked apps show a full-screen overlay</string>
-    <string name="home_blocking_method">BLOCKING METHOD</string>
     <string name="home_cancel">CANCEL</string>
     <string name="home_challenge_duration">CHALLENGE DURATION</string>
     <string name="home_close">CLOSE</string>
-    <string name="home_data">DATA</string>
     <string name="home_done">DONE</string>
     <string name="home_easy_to_edit_by_hand">Easy to edit by hand.</string>
     <string name="home_every_app_is_blocked">Every app is blocked.</string>
@@ -44,7 +37,6 @@
     <string name="home_manual_nfc_to_unlock">MANUAL · NFC TO UNLOCK</string>
     <string name="home_merge">MERGE</string>
     <string name="home_min">MIN</string>
-    <string name="home_minimum_1_00">Minimum 1:00.</string>
     <string name="home_minimum_is_1_00">Minimum is 1:00</string>
     <string name="home_modes">MODES</string>
     <string name="home_nfc_tags">NFC TAGS</string>
@@ -223,9 +215,6 @@
     <string name="sched_a_schedule_with_this_name">A schedule with this name already exists</string>
     <string name="sched_add">ADD</string>
     <string name="sched_adds_to">Adds to: %s</string>
-    <string name="sched_create_at_least_one_mode">Create at least one mode first</string>
-    <string name="sched_create_modes_first">CREATE MODES FIRST</string>
-    <string name="sched_create_schedule">CREATE SCHEDULE</string>
     <string name="sched_creating_a_schedule_linked_to">Creating a schedule linked to active modes could be used to bypass the blocker.</string>
     <string name="sched_currently_active">CURRENTLY ACTIVE</string>
     <string name="sched_custom_end_times">CUSTOM END TIMES</string>
@@ -236,23 +225,16 @@
     <string name="sched_edit_schedule">EDIT SCHEDULE</string>
     <string name="sched_editing_an_active_schedule_could">Editing an active schedule could be used to bypass the blocker.</string>
     <string name="sched_end_time_must_differ_from">End time must differ from start time</string>
-    <string name="sched_important">IMPORTANT:</string>
     <string name="sched_linked_modes">LINKED MODES</string>
     <string name="sched_linked_modes_will_stay_active">Linked modes will stay ACTIVE and switch to manual state</string>
     <string name="sched_modifying_this_schedule_while_modes">Modifying this schedule while modes are active could be used to bypass the blocker.</string>
     <string name="sched_new_schedule">NEW SCHEDULE</string>
-    <string name="sched_new_schedule_2">+ NEW SCHEDULE</string>
     <string name="sched_no_modes_created_yet">No modes created yet</string>
     <string name="sched_no_modes_linked">NO MODES LINKED</string>
-    <string name="sched_no_schedules">NO SCHEDULES</string>
-    <string name="sched_notice">NOTICE:</string>
-    <string name="sched_safe_regime_saving_will_require">Safe regime: saving will require a 1.5-min challenge</string>
     <string name="sched_schedule_name">SCHEDULE NAME</string>
     <string name="sched_select_hour">SELECT HOUR</string>
     <string name="sched_select_minute">SELECT MINUTE</string>
     <string name="sched_set">SET</string>
-    <string name="sched_set_custom_end_time_for">Set custom end time for each day above</string>
-    <string name="sched_start_and_end_times_cannot">Start and end times cannot be the same</string>
     <string name="sched_tags">TAGS</string>
     <string name="sched_tags_are_linked_to_modes">Tags are linked to modes, not to schedules. Picking tags here adds them to every mode this schedule turns on. Existing tags and their unlock limits are left alone.</string>
     <string name="sched_this_schedule_has_no_modes">This schedule has no modes yet.</string>
@@ -261,31 +243,21 @@
     <string name="sched_until">UNTIL</string>
     <string name="sched_until_next_day">UNTIL (NEXT DAY)</string>
     <string name="tags_a_tag_with_this_name">A tag with this name already exists</string>
-    <string name="tags_anti_bypass_protection">ANTI-BYPASS PROTECTION:</string>
     <string name="tags_continue">CONTINUE</string>
     <string name="tags_create_a_mode_first">Create a mode first.</string>
     <string name="tags_delete_nfc_tag">DELETE NFC TAG?</string>
-    <string name="tags_hold_your_nfc_tag_near">Hold your NFC tag near the device</string>
     <string name="tags_link_modes">LINK MODES</string>
-    <string name="tags_no_nfc_tags">NO NFC TAGS</string>
     <string name="tags_register">REGISTER</string>
     <string name="tags_register_nfc_tag">REGISTER NFC TAG</string>
     <string name="tags_register_tag">REGISTER TAG</string>
-    <string name="tags_register_tag_2">+ REGISTER TAG</string>
-    <string name="tags_register_tags_to_create_secure">Register tags to create secure locks</string>
-    <string name="tags_rename">RENAME</string>
     <string name="tags_rename_nfc_tag">RENAME NFC TAG</string>
     <string name="tags_tag_already_registered">TAG ALREADY REGISTERED</string>
     <string name="tags_tag_detected">TAG DETECTED</string>
     <string name="tags_tag_name">TAG NAME</string>
-    <string name="tags_tag_name_e_g_office">TAG NAME (e.g., \'OFFICE KEY\')</string>
     <string name="tags_tap_nfc_tag">TAP NFC TAG</string>
     <string name="tags_tapping_this_tag_will_offer">Tapping this tag will offer to unlock the modes you pick here. Unlocking is permanent unless you set a time limit on the tag from inside the mode.</string>
     <string name="tags_this_nfc_tag_is_already">This NFC tag is already in your list. Try a different tag.</string>
     <string name="tags_this_tag_has_active_modes">This tag has active modes. Extra confirmation is required to prevent bypassing the blocker.</string>
-    <string name="tags_this_will">This will:</string>
-    <string name="tags_u2022_remove_the_nfc_tag">\u2022 Remove the NFC tag</string>
-    <string name="tags_u2022_unlink_from_all_modes">\u2022 Unlink from all modes</string>
     <string name="tags_unlocks">UNLOCKS:</string>
     <string name="tags_unlocks_2">UNLOCKS</string>
     <string name="tags_unlocks_nothing_yet">UNLOCKS NOTHING YET</string>
@@ -394,7 +366,6 @@
         <item quantity="other">%d linked modes</item>
     </plurals>
     <string name="tags_delete_challenge">Deleting NFC tag %s while modes are active could make it impossible to deactivate them normally.</string>
-    <string name="tags_id_prefix">ID: %s...</string>
     <string name="safety_checks_passed">CHECKS PASSED: %d</string>
     <string name="safety_press_now">PRESS NOW - %ds</string>
     <string name="safety_next_check_in">Next check in %ds</string>
@@ -532,7 +503,6 @@
     <string name="tg_block_open" translatable="false">Open Touch Grass</string>
     <string name="tg_block_toast" translatable="false">App blocked. Open Touch Grass, then tap your puck.</string>
     <string name="tg_mode_end_with_puck" translatable="false">Tap your puck to end focus</string>
-    <string name="tg_tag_linked_modes" translatable="false">LINKED MODES</string>
     <string name="tg_tag_toggle_mode" translatable="false">%1$s · toggles focus</string>
     <string name="tg_tag_unlock_mode" translatable="false">%1$s · unlocks only</string>
     <string name="tg_tag_not_linked" translatable="false">Not linked to a mode yet.</string>
@@ -545,7 +515,6 @@
     <string name="tg_toggle_pick_one" translatable="false">Choose one registered tag to save tap-to-toggle.</string>
     <string name="tg_toggle_shared" translatable="false">Choose a tag not linked to another mode.</string>
     <string name="tg_toggle_limit" translatable="false">Set this tag’s unlock limit to Permanent.</string>
-    <string name="tg_link_modes_help" translatable="false">A tag can unlock multiple regular modes. Tap-to-toggle needs one tag linked to only one mode.</string>
     <string name="tg_installed_version" translatable="false">Build %1$s</string>
     <string name="tg_config_rejected" translatable="false">This change would break tap-to-toggle. Keep one dedicated tag and leave the puck mode off schedules.</string>
     <string name="tg_import_invalid" translatable="false">Config not imported. Check the file and mode links, or retry if your active modes changed.</string>

@@ -31,9 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,12 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 import com.andebugulin.nfcguard.ui.GuardianTheme
 import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.components.ButtonKind
@@ -90,19 +86,7 @@ import com.andebugulin.nfcguard.ui.components.FitText
 @Composable
 fun PermissionsPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    // Bumping this re-runs every check below. Returning from a Settings screen
-    // is the only moment any of them can change while this page is up.
-    var probe by remember { mutableIntStateOf(0) }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) probe++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
+    var probe by rememberPermissionRefresh()
     val usage = remember(probe) { Permissions.hasUsageStats(context) }
     val overlay = remember(probe) { Permissions.hasOverlay(context) }
     val battery = remember(probe) { Permissions.hasBatteryExemption(context) }
@@ -218,7 +202,9 @@ fun PermissionsPage(modifier: Modifier = Modifier) {
             detail = stringResource(R.string.onb_blocking_works_fine_without_this),
             granted = notifications,
             onGrant = {
-                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
         )
 

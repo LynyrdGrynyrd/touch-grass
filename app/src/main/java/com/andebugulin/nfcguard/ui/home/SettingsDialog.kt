@@ -43,10 +43,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 import com.andebugulin.nfcguard.ui.components.InfoDisclosure
 import com.andebugulin.nfcguard.ui.components.GuardianType
 
@@ -68,19 +66,6 @@ fun SettingsDialog(
     val challengeDuration by viewModel.challengeDurationSeconds.collectAsState()
     var showTestChallenge by remember { mutableStateOf(false) }
     var showDurationPicker by remember { mutableStateOf(false) }
-
-    // The blocking method and the permission list refresh together on return from Settings.
-    var permRefreshKey by remember { mutableStateOf(0) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                permRefreshKey++
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     fun exportConfig(uri: android.net.Uri, yaml: Boolean) {
         fileScope.launch {
@@ -360,7 +345,8 @@ fun SettingsDialog(
                     letterSpacing = 2.sp
                 )
 
-                val accessibilityOn = remember(permRefreshKey) {
+                val permRefreshKey by rememberPermissionRefresh()
+                val accessibilityOn = remember(context, permRefreshKey) {
                     Permissions.hasAccessibility(context)
                 }
 

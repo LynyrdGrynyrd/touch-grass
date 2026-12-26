@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -44,6 +43,7 @@ import com.andebugulin.nfcguard.PuckEligibility
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.StatsLog
 import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.ui.GrassPalette.Amber
 import com.andebugulin.nfcguard.ui.GrassPalette.Cream
@@ -65,16 +65,9 @@ internal data class Readiness(val permissions: Boolean, val monitoring: Boolean)
 @Composable
 internal fun rememberReadiness(state: AppState): Readiness {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val status by BlockerService.enforcement.collectAsStateWithLifecycle()
-    var granted by remember(context) { mutableStateOf(Permissions.allEssentialGranted(context)) }
-    DisposableEffect(context, lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) granted = Permissions.allEssentialGranted(context)
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
+    val probe by rememberPermissionRefresh()
+    val granted = remember(context, probe) { Permissions.allEssentialGranted(context) }
     val expected = remember(state) { BlockerService.Enforcement(state.activeModes, BlockDecider.ruleFor(state)) }
     return Readiness(granted, granted && status == expected)
 }

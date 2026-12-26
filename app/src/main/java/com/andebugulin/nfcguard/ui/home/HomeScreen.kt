@@ -38,10 +38,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 import androidx.compose.material.icons.filled.LockOpen
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,20 +69,8 @@ fun HomeScreen(
     // Read timeTick to derive 'now' — forces recomposition every 30s for live countdowns
     val now = timeTick.let { System.currentTimeMillis() }
 
-    // Auto-refresh permissions when activity resumes (user returns from system settings)
-    var permissionCheckTrigger by remember { mutableStateOf(0) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                permissionCheckTrigger++
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val permissionsGranted = remember(permissionCheckTrigger) {
+    var permissionCheckTrigger by rememberPermissionRefresh()
+    val permissionsGranted = remember(context, permissionCheckTrigger) {
         Permissions.allEssentialGranted(context)
     }
 

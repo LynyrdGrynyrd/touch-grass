@@ -1,6 +1,18 @@
 package com.andebugulin.nfcguard.ui.puck
 
+import android.app.AppOpsManager
+import android.app.Application
+import android.os.PowerManager
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.testing.grantOverlayPermission
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -58,6 +70,36 @@ class PuckDashboardTest {
         compose.onNodeWithTag(TestTags.Home.NAV_STATS).performClick()
         compose.onNodeWithTag(TestTags.Home.NAV_MODES).performScrollTo().performClick()
         assertEquals(listOf("stats", "modes"), actions)
+    }
+
+    @Test fun splitScreenReturnRechecksUsageAccessWithoutAnActivityRestart() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val ops = shadowOf(app.getSystemService(AppOpsManager::class.java))
+        fun setUsage(mode: Int) {
+            ops.setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), app.packageName, mode)
+        }
+        setUsage(AppOpsManager.MODE_ALLOWED)
+        grantOverlayPermission()
+        shadowOf(app.getSystemService(PowerManager::class.java)).setIgnoringBatteryOptimizations(app.packageName, true)
+        val focused = mutableStateOf(true)
+        compose.setContent {
+            val host = LocalWindowInfo.current
+            val window = remember(host) {
+                object : WindowInfo by host {
+                    override val isWindowFocused: Boolean get() = focused.value
+                }
+            }
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                Text(if (rememberReadiness(AppState()).permissions) "granted" else "missing")
+            }
+        }
+        compose.onNodeWithText("granted").assertIsDisplayed()
+        compose.runOnIdle { focused.value = false }
+        compose.runOnIdle {
+            setUsage(AppOpsManager.MODE_IGNORED)
+            focused.value = true
+        }
+        compose.onNodeWithText("missing").assertIsDisplayed()
     }
 
     @Test fun unconfirmedSessionOffersPermissionRepairInsteadOfACounter() {

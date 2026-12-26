@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Tagebuch der Entdeckungen</string>
+    <string name="meadow_hare">Ein weißer Hase</string>
+    <string name="meadow_first">Erste Blume</string>
+    <string name="meadow_sessions">Abgeschlossene Puck-Sitzungen</string>
+    <string name="meadow_empty">Beende eine Fokussitzung mit dem Puck. Dann wächst die erste Blume.</string>
+    <string name="meadow_transfer">Wiese übertragen</string>
+    <string name="meadow_transfer_help">Gib auf dem neuen Handy den Code vom alten Handy ein. Nur die Anzahl der Sitzungen wird übertragen. Der höhere Wert bleibt erhalten.</string>
+    <string name="meadow_your_code">Code dieser Wiese</string>
+    <string name="meadow_other_code">Code eines anderen Handys</string>
+    <string name="meadow_invalid">Prüfe alle Ziffern, auch führende Nullen.</string>
+    <string name="meadow_review">Vorschau der Wiese</string>
+    <string name="meadow_local_count">Auf diesem Handy · %d</string>
+    <string name="meadow_restore">Wiese wiederherstellen</string>
+    <string name="meadow_preserved">Deine Wiese ist schon mindestens so weit. Alles bleibt wie bisher.</string>
+    <string name="meadow_saved">Deine Wiese hat ein neues Zuhause.</string>
+</resources>

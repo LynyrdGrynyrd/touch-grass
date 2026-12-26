@@ -5,6 +5,7 @@ import com.andebugulin.nfcguard.StatsLogic
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +43,12 @@ class StatsRepository private constructor(appContext: Context) {
         it.copy(completedPuckSessions = it.completedPuckSessions.coerceIn(0, Int.MAX_VALUE - 1) + 1)
     }
 
+    /** A progress code contains only a lifetime count. Repeated restores are idempotent.
+     * Read the current total under the same lock as a real puck completion. */
+    internal fun restoreMeadowProgress(count: Int) = write {
+        if (count > it.completedPuckSessions && count > 0) it.copy(completedPuckSessions = count) else it
+    }
+
     fun recordRecovery() = write { StatsLogic.recordRecovery(it, LocalDate.now()) }
 
     private fun write(transform: (StatsLog) -> StatsLog) = synchronized(lock) {
@@ -49,7 +56,7 @@ class StatsRepository private constructor(appContext: Context) {
         val next = transform(previous)
         if (next != previous) {
             _log.value = next
-            prefs.edit().putString(LOG_KEY, json.encodeToString(next)).apply()
+            prefs.edit { putString(LOG_KEY, json.encodeToString(next)) }
         }
     }
 

@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Diário de descobertas</string>
+    <string name="meadow_hare">Uma lebre branca</string>
+    <string name="meadow_first">Primeira flor</string>
+    <string name="meadow_sessions">Sessões concluídas com o disco</string>
+    <string name="meadow_empty">Termine uma sessão de foco com o disco para ver sua primeira flor nascer.</string>
+    <string name="meadow_transfer">Transferir seu prado</string>
+    <string name="meadow_transfer_help">No celular novo, digite o código do aparelho antigo. Só o número de sessões é transferido. Você fica com o maior total.</string>
+    <string name="meadow_your_code">Código deste prado</string>
+    <string name="meadow_other_code">Código de outro celular</string>
+    <string name="meadow_invalid">Confira todos os dígitos, inclusive os zeros no início.</string>
+    <string name="meadow_review">Ver o prado</string>
+    <string name="meadow_local_count">Neste celular · %d</string>
+    <string name="meadow_restore">Restaurar prado</string>
+    <string name="meadow_preserved">Seu prado já cresceu tanto quanto esse. Nada mudou.</string>
+    <string name="meadow_saved">Seu prado ganhou um novo lar.</string>
+</resources>

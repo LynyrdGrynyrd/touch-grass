@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,11 +51,17 @@ internal fun MeadowOptions(
     var milestone by rememberSaveable {
         mutableStateOf(MeadowMilestone.latest(previewSessions) ?: MeadowMilestone.BLOOM)
     }
+    var day by rememberSaveable { mutableStateOf(true) }
+    val scroll = rememberScrollState()
+    var journal by rememberSaveable { mutableStateOf(false) }
+    if (journal) {
+        MeadowJournal(previewSessions, preferences) { journal = false }
+        return
+    }
     val stages = MeadowMilestone.entries
     fun step(offset: Int) {
         milestone = stages[(milestone.ordinal + offset + stages.size) % stages.size]
     }
-    var day by rememberSaveable { mutableStateOf(true) }
     val names = stringArrayResource(R.array.meadow_names)
     val season = preferences.effectiveSeason
     val background = stringResource(if (day) R.string.meadow_day_description else R.string.meadow_night_description,
@@ -67,7 +74,7 @@ internal fun MeadowOptions(
         contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxSize()) {
             ScreenHeader(stringResource(R.string.meadow_options), onBack)
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll)
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Surface(shape = RoundedCornerShape(24.dp), color = Panel) {
@@ -114,6 +121,13 @@ internal fun MeadowOptions(
                     pluralStringResource(R.plurals.meadow_progress_total, previewSessions, previewSessions)
                 else stringResource(R.string.meadow_progress_hint)
                 Text(progress, color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
+                TextButton({ journal = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    .testTag("meadow:journal"), shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = Moss)) {
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = Lime)
+                    Spacer(Modifier.width(10.dp))
+                    Text(stringResource(R.string.meadow_journal), color = Cream, fontWeight = FontWeight.Bold)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(stringResource(R.string.meadow_pick), color = Cream, fontWeight = FontWeight.Bold,
                         fontSize = 21.sp, modifier = Modifier.semantics { heading() })

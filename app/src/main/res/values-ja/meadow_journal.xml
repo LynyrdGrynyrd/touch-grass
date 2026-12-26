@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">発見ノート</string>
+    <string name="meadow_hare">白い野ウサギ</string>
+    <string name="meadow_first">初めての花</string>
+    <string name="meadow_sessions">パックで完了したセッション数</string>
+    <string name="meadow_empty">パックで集中セッションを終了すると、最初の花が咲きます。</string>
+    <string name="meadow_transfer">草原を引き継ぐ</string>
+    <string name="meadow_transfer_help">新しいスマートフォンで、以前の端末のコードを入力します。引き継ぐのはセッション回数だけです。回数は多い方が残ります。</string>
+    <string name="meadow_your_code">この草原のコード</string>
+    <string name="meadow_other_code">他の端末のコード</string>
+    <string name="meadow_invalid">先頭のゼロも含めて、すべての桁を確認してください。</string>
+    <string name="meadow_review">草原をプレビュー</string>
+    <string name="meadow_local_count">この端末の回数 · %d</string>
+    <string name="meadow_restore">草原を復元</string>
+    <string name="meadow_preserved">今の草原はすでに同じかそれ以上に育っています。変更はありません。</string>
+    <string name="meadow_saved">草原を新しい端末に引き継ぎました。</string>
+</resources>

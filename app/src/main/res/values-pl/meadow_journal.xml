@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Dziennik odkryć</string>
+    <string name="meadow_hare">Biały zając</string>
+    <string name="meadow_first">Pierwszy kwiat</string>
+    <string name="meadow_sessions">Sesje ukończone za pomocą krążka</string>
+    <string name="meadow_empty">Zakończ sesję skupienia krążkiem, aby wyrósł pierwszy kwiat.</string>
+    <string name="meadow_transfer">Przenieś łąkę</string>
+    <string name="meadow_transfer_help">Na nowym telefonie wpisz kod ze starego telefonu. Przeniesiesz tylko liczbę sesji. Zachowasz wyższy wynik.</string>
+    <string name="meadow_your_code">Kod tej łąki</string>
+    <string name="meadow_other_code">Kod z innego telefonu</string>
+    <string name="meadow_invalid">Sprawdź wszystkie cyfry, w tym zera na początku.</string>
+    <string name="meadow_review">Podgląd łąki</string>
+    <string name="meadow_local_count">Na tym telefonie · %d</string>
+    <string name="meadow_restore">Przywróć łąkę</string>
+    <string name="meadow_preserved">Twoja łąka jest już co najmniej tak rozwinięta. Nic się nie zmieniło.</string>
+    <string name="meadow_saved">Twoja łąka ma nowy dom.</string>
+</resources>

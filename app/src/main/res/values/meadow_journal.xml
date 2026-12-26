@@ -1,0 +1,18 @@
+<resources>
+    <string name="meadow_journal">Discovery journal</string>
+    <string name="meadow_hare">A white hare</string>
+    <string name="meadow_first">First flower</string>
+    <string name="meadow_sessions">Completed puck sessions</string>
+    <string name="meadow_empty">Finish a focus session with your puck to grow your first flower.</string>
+    <string name="meadow_transfer">Move your meadow</string>
+    <string name="meadow_transfer_help">On the new phone, enter the code from your old phone. Only your session count travels. You keep the higher total.</string>
+    <string name="meadow_your_code">Code for this meadow</string>
+    <string name="meadow_other_code">Code from another phone</string>
+    <string name="meadow_invalid">Check every digit, including any zeros at the start.</string>
+    <string name="meadow_review">Preview meadow</string>
+    <string name="meadow_local_count">On this phone · %d</string>
+    <string name="meadow_restore">Restore meadow</string>
+    <string name="meadow_preserved">Your meadow is already as far along. Nothing changed.</string>
+    <string name="meadow_saved">Your meadow has a new home.</string>
+    <string name="meadow_number" translatable="false">#%d</string>
+</resources>

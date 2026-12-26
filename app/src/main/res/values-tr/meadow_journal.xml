@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Keşif günlüğü</string>
+    <string name="meadow_hare">Beyaz bir kır tavşanı</string>
+    <string name="meadow_first">İlk çiçek</string>
+    <string name="meadow_sessions">Diskle tamamlanan oturumlar</string>
+    <string name="meadow_empty">İlk çiçeğinin açması için bir odak oturumunu diskle bitir.</string>
+    <string name="meadow_transfer">Çayırını taşı</string>
+    <string name="meadow_transfer_help">Yeni telefonda eski telefonun kodunu gir. Yalnızca oturum sayısı taşınır. İki toplamdan yüksek olanı korunur.</string>
+    <string name="meadow_your_code">Bu çayırın kodu</string>
+    <string name="meadow_other_code">Başka bir telefonun kodu</string>
+    <string name="meadow_invalid">Baştaki sıfırlar dahil tüm rakamları kontrol et.</string>
+    <string name="meadow_review">Çayırı önizle</string>
+    <string name="meadow_local_count">Bu telefonda · %d</string>
+    <string name="meadow_restore">Çayırı geri yükle</string>
+    <string name="meadow_preserved">Çayırın zaten en az bu kadar büyümüş. Hiçbir şey değişmedi.</string>
+    <string name="meadow_saved">Çayırın yeni evine kavuştu.</string>
+</resources>

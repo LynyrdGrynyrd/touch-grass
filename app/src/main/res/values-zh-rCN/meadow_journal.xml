@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">发现日志</string>
+    <string name="meadow_hare">一只白野兔</string>
+    <string name="meadow_first">第一朵花</string>
+    <string name="meadow_sessions">用感应圆盘完成的专注次数</string>
+    <string name="meadow_empty">用感应圆盘结束一次专注，第一朵花就会绽放。</string>
+    <string name="meadow_transfer">迁移草地</string>
+    <string name="meadow_transfer_help">在新手机上输入旧手机的代码。仅迁移专注次数，保留两者中较大的数值。</string>
+    <string name="meadow_your_code">这片草地的代码</string>
+    <string name="meadow_other_code">另一部手机的代码</string>
+    <string name="meadow_invalid">请核对所有数字，包括开头的零。</string>
+    <string name="meadow_review">预览草地</string>
+    <string name="meadow_local_count">本机次数 · %d</string>
+    <string name="meadow_restore">恢复草地</string>
+    <string name="meadow_preserved">你现在的草地已经达到或超过这个阶段，没有任何变化。</string>
+    <string name="meadow_saved">你的草地有了新家。</string>
+</resources>

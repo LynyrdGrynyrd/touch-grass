@@ -37,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.andebugulin.nfcguard.ui.GrassPalette
+import java.time.LocalTime
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -71,15 +72,24 @@ internal fun PuckLandscape(
         remember(context, lifecycle, daylight, completedSessions, season) {
             !context.getSystemService(PowerManager::class.java).isPowerSaveMode
         }
+    // Read local time only on screen entry, resume or a changed count. No timer, alarm or GPS.
+    val details = remember(lifecycle, completedSessions) {
+        MeadowDetails.forVisit(completedSessions, LocalTime.now().hour)
+    }
     val milestone = MeadowMilestone.latest(completedSessions)
     val modifier = Modifier.fillMaxWidth().aspectRatio(360f / 164f).then(
-        if (!playOnEntry && milestone != null) {
-            val description = stringResource(R.string.meadow_art, stringResource(milestone.label(daylight)))
+        if (!playOnEntry && (milestone != null || details.hare)) {
+            val discovery = milestone?.let { stringResource(it.label(daylight)) }.orEmpty()
+            val visitor = if (details.hare) stringResource(R.string.meadow_hare) else ""
+            val description = stringResource(R.string.meadow_art,
+                listOf(discovery, visitor).filter { it.isNotEmpty() }.joinToString(". "))
             Modifier.semantics { contentDescription = description }
         } else Modifier
     )
     if (!moving) {
-        Canvas(modifier) { drawPuckLandscape(daylight, completedSessions, season) }
+        Canvas(modifier) {
+            drawMeadowFrame(season, if (daylight) 1f else 0f, meadowGrowth(completedSessions), 0f, details)
+        }
         return
     }
 
@@ -96,7 +106,7 @@ internal fun PuckLandscape(
         phase.snapTo(0f)
         phase.animateTo(1f, tween(MEADOW_MOTION_MILLIS, easing = LinearEasing))
     }
-    Canvas(modifier) { drawMeadowFrame(season, light.value, growth.value, phase.value) }
+    Canvas(modifier) { drawMeadowFrame(season, light.value, growth.value, phase.value, details) }
 }
 
 private class Entry(playOnEntry: Boolean) {
@@ -113,7 +123,10 @@ internal fun DrawScope.drawPuckLandscape(
 }
 
 /** Deterministic artwork on a 360 × 164 grid. Light and phase are fractions, growth is the session count. */
-internal fun DrawScope.drawMeadowFrame(season: MeadowSeason, light: Float, growth: Float, phase: Float) {
+internal fun DrawScope.drawMeadowFrame(
+    season: MeadowSeason, light: Float, growth: Float, phase: Float,
+    details: MeadowDetails = MeadowDetails.Still
+) {
     val time = if (phase > 0f && phase < 1f) phase else 0f
     val angle = time * TURN
     val wind = sin(angle * .5f) * sin(angle * 2f)
@@ -125,13 +138,18 @@ internal fun DrawScope.drawMeadowFrame(season: MeadowSeason, light: Float, growt
             if (season == MeadowSeason.WINTER) drawPeaks(colors, light)
             drawMeadow(light, colors, season)
             drawCreek(growth, light, angle)
-            drawFox(growth, light, angle)
+            if (details.hare) drawHare(light, angle)
+            if (details.hillside) {
+                translate(31f, -8f) {
+                    scale(.84f, pivot = Offset(261f, 111f)) { drawFox(growth, light, angle) }
+                }
+            } else drawFox(growth, light, angle)
             drawWeather(season, light, time)
-            drawPuck(light, wind, time)
+            drawPuck(light, wind, time, details.morning)
             drawGrass(light, colors, wind)
             drawWildflowers(growth, light, angle)
             drawMushrooms(growth, light, wind)
-            drawVisitors(season, light, angle, growth)
+            drawVisitors(season, light, angle, growth, details.dusk)
         }
     }
 }
@@ -250,7 +268,7 @@ private val side = Brush.horizontalGradient(
 )
 
 /** The edge and inset follow the same ellipse as the mark on the launcher icon. */
-private fun DrawScope.drawPuck(light: Float, wind: Float, time: Float) {
+private fun DrawScope.drawPuck(light: Float, wind: Float, time: Float, morning: Boolean) {
     val shadow = Color(0x48020E09)
     drawOval(shadow, Offset(101f, 111f), Size(160f, 34f))
     drawOval(shadow, Offset(117f, 112f), Size(126f, 28f))
@@ -269,7 +287,10 @@ private fun DrawScope.drawPuck(light: Float, wind: Float, time: Float) {
     drawOval(Color(0xFF345C36), Offset(129f, 84f), Size(102f, 26f))
     // The leaves unfurl as the light returns. Both end states are still.
     scale(scaleX = .96f + .04f * light, scaleY = .84f + .16f * light, pivot = Offset(180f, 101f)) {
-        rotate(2.8f * wind, Offset(180f, 101f)) { drawSprout() }
+        rotate(2.8f * wind, Offset(180f, 101f)) {
+            drawSprout()
+            if (morning) drawDew(time * TURN)
+        }
     }
 }
 

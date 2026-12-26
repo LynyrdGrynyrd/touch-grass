@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Diario delle scoperte</string>
+    <string name="meadow_hare">Una lepre bianca</string>
+    <string name="meadow_first">Primo fiore</string>
+    <string name="meadow_sessions">Sessioni completate con il disco</string>
+    <string name="meadow_empty">Termina una sessione con il disco per far sbocciare il primo fiore.</string>
+    <string name="meadow_transfer">Trasferisci il prato</string>
+    <string name="meadow_transfer_help">Sul nuovo telefono inserisci il codice del vecchio telefono. Si trasferisce solo il numero di sessioni. Mantieni il totale più alto.</string>
+    <string name="meadow_your_code">Codice di questo prato</string>
+    <string name="meadow_other_code">Codice da un altro telefono</string>
+    <string name="meadow_invalid">Controlla tutte le cifre, inclusi gli zeri iniziali.</string>
+    <string name="meadow_review">Anteprima del prato</string>
+    <string name="meadow_local_count">Su questo telefono · %d</string>
+    <string name="meadow_restore">Ripristina il prato</string>
+    <string name="meadow_preserved">Il tuo prato è già cresciuto altrettanto. Nessuna modifica.</string>
+    <string name="meadow_saved">Il tuo prato ha una nuova casa.</string>
+</resources>

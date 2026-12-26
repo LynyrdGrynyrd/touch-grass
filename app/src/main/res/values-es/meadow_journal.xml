@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Diario de descubrimientos</string>
+    <string name="meadow_hare">Una liebre blanca</string>
+    <string name="meadow_first">Primera flor</string>
+    <string name="meadow_sessions">Sesiones completadas con el disco</string>
+    <string name="meadow_empty">Termina una sesión con el disco para que brote tu primera flor.</string>
+    <string name="meadow_transfer">Traslada tu pradera</string>
+    <string name="meadow_transfer_help">En el teléfono nuevo, introduce el código del anterior. Solo se transfiere el número de sesiones. Se conserva el total más alto.</string>
+    <string name="meadow_your_code">Código de esta pradera</string>
+    <string name="meadow_other_code">Código de otro teléfono</string>
+    <string name="meadow_invalid">Comprueba todas las cifras, incluidos los ceros iniciales.</string>
+    <string name="meadow_review">Ver la pradera</string>
+    <string name="meadow_local_count">En este teléfono · %d</string>
+    <string name="meadow_restore">Restaurar pradera</string>
+    <string name="meadow_preserved">Tu pradera ya ha crecido igual o más. No se ha cambiado nada.</string>
+    <string name="meadow_saved">Tu pradera tiene un nuevo hogar.</string>
+</resources>

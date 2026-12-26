@@ -1,0 +1,17 @@
+<resources>
+    <string name="meadow_journal">Щоденник відкриттів</string>
+    <string name="meadow_hare">Білий заєць</string>
+    <string name="meadow_first">Перша квітка</string>
+    <string name="meadow_sessions">Сеансів завершено за допомогою шайби</string>
+    <string name="meadow_empty">Завершіть сеанс зосередження шайбою, щоб виросла перша квітка.</string>
+    <string name="meadow_transfer">Перенести луку</string>
+    <string name="meadow_transfer_help">На новому телефоні введіть код зі старого телефона. Переноситься лише кількість сеансів. Збережеться більше значення.</string>
+    <string name="meadow_your_code">Код цієї луки</string>
+    <string name="meadow_other_code">Код з іншого телефона</string>
+    <string name="meadow_invalid">Перевірте всі цифри, зокрема нулі на початку.</string>
+    <string name="meadow_review">Переглянути луку</string>
+    <string name="meadow_local_count">На цьому телефоні · %d</string>
+    <string name="meadow_restore">Відновити луку</string>
+    <string name="meadow_preserved">Ваша лука вже виросла не менше. Нічого не змінилося.</string>
+    <string name="meadow_saved">У вашої луки нова домівка.</string>
+</resources>

@@ -20,7 +20,6 @@ import com.andebugulin.nfcguard.PuckEligibility
 import com.andebugulin.nfcguard.PuckSetupLogic
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.ScheduleClock
-import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.TimeSlot
@@ -33,8 +32,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 class GuardianViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -71,13 +68,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 .coerceAtLeast(CHALLENGE_MIN_SECONDS)
 
         ensureServiceRunning()
-
-        viewModelScope.launch {
-            while (isActive) {
-                delay(5000)  // Check every 5 seconds
-                ScheduleAlarmReceiver.catchUpMissedTransitions(context)
-            }
-        }
     }
 
     private fun ensureServiceRunning() {

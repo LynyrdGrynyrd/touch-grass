@@ -69,9 +69,7 @@ fun SettingsDialog(
     var showTestChallenge by remember { mutableStateOf(false) }
     var showDurationPicker by remember { mutableStateOf(false) }
 
-    // Re-read on resume and on a slow poll: the permissions list below does
-    // its own probing, but the blocking-method readout still has to notice the
-    // accessibility switch being flipped while this dialog is open.
+    // The blocking method and the permission list refresh together on return from Settings.
     var permRefreshKey by remember { mutableStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -82,12 +80,6 @@ fun SettingsDialog(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            kotlinx.coroutines.delay(2000)
-            permRefreshKey++
-        }
     }
 
     fun exportConfig(uri: android.net.Uri, yaml: Boolean) {

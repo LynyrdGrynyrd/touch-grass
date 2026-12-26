@@ -1,12 +1,43 @@
 package com.andebugulin.nfcguard.ui
 
-import com.andebugulin.nfcguard.R
+import android.app.PendingIntent
+import android.content.Intent
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
-import com.andebugulin.nfcguard.Schedule
-import com.andebugulin.nfcguard.service.ForegroundDetectorService
+import com.andebugulin.nfcguard.service.BlockerService
+import com.andebugulin.nfcguard.service.watchFocusDeadlines
 import com.andebugulin.nfcguard.ui.home.HomeScreen
+import com.andebugulin.nfcguard.ui.home.SettingsDialog
 import com.andebugulin.nfcguard.ui.info.InfoScreen
 import com.andebugulin.nfcguard.ui.modes.ModesScreen
 import com.andebugulin.nfcguard.ui.modes.UnlockDurationDialog
@@ -14,43 +45,9 @@ import com.andebugulin.nfcguard.ui.modes.UnlockModeInfo
 import com.andebugulin.nfcguard.ui.nfc.NfcTagsScreen
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
 import com.andebugulin.nfcguard.ui.stats.StatsScreen
-
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
-import android.nfc.NfcAdapter
-import android.nfc.Tag
-import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import android.net.Uri
-import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 enum class Screen {
     HOME, PUCK_SETUP, CONTROLS, MODES, SCHEDULES, NFC_TAGS, STATS, INFO
@@ -100,6 +97,15 @@ class MainActivity : ComponentActivity() {
         // optional step inside the permission onboarding flow — not fired
         // blindly at launch, where it lands before the user knows what it's for.
 
+        // Only cover deadlines while the UI is visible and the service is absent.
+        // The service and AlarmManager own background recovery.
+        lifecycleScope.launch(Dispatchers.Default) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                BlockerService.running.collectLatest { running ->
+                    if (!running) watchFocusDeadlines(applicationContext)
+                }
+            }
+        }
         if (savedInstanceState == null) handleNfcIntent(intent)
     }
 

@@ -52,6 +52,7 @@ import kotlin.math.roundToInt
  */
 class OverlayEnforcer(
     private val context: Context,
+    private val canShow: () -> Boolean = { true },
     private val onTouch: () -> Unit
 ) : Enforcer {
 
@@ -126,6 +127,9 @@ class OverlayEnforcer(
             animating = true
             withContext(Dispatchers.Main + NonCancellable) {
                 try {
+                    // A previously queued check can reach Main after the screen
+                    // locked, focus ended or the service was destroyed.
+                    if (!canShow()) return@withContext
                     if (view != null) {
                         android.util.Log.w(TAG, "Overlay view exists, cleaning up first")
                         try { windowManager.removeView(view) } catch (e: Exception) {
@@ -149,33 +153,30 @@ class OverlayEnforcer(
         }
     }
 
+    /** The blocker obeys the user's screen timeout and stays behind the keyguard. */
+    @Suppress("DEPRECATION")
+    internal fun windowParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_FULLSCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.OPAQUE
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
     private fun show(): Boolean {
         android.util.Log.d(TAG, "SHOWING OVERLAY")
         return try {
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                else
-                    @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    @Suppress("DEPRECATION") WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                    @Suppress("DEPRECATION") WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.OPAQUE
-            )
-            params.gravity = Gravity.TOP or Gravity.START
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                params.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-
             view = createBlockerView()
             view?.apply { alpha = 0f; scaleX = 0.95f; scaleY = 0.95f }
-            windowManager.addView(view, params)
+            windowManager.addView(view, windowParams())
             view?.animate()
                 ?.alpha(1f)?.scaleX(1f)?.scaleY(1f)
                 ?.setDuration(400)

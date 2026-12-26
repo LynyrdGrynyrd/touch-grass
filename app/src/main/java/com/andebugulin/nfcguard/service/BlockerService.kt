@@ -15,18 +15,19 @@ import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.ui.MainActivity
 
 import android.app.*
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import android.content.pm.ServiceInfo
 
 class BlockerService : Service() {
@@ -42,32 +43,32 @@ class BlockerService : Service() {
     private var timedModeDeactivations = mapOf<String, Long>()
     private var timedModeReactivations = mapOf<String, Long>()
     private var modeNames = mapOf<String, String>()
-    private var lastCheckedApp: String? = null
     private var lastBlockedApp: String? = null
     private var lastBlockedSeenAt = 0L
 
-    // CRITICAL: Prevent multiple monitoring loops
-    private var monitoringJob: Job? = null
-    private val monitoringMutex = Mutex()
+    private val monitor = ForegroundMonitor()
+    private var deadlineJob: Job? = null
+
+    private val systemChanges = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Recalculate delays when the wall clock changes, or after the
+            // display wakes. The watcher checks overdue timers on startup.
+            refreshDeadlines()
+            monitor.requestCheck()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
-        isRunning = true
+        mutableRunning.value = true
         foregroundAppDetector = ForegroundAppDetector(this)
         forceCloseEnforcer = ForceCloseEnforcer(this)
-        overlayEnforcer = OverlayEnforcer(this) {
-            // User tapped the overlay — kick off a re-check so it can hide
-            // itself if the user has already navigated away.
-            monitoringJob?.let { job ->
-                if (job.isActive) {
-                    serviceScope.launch {
-                        lastCheckedApp = null
-                        checkCurrentApp()
-                    }
-                }
-            }
-        }
+        overlayEnforcer = OverlayEnforcer(
+            this,
+            canShow = { serviceScope.isActive && activeModeIds.isNotEmpty() && isScreenUsable() },
+            onTouch = monitor::requestCheck
+        )
         createNotificationChannel()
         AppLogger.log("SERVICE", "BlockerService CREATED")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -78,6 +79,27 @@ class BlockerService : Service() {
             )
         } else {
             startForeground(NOTIFICATION_ID, createNotification())
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, systemChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        serviceScope.launch {
+            monitor.run {
+                try {
+                    checkCurrentApp()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    mutableEnforcement.value = null
+                    AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
+                    true // Retry transient detector errors on the next tick.
+                }
+            }
         }
     }
 
@@ -128,8 +150,6 @@ class BlockerService : Service() {
             timedModeReactivations = (it as? java.util.HashMap<String, Long>)?.toMap() ?: emptyMap()
         }
 
-        lastCheckedApp = null
-
         // FIX: When no active modes arrive, force-hide any in-flight overlay
         // immediately. This prevents the race condition where the OLD monitoring
         // loop showed the overlay using stale blocklist data right before this
@@ -139,7 +159,8 @@ class BlockerService : Service() {
             overlayEnforcer.forceHideImmediate()
         }
 
-        startMonitoring()
+        if (deadlineJob?.isActive != true) refreshDeadlines()
+        monitor.requestCheck()
 
         // Refresh notification to reflect current mode state
         try {
@@ -161,7 +182,8 @@ class BlockerService : Service() {
         private const val NOTIFICATION_APP_LIMIT = 7
         /** Gap after which seeing the same blocked app again is a new attempt. */
         private const val ATTEMPT_GAP_MS = 5_000L
-        private var isRunning = false
+        private val mutableRunning = MutableStateFlow(false)
+        val running = mutableRunning.asStateFlow()
 
         fun start(
             context: Context,
@@ -200,7 +222,7 @@ class BlockerService : Service() {
             context.stopService(Intent(context, BlockerService::class.java))
         }
 
-        fun isRunning() = isRunning
+        fun isRunning() = running.value
     }
 
     private val powerManager by lazy {
@@ -210,53 +232,27 @@ class BlockerService : Service() {
         getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     }
 
-    private fun startMonitoring() {
-        serviceScope.launch {
-            monitoringMutex.withLock {
-                monitoringJob?.cancel()
-                monitoringJob = serviceScope.launch(Dispatchers.Default) {
-                    AppLogger.log("SERVICE", "Monitoring loop started (job=${this.hashCode()})")
-                    while (isActive) {
-                        try {
-                            checkCurrentApp()
-                        } catch (e: Exception) {
-                            mutableEnforcement.value = null
-                            AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
-                        }
-                        delay(500)
-                    }
-                }
-            }
-        }
+    private fun refreshDeadlines() {
+        deadlineJob?.cancel()
+        deadlineJob = if (powerManager.isInteractive) {
+            serviceScope.launch { watchFocusDeadlines(this@BlockerService) }
+        } else null
     }
 
     /** Enforcement only makes sense while the user can actually reach an app. */
-    private fun isScreenUsable(): Boolean =
+    internal fun isScreenUsable(): Boolean =
         powerManager.isInteractive && !keyguardManager.isKeyguardLocked
 
-    private suspend fun checkCurrentApp() {
-        if (!Settings.canDrawOverlays(this)) mutableEnforcement.value = null
-        // Issue #13: with the screen off or the keyguard up, the detector
-        // falls through to its usage-stats fallback, which reports the
-        // last-used package — usually the blocked one. Enforcing on that
-        // puts the overlay over the lock screen (it carries
-        // FLAG_SHOW_WHEN_LOCKED) and holds the display awake via
-        // FLAG_KEEP_SCREEN_ON. Nothing is reachable behind the keyguard, so
-        // there is nothing to enforce.
-        if (!isScreenUsable()) {
-            overlayEnforcer.onAllowed(currentApp = "", isLauncher = false)
-            return
-        }
-
-        // FIX: If no modes are active, nothing can possibly be blocked.
-        // Skip detection entirely to avoid the race condition where we
-        // evaluate with stale blocklist data during mode transitions.
-        if (activeModeIds.isEmpty() && blockedApps.isEmpty()) {
+    /** Return true if the next foreground check needs a 500 ms timeout. */
+    internal suspend fun checkCurrentApp(): Boolean {
+        if (activeModeIds.isEmpty() || !isScreenUsable()) {
+            // The last-used package may be blocked but there's nothing to
+            // enforce behind the keyguard. Always remove a lingering overlay.
             mutableEnforcement.value = null
-            // Still hide overlay in case one is lingering from the race
-            // (overlay can be showing even in kill mode if accessibility was off → fallback)
             overlayEnforcer.onAllowed(currentApp = "", isLauncher = false)
-            return
+            // Keep a fallback for devices that omit USER_PRESENT on unlock.
+            // SCREEN_ON and new commands explicitly wake a suspended worker.
+            return activeModeIds.isNotEmpty() && powerManager.isInteractive
         }
 
         val currentApp = foregroundAppDetector.current()
@@ -266,7 +262,7 @@ class BlockerService : Service() {
         if (currentApp == null) {
             mutableEnforcement.value = null
             android.util.Log.v("BLOCKER_SERVICE", "------  Could not determine foreground app")
-            return
+            return true
         }
 
         val modes = activeModeIds
@@ -280,8 +276,6 @@ class BlockerService : Service() {
             blockMode = blockMode
         )
         android.util.Log.d("BLOCKER_SERVICE", "---- Decision for $currentApp: $decision (launcher=$isLauncher, mode=$blockMode, inList=${blockedApps.contains(currentApp)})")
-
-        lastCheckedApp = currentApp
 
         if (decision == BlockDecider.Decision.BLOCK) {
             // Strategy:
@@ -305,9 +299,11 @@ class BlockerService : Service() {
             forceCloseEnforcer.onAllowed(currentApp, isLauncher)
             overlayEnforcer.onAllowed(currentApp, isLauncher)
         }
+        if (!serviceScope.isActive) return false
         mutableEnforcement.value = if (modes.isNotEmpty() && modes == activeModeIds &&
             rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
         ) Enforcement(modes, rule) else null
+        return true
     }
 
     /**
@@ -513,22 +509,14 @@ class BlockerService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        isRunning = false
+        mutableRunning.value = false
         mutableEnforcement.value = null
         AppLogger.log("SERVICE", "BlockerService DESTROYED")
 
-        // Cancel monitoring first
-        runBlocking {
-            monitoringMutex.withLock {
-                monitoringJob?.cancel()
-                monitoringJob = null
-            }
-        }
-
+        unregisterReceiver(systemChanges)
+        serviceScope.cancel()
         overlayEnforcer.onDestroy()
         forceCloseEnforcer.onDestroy()
-
-        serviceScope.cancel()
 
         scheduleServiceRestart()
     }

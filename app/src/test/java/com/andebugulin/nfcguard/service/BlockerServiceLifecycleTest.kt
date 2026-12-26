@@ -14,6 +14,7 @@ import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -77,8 +78,15 @@ class BlockerServiceLifecycleTest {
         putExtra("timed_mode_reactivations", HashMap(timedReactivations))
     }
 
+    private var started: ServiceController<BlockerService>? = null
+
     private fun start(intent: Intent = intentFor()): ServiceController<BlockerService> =
         Robolectric.buildService(BlockerService::class.java, intent).create().startCommand(0, 0)
+            .also { started = it }
+
+    @After fun releaseMonitor() {
+        if (BlockerService.isRunning()) started?.destroy()
+    }
 
     private fun postedNotification(): Notification =
         requireNotNull(shadowOf(notificationManager).getNotification(1)) {
@@ -94,7 +102,24 @@ class BlockerServiceLifecycleTest {
         val controller = Robolectric.buildService(BlockerService::class.java).create()
 
         assertTrue(BlockerService.isRunning())
+        assertTrue(BlockerService.running.value)
         controller.destroy()
+    }
+
+    @Test fun `the display and clock receiver follows the service lifecycle`() {
+        val actions = listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT,
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)
+        fun receivers() = shadowOf(app).registeredReceivers
+            .filter { it.intentFilter.hasAction(Intent.ACTION_SCREEN_ON) }.toSet()
+        val before = receivers()
+        val controller = Robolectric.buildService(BlockerService::class.java).create()
+        try {
+            val filter = (receivers() - before).single().intentFilter
+            for (action in actions) assertTrue("Missing $action", filter.hasAction(action))
+        } finally {
+            controller.destroy()
+        }
+        assertEquals(before, receivers())
     }
 
     @Test fun `creating the service goes to the foreground with a notification`() {
@@ -113,9 +138,9 @@ class BlockerServiceLifecycleTest {
      * silently stopping.
      */
     @Test fun `the service asks to be restarted if the system kills it`() {
-        val service = Robolectric.buildService(BlockerService::class.java, intentFor()).create().get()
-
-        val result = service.onStartCommand(intentFor(), 0, 0)
+        val controller = Robolectric.buildService(BlockerService::class.java, intentFor()).create()
+        val result = controller.get().onStartCommand(intentFor(), 0, 0)
+        controller.destroy()
 
         assertEquals(Service.START_STICKY, result)
     }
@@ -126,6 +151,7 @@ class BlockerServiceLifecycleTest {
         controller.destroy()
 
         assertFalse(BlockerService.isRunning())
+        assertFalse(BlockerService.running.value)
     }
 
     // ---------------- what the user sees ----------------

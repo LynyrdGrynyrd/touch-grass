@@ -61,8 +61,6 @@ class GuardianViewModelTest {
     }
 
     @After fun tearDown() {
-        // init starts an endless 5s polling loop on viewModelScope; leaving it
-        // alive stops the test JVM from settling.
         runCatching {
             val clear = androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("clear")
             clear.isAccessible = true

@@ -12,6 +12,7 @@ import com.andebugulin.nfcguard.testing.schedule
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,9 +39,10 @@ class ReceiversTest {
         resetAppStateRepository()
         // A receiver restart test starts with a dead service, even if Robolectric
         // reused the JVM sandbox from a test that previously created a service.
-        BlockerService::class.java.getDeclaredField("isRunning").apply {
+        BlockerService::class.java.getDeclaredField("mutableRunning").apply {
             isAccessible = true
-            setBoolean(null, false)
+            @Suppress("UNCHECKED_CAST")
+            (get(null) as MutableStateFlow<Boolean>).value = false
         }
         grantOverlayPermission()
         shadowOf(app).clearStartedServices()

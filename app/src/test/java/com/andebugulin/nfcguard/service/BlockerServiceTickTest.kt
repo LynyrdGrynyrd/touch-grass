@@ -24,8 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import kotlin.coroutines.Continuation
-import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import org.robolectric.android.controller.ServiceController
 
 /**
  * One tick of the monitoring loop: detect the foreground app, decide, enforce.
@@ -54,6 +53,8 @@ class BlockerServiceTickTest {
     private val usm: UsageStatsManager
         get() = app.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
 
+    private var controller: ServiceController<BlockerService>? = null
+
     private val blocked = "com.example.social"
     private val launcher = "com.example.launcher"
 
@@ -67,6 +68,7 @@ class BlockerServiceTickTest {
     }
 
     @After fun tearDown() {
+        controller?.destroy()
         setDetectorState("isRunning", false)
     }
 
@@ -105,35 +107,24 @@ class BlockerServiceTickTest {
             putExtra("timed_mode_reactivations", HashMap<String, Long>())
         }
         val controller = Robolectric.buildService(BlockerService::class.java, intent)
-            .create().startCommand(0, 0)
+            .create().startCommand(0, 0).also { this.controller = it }
         drainStartedActivities()   // the loop may already have ticked
         return controller.get()
     }
 
     /**
-     * Runs one tick.
-     *
-     * `checkCurrentApp` is a private suspend function; bridging its raw
-     * continuation calls it without dragging in kotlin-reflect and without
-     * waiting on the real 500ms loop.
-     *
-     * It runs on a worker with a deadline rather than inline, because one path
+     * Run one tick on a worker with a deadline, because one path
      * *can* deadlock: raising the overlay dispatches to `Dispatchers.Main`, and
      * a paused Robolectric looper can never drain that while the test thread is
      * blocked. A deadline turns that into a named failure in five seconds
      * instead of a suite that hangs until the build times out.
      */
-    private fun tick(service: BlockerService) {
-        val method = BlockerService::class.java
-            .getDeclaredMethod("checkCurrentApp", Continuation::class.java)
-            .apply { isAccessible = true }
+    private fun tick(service: BlockerService): Boolean {
         var failure: Throwable? = null
+        var shouldPoll: Boolean? = null
         val worker = Thread {
             try {
-                runBlocking {
-                    suspendCoroutineUninterceptedOrReturn<Any?> { cont -> method.invoke(service, cont) }
-                    Unit
-                }
+                shouldPoll = runBlocking { service.checkCurrentApp() }
             } catch (t: Throwable) {
                 failure = t
             }
@@ -145,6 +136,7 @@ class BlockerServiceTickTest {
                 "which a paused Robolectric looper cannot drain"
         }
         failure?.let { throw it }
+        return requireNotNull(shouldPoll)
     }
 
     /** A force-close sends HOME; the overlay does not. That is the observable difference. */
@@ -302,7 +294,7 @@ class BlockerServiceTickTest {
         accessibilityReports(blocked)
         screen(interactive = false, locked = false)
 
-        tick(service)
+        assertFalse("screen-off must suspend periodic checks", tick(service))
 
         assertFalse(sentHome())
         assertFalse(overlayShowing(service))
@@ -313,7 +305,7 @@ class BlockerServiceTickTest {
         accessibilityReports(blocked)
         screen(interactive = true, locked = true)
 
-        tick(service)
+        assertTrue("while awake keep a fallback for missed unlock events", tick(service))
 
         assertFalse(sentHome())
     }
@@ -327,7 +319,7 @@ class BlockerServiceTickTest {
         val service = service(blockedApps = emptySet(), activeModeIds = emptySet())
         accessibilityReports(blocked)
 
-        tick(service)
+        assertFalse("waiting for a schedule must suspend periodic checks", tick(service))
 
         assertFalse(sentHome())
         assertFalse(overlayShowing(service))

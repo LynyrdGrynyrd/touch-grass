@@ -17,8 +17,8 @@ import org.junit.Test
 /**
  * Preflight: asserts the device is actually in the state the rest of the
  * instrumented suite assumes. A failure here means the harness is
- * misconfigured, not that the app is broken — so it runs first and reports
- * precisely which grant is missing.
+ * misconfigured. Run this class separately for diagnostics since JUnit
+ * does not guarantee it will run before the other suites.
  */
 class EnvironmentTest {
 
@@ -53,7 +53,7 @@ class EnvironmentTest {
 
     @Test fun accessibilityServiceIsEnabled() {
         assertTrue(
-            "enable NFCGUARD in Settings > Accessibility",
+            "enable Touch Grass in Settings > Accessibility",
             ForegroundDetectorService.isEnabled(context)
         )
     }

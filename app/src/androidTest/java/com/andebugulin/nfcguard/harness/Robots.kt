@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.test.espresso.Espresso
+import androidx.test.platform.app.InstrumentationRegistry
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.modes.AppInfo
 
@@ -158,7 +160,7 @@ abstract class Robot(protected val compose: ComposeTestRule) {
 }
 
 class HomeRobot(compose: ComposeTestRule) : Robot(compose) {
-    fun assertOnHome() = apply { assertVisible("Touch Grass") }
+    fun assertOnHome() = apply { assertTagPresent("tg_controls") }
     private fun goToControls() {
         if (compose.onAllNodes(hasTestTag("tg_controls")).fetchSemanticsNodes().isNotEmpty()) {
             tapTag("tg_controls")
@@ -463,8 +465,15 @@ class NfcTagsRobot(compose: ComposeTestRule) : Robot(compose) {
     fun cancelLinks() = apply { tapTag(TestTags.NfcTags.LINK_CANCEL) }
 
     /** The card lists what the tag opens, or says it opens nothing. */
-    fun assertUnlocks(modeName: String) = apply { assertVisible(modeName.uppercase()) }
-    fun assertUnlocksNothing() = apply { assertVisible("UNLOCKS NOTHING YET") }
+    fun assertUnlocks(modeName: String) = apply {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertVisible(context.getString(R.string.tg_tag_unlock_mode, modeName))
+    }
+
+    fun assertUnlocksNothing() = apply {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertVisible(context.getString(R.string.tg_tag_not_linked))
+    }
 }
 
 class UnlockDialogRobot(compose: ComposeTestRule) : Robot(compose) {

@@ -1,86 +1,82 @@
 package com.andebugulin.nfcguard
 
-import android.content.Context
+import android.app.UiAutomation
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.andebugulin.nfcguard.service.OverlayEnforcer
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 /**
- * The overlay is the enforcement path when accessibility is off, and it is
- * the one piece Robolectric cannot exercise: it adds a real
- * TYPE_APPLICATION_OVERLAY window through WindowManager.
- *
- * These tests assert it can be shown and torn down repeatedly without
- * leaking a window or throwing — the failure mode users report as "the block
- * screen got stuck".
+ * Observe the actual application overlay. OverlayEnforcer catches addView
+ * failures, so returning normally from block() alone cannot prove the user
+ * saw a window. Query from the instrumentation thread so the UI can draw.
  */
 class OverlayEnforcerInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val automation = Configurator.getInstance()
+    private val previousFlags = automation.uiAutomationFlags
+    private val device by lazy { UiDevice.getInstance(instrumentation) }
+    private val openApp = By.pkg(context.packageName).text(context.getString(R.string.tg_block_open))
+    private val enforcer = OverlayEnforcer(context) { }
 
-    private val context: Context
-        get() = InstrumentationRegistry.getInstrumentation().targetContext
-
-    private var enforcer: OverlayEnforcer? = null
-
-    /**
-     * Run a suspending enforcer call ON the main dispatcher without blocking
-     * it. `runBlocking` inside `runOnMainSync` deadlocks: the overlay's
-     * show/hide animations post their completion callbacks to the main
-     * looper, which a blocked main thread can never drain.
-     */
-    private fun onMain(timeoutSec: Long = 10, body: suspend () -> Unit) {
-        val latch = CountDownLatch(1)
-        CoroutineScope(Dispatchers.Main).launch {
-            try { body() } finally { latch.countDown() }
-        }
-        assertTrue("main-thread work timed out", latch.await(timeoutSec, TimeUnit.SECONDS))
+    @Before fun setUp() {
+        // UI Automator otherwise disconnects accessibility services, including
+        // the Touch Grass detector exercised elsewhere in the same suite.
+        automation.setUiAutomationFlags(previousFlags or UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
     }
 
-    private fun newEnforcer(): OverlayEnforcer =
-        OverlayEnforcer(context) { /* onTouch */ }.also { enforcer = it }
+    private fun show() {
+        runBlocking(Dispatchers.Main) { enforcer.block("com.example.blocked") }
+        assertTrue(
+            "Overlay did not appear. Check Display over other apps.",
+            device.wait(Until.hasObject(openApp), 5_000)
+        )
+    }
+
+    private fun assertHidden() {
+        assertTrue("The overlay is still visible", device.wait(Until.gone(openApp), 5_000))
+    }
 
     @After fun tearDown() {
-        val e = enforcer ?: return
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { e.onDestroy() }
-        enforcer = null
+        try {
+            instrumentation.runOnMainSync { enforcer.onDestroy() }
+        } finally {
+            automation.setUiAutomationFlags(previousFlags)
+        }
     }
 
-    @Test fun showingAndHidingTheOverlayDoesNotThrow() {
-        val e = newEnforcer()
-        onMain {
-            e.block("com.example.blocked")
-            e.onAllowed("com.example.allowed", isLauncher = false)
-        }
-        assertTrue("completed a full show/hide cycle", true)
+    @Test fun showingAndHidingTheOverlay() {
+        show()
+        runBlocking(Dispatchers.Main) { enforcer.onAllowed("com.example.allowed", isLauncher = false) }
+        assertHidden()
     }
 
     @Test fun blockingTwiceIsIdempotent() {
-        val e = newEnforcer()
-        onMain {
-            e.block("com.example.blocked")
-            e.block("com.example.blocked")
-        }
-        // A second add of the same view would throw IllegalStateException.
-        assertTrue(true)
+        show()
+        show()
+        assertEquals("Only one overlay may be attached", 1, device.findObjects(openApp).size)
+        instrumentation.runOnMainSync { enforcer.forceHideImmediate() }
+        assertHidden()
     }
 
     @Test fun forceHideImmediateIsSafeWhenNothingIsShowing() {
-        val e = newEnforcer()
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { e.forceHideImmediate() }
-        assertTrue(true)
+        instrumentation.runOnMainSync { enforcer.forceHideImmediate() }
+        assertHidden()
     }
 
     @Test fun onDestroyAfterBlockRemovesTheWindow() {
-        val e = newEnforcer()
-        onMain { e.block("com.example.blocked") }
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { e.onDestroy() }
-        enforcer = null
-        assertTrue(true)
+        show()
+        instrumentation.runOnMainSync { enforcer.onDestroy() }
+        assertHidden()
     }
 }

@@ -1,23 +1,5 @@
 package com.andebugulin.nfcguard.ui.modes
 
-import com.andebugulin.nfcguard.ui.formatDuration
-import androidx.compose.ui.res.pluralStringResource
-import com.andebugulin.nfcguard.R
-import androidx.compose.ui.res.stringResource
-import com.andebugulin.nfcguard.BlockDecider
-import com.andebugulin.nfcguard.BlockMode
-import com.andebugulin.nfcguard.Mode
-import com.andebugulin.nfcguard.PuckEligibility
-import com.andebugulin.nfcguard.NfcTag
-import com.andebugulin.nfcguard.ui.GrassPalette.Night
-import com.andebugulin.nfcguard.ui.GrassPalette.Panel
-import com.andebugulin.nfcguard.ui.GrassPalette.Moss
-import com.andebugulin.nfcguard.ui.GrassPalette.Lime
-import com.andebugulin.nfcguard.ui.GrassPalette.Cream
-import com.andebugulin.nfcguard.ui.GrassPalette.Fog
-import com.andebugulin.nfcguard.ui.GuardianTheme
-import com.andebugulin.nfcguard.ui.TestTags
-
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -27,12 +9,12 @@ import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -40,29 +22,45 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.andebugulin.nfcguard.ui.components.FitText
+import com.andebugulin.nfcguard.BlockDecider
+import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.NfcTag
+import com.andebugulin.nfcguard.PuckEligibility
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ui.GrassPalette.Cream
+import com.andebugulin.nfcguard.ui.GrassPalette.Fog
+import com.andebugulin.nfcguard.ui.GrassPalette.Lime
+import com.andebugulin.nfcguard.ui.GrassPalette.Moss
+import com.andebugulin.nfcguard.ui.GrassPalette.Night
+import com.andebugulin.nfcguard.ui.GrassPalette.Panel
+import com.andebugulin.nfcguard.ui.GuardianTheme
+import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.components.AdaptiveRow
+import com.andebugulin.nfcguard.ui.components.FitText
+import com.andebugulin.nfcguard.ui.components.GuardianDialog
+import com.andebugulin.nfcguard.ui.components.GuardianType
+import com.andebugulin.nfcguard.ui.components.ScreenHeader
+import com.andebugulin.nfcguard.ui.components.SelectableOption
+import com.andebugulin.nfcguard.ui.formatDuration
+import com.andebugulin.nfcguard.ui.nfc.NfcTagRegistrationDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.andebugulin.nfcguard.ui.components.ScreenHeader
-import com.andebugulin.nfcguard.ui.components.GuardianType
-import com.andebugulin.nfcguard.ui.components.SelectableOption
-import com.andebugulin.nfcguard.ui.components.GuardianDialog
-import androidx.compose.material.icons.filled.Nfc
-import com.andebugulin.nfcguard.ui.nfc.NfcTagRegistrationDialog
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
 
 // Critical-apps list lives in BlockDecider — the picker filters using the
 // same set the service uses to allow, so the two can never drift.
@@ -82,13 +80,13 @@ fun ModeEditorScreen(
     onRegisterTag: (String, String) -> Boolean = { _, _ -> false }
 ) {
     val context = LocalContext.current
-    var selectedApps by remember { mutableStateOf(mode.blockedApps.toSet()) }
-    var blockMode by remember { mutableStateOf(mode.blockMode) }
-    var selectedNfcTagIds by remember { mutableStateOf(mode.effectiveNfcTagIds.toSet()) }
-    var tagUnlockLimits by remember { mutableStateOf(mode.tagUnlockLimits) }
-    var tapToToggle by rememberSaveable { mutableStateOf(mode.tapToToggle) }
+    var selectedApps by rememberSaveable(mode.id) { mutableStateOf(mode.blockedApps.toSet()) }
+    var blockMode by rememberSaveable(mode.id) { mutableStateOf(mode.blockMode) }
+    var selectedNfcTagIds by rememberSaveable(mode.id) { mutableStateOf(mode.effectiveNfcTagIds.toSet()) }
+    var tagUnlockLimits by rememberSaveable(mode.id) { mutableStateOf(mode.tagUnlockLimits) }
+    var tapToToggle by rememberSaveable(mode.id) { mutableStateOf(mode.tapToToggle) }
     var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable(mode.id) { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
 
     var tagToConfigureLimit by remember { mutableStateOf<String?>(null) } // tagId or "ANY"
@@ -97,8 +95,8 @@ fun ModeEditorScreen(
     // Registering a tag from here. Wanting a tag mid-edit used to be a dead
     // end: the only register button lived on the NFC Tags screen, so the user
     // had to abandon the editor and come back.
-    var showTagRegistration by remember { mutableStateOf(false) }
-    var pendingTagId by remember { mutableStateOf<String?>(null) }
+    var showTagRegistration by rememberSaveable(mode.id) { mutableStateOf(false) }
+    var pendingTagId by rememberSaveable(mode.id) { mutableStateOf<String?>(null) }
     val canRegisterTags = scannedNfcTagId != null && nfcRegistrationMode != null
 
     // The same handshake NfcTagsScreen uses: while our dialog is open the
@@ -124,7 +122,7 @@ fun ModeEditorScreen(
     LaunchedEffect(Unit) {
         isLoading = true
         withContext(Dispatchers.IO) {
-            val apps = loadInstalledApps(context).sortedBy { it.appName }
+            val apps = loadInstalledApps(context).sortedBy { it.appName.lowercase() }
             withContext(Dispatchers.Main) {
                 installedApps = apps
                 isLoading = false
@@ -139,9 +137,20 @@ fun ModeEditorScreen(
         }
     }
 
-    val filteredApps = remember(installedApps, searchQuery) {
-        if (searchQuery.isEmpty()) installedApps
-        else installedApps.filter { it.appName.contains(searchQuery, ignoreCase = true) }
+    var selectedOnly by rememberSaveable(mode.id) { mutableStateOf(false) }
+    val filteredApps = remember(installedApps, searchQuery, selectedOnly, selectedApps) {
+        val query = searchQuery.trim()
+        installedApps.filter {
+            (!selectedOnly || it.packageName in selectedApps) && it.appName.contains(query, ignoreCase = true)
+        }
+    }
+    // Imported modes can contain apps absent on this device. Make those
+    // entries removable, without silently dropping them during a routine save.
+    val missingApps = remember(installedApps, selectedApps, selectedOnly, searchQuery) {
+        if (!selectedOnly) emptyList() else {
+            val known = installedApps.mapTo(hashSetOf()) { it.packageName }
+            selectedApps.filter { it !in known && it.contains(searchQuery.trim(), ignoreCase = true) }
+        }
     }
 
     // FIX #8: Count how many OTHER modes use each NFC tag (excluding the current mode being edited)
@@ -155,13 +164,13 @@ fun ModeEditorScreen(
         counts
     }
 
-    // Check if there's any way to permanently unlock (any selected tag has null limit)
-    val hasPermanentUnlockWay = selectedNfcTagIds.any { tagId -> tagUnlockLimits[tagId] == null }
-
     val draft = mode.copy(
         nfcTagId = null, nfcTagIds = selectedNfcTagIds.toList(),
         tagUnlockLimits = tagUnlockLimits, tapToToggle = tapToToggle
     )
+    // A tag with no explicit limit inherits the wildcard cap, even when
+    // the wildcard is no longer selected. Use the same rule as NFC dispatch.
+    val hasPermanentUnlockWay = selectedNfcTagIds.any { draft.getLimitForTag(it) == null }
     val toggleIssue = when (PuckEligibility.issue(draft, allModes, availableNfcTags, isScheduled)) {
         PuckEligibility.Issue.SCHEDULED -> R.string.tg_toggle_scheduled
         PuckEligibility.Issue.PICK_ONE_REGISTERED_TAG -> R.string.tg_toggle_pick_one
@@ -171,11 +180,11 @@ fun ModeEditorScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.systemBars)) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 560.dp).fillMaxSize()) {
             // Top bar. Smaller than the other screens' 24sp because mode
             // names can be long.
             ScreenHeader(
-                title = mode.name.uppercase(),
+                title = mode.name,
                 onBack = onBack,
                 titleFontSize = 18.sp
             ) {
@@ -189,7 +198,7 @@ fun ModeEditorScreen(
                         }
                     },
                     enabled = selectedApps.isNotEmpty() && toggleIssue == null,
-                    modifier = Modifier.testTag(TestTags.ModeEditor.SAVE),
+                    modifier = Modifier.testTag(TestTags.ModeEditor.SAVE).heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Lime,
                         contentColor = Night,
@@ -198,91 +207,51 @@ fun ModeEditorScreen(
                     ),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text(stringResource(R.string.modes_save), fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(actionLabel(R.string.modes_save), fontWeight = FontWeight.Bold)
                 }
             }
 
             LazyColumn(
                 Modifier.weight(1f).imePadding().testTag(TestTags.ModeEditor.LIST),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item("app-policy") {
-                    Column {
-                        // FIX #5: Show hint when no apps selected
-                        if (selectedApps.isEmpty()) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    ,
-                                shape = RoundedCornerShape(14.dp),
-                                color = GuardianTheme.WarningBackground
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(20.dp))
+                                .selectableGroup().padding(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            for (option in listOf(BlockMode.BLOCK_SELECTED, BlockMode.ALLOW_SELECTED)) {
+                                val chosen = blockMode == option
+                                val label = if (option == BlockMode.BLOCK_SELECTED) R.string.modes_block else R.string.modes_allow_only
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 48.dp)
+                                        .background(if (chosen) Lime else Panel, RoundedCornerShape(16.dp))
+                                        .selectable(selected = chosen, role = Role.RadioButton, onClick = { blockMode = option })
+                                        .padding(8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        Icons.Default.Info,
-                                        contentDescription = null,
-                                        tint = GuardianTheme.Warning,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        stringResource(R.string.modes_select_at_least_one_app),
-                                        fontSize = 11.sp,
-                                        color = GuardianTheme.Warning,
-                                        letterSpacing = 0.5.sp
-                                    )
+                                    Text(actionLabel(label), color = if (chosen) Night else Cream, fontSize = 15.sp,
+                                        lineHeight = 20.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
                         }
-
-                        // Block mode selector
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                ,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Button(
-                                onClick = { blockMode = BlockMode.BLOCK_SELECTED },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (blockMode == BlockMode.BLOCK_SELECTED) Lime else Panel,
-                                    contentColor = if (blockMode == BlockMode.BLOCK_SELECTED) Night else Cream
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(stringResource(R.string.modes_block), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            }
-                            Button(
-                                onClick = { blockMode = BlockMode.ALLOW_SELECTED },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (blockMode == BlockMode.ALLOW_SELECTED) Lime else Panel,
-                                    contentColor = if (blockMode == BlockMode.ALLOW_SELECTED) Night else Cream
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(stringResource(R.string.modes_allow_only), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                            }
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
+                        Text(
+                            stringResource(if (blockMode == BlockMode.BLOCK_SELECTED) R.string.mode_block_explainer
+                                else R.string.mode_allow_explainer),
+                            color = Fog, fontSize = 15.sp, lineHeight = 20.sp,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        )
                     }
                 }
                 item("nfc-pairing") {
                     Column {
                         // NFC Tag Selector
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                ,
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(22.dp),
                             color = Panel
                         ) {
                             Column(Modifier.padding(16.dp)) {
@@ -298,14 +267,11 @@ fun ModeEditorScreen(
                                     )
                                     Text(
                                         stringResource(R.string.modes_nfc_tag_lock),
-                                        style = GuardianType.Title,
-                                        fontSize = 12.sp,
-                                        color = GuardianTheme.TextPrimary
+                                        fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Cream,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Text(
-                                        stringResource(R.string.modes_optional),
-                                        style = GuardianType.Meta,
-                                        color = GuardianTheme.TextTertiary
+                                    if (!tapToToggle) Text(
+                                        actionLabel(R.string.modes_optional), fontSize = 13.sp, color = Fog
                                     )
                                 }
 
@@ -339,13 +305,12 @@ fun ModeEditorScreen(
                                 }
                                 Text(
                                     stringResource(if (tapToToggle) R.string.touch_grass_toggle_help else R.string.tg_unlock_only_help),
-                                    style = GuardianType.Meta,
-                                    color = Fog
+                                    fontSize = 14.sp, lineHeight = 19.sp, color = Fog
                                 )
                                 Spacer(Modifier.height(12.dp))
 
                                 toggleIssue?.let { issue ->
-                                    Text(stringResource(issue), style = GuardianType.Meta,
+                                    Text(stringResource(issue), fontSize = 14.sp, lineHeight = 19.sp,
                                         color = GuardianTheme.Warning)
                                     Spacer(Modifier.height(8.dp))
                                 }
@@ -378,9 +343,9 @@ fun ModeEditorScreen(
                                         val isSelected = selectedNfcTagIds.contains(tag.id)
 
                                         TagLimitItem(
-                                            name = tag.name.uppercase(),
+                                            name = tag.name,
                                             isSelected = isSelected,
-                                            limitMinutes = tagUnlockLimits[tag.id],
+                                            limitMinutes = draft.getLimitForTag(tag.id),
                                             tagId = tag.id,
                                             usageCount = usageCount,
                                             onToggle = {
@@ -413,8 +378,7 @@ fun ModeEditorScreen(
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             stringResource(if (tapToToggle) R.string.tg_pair_for_mode else R.string.modes_register_new_tag),
-                                            style = GuardianType.Label,
-                                            color = Lime
+                                            fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = Lime
                                         )
                                     }
                                 }
@@ -424,91 +388,76 @@ fun ModeEditorScreen(
                     }
                 }
                 item("app-search") {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = {
-                            Text(stringResource(R.string.modes_search_apps), color = Fog)
-                        },
-                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Lime) },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Panel,
-                            unfocusedContainerColor = Panel,
-                            focusedIndicatorColor = Lime,
-                            unfocusedIndicatorColor = Fog,
-                            cursorColor = Lime,
-                            focusedTextColor = Cream,
-                            unfocusedTextColor = Cream
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag(TestTags.ModeEditor.SEARCH)
-                    )
-                }
-                if (isLoading) {
-                    item("loading") { Text(stringResource(R.string.modes_loading), color = Fog) }
-                } else {
-                    // Selected apps section at top
-                    if (selectedApps.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    stringResource(R.string.editor_selected_count, selectedApps.size),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GuardianTheme.TextSecondary,
-                                    letterSpacing = 1.sp,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
-
-                                // Show selected apps
-                                selectedApps.forEach { packageName ->
-                                    val app = filteredApps.find { it.packageName == packageName }
-                                    if (app != null) {
-                                        AppItem(
-                                            app = app,
-                                            isSelected = true,
-                                            onToggle = {
-                                                selectedApps = selectedApps - packageName
-                                            }
-                                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = searchQuery, onValueChange = { searchQuery = it }, singleLine = true,
+                            label = { Text(stringResource(R.string.tg_find_apps)) },
+                            leadingIcon = { Icon(Icons.Default.Search, null, tint = Lime) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Default.Close, stringResource(R.string.tg_clear_search))
                                     }
                                 }
-
-                                // Separator
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
-                                    color = GuardianTheme.BackgroundSurface,
-                                    shape = RoundedCornerShape(14.dp)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().testTag(TestTags.ModeEditor.SEARCH)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.selectableGroup()) {
+                            for (only in listOf(false, true)) {
+                                val chosen = selectedOnly == only
+                                val text = if (only) stringResource(R.string.mode_selected_filter, selectedApps.size)
+                                    else stringResource(R.string.mode_all_filter)
+                                Box(
+                                    Modifier.weight(1f).heightIn(min = 48.dp)
+                                        .background(if (chosen) Moss else Night, RoundedCornerShape(14.dp))
+                                        .selectable(chosen, role = Role.Tab, onClick = { selectedOnly = only })
+                                        .padding(8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        stringResource(R.string.modes_all_apps),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = GuardianTheme.TextTertiary,
-                                        letterSpacing = 1.sp,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
+                                    Text(text, fontSize = 14.sp, lineHeight = 18.sp,
+                                        color = if (chosen) Lime else Fog, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
+                        if (selectedApps.isEmpty() && !selectedOnly) {
+                            Text(stringResource(R.string.modes_select_at_least_one_app),
+                                color = GuardianTheme.Warning, fontSize = 14.sp, lineHeight = 19.sp)
+                        }
                     }
-
-                    // All apps (in original order, with selection indicator)
-                    items(filteredApps.size, key = { "app:" + filteredApps[it].packageName }) { index ->
-                        AppItem(
-                            app = filteredApps[index],
-                            isSelected = selectedApps.contains(filteredApps[index].packageName),
-                            onToggle = {
-                                val pkg = filteredApps[index].packageName
-                                selectedApps = if (selectedApps.contains(pkg)) {
-                                    selectedApps - pkg
-                                } else {
-                                    selectedApps + pkg
-                                }
+                }
+                if (isLoading) {
+                    item("loading") { Text(stringResource(R.string.tg_loading_apps), color = Fog) }
+                } else {
+                    if (filteredApps.isEmpty() && missingApps.isEmpty()) {
+                        item("no-results") {
+                            val message = if (selectedOnly && selectedApps.isEmpty()) R.string.mode_no_selected else R.string.mode_no_results
+                            Text(stringResource(message), color = Fog, modifier = Modifier.padding(vertical = 16.dp))
+                        }
+                    }
+                    items(filteredApps, key = { "app:" + it.packageName }) { app ->
+                        val pkg = app.packageName
+                        AppItem(app, pkg in selectedApps) {
+                            selectedApps = if (pkg in selectedApps) selectedApps - pkg else selectedApps + pkg
+                        }
+                    }
+                    items(missingApps, key = { "missing:$it" }) { pkg ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                .background(Panel, RoundedCornerShape(16.dp)).padding(start = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pkg, color = Cream, fontSize = 14.sp)
+                                Text(stringResource(R.string.mode_unavailable), color = Fog, fontSize = 13.sp)
                             }
-                        )
+                            IconButton(
+                                onClick = { selectedApps = selectedApps - pkg },
+                                modifier = Modifier.testTag("mode:remove:$pkg")
+                            ) {
+                                Icon(Icons.Default.Close, actionLabel(R.string.modes_delete), tint = Fog)
+                            }
+                        }
                     }
                 }
             }
@@ -527,8 +476,7 @@ fun ModeEditorScreen(
             },
             onSave = { tagId, name ->
                 if (onRegisterTag(tagId, name)) {
-                    // Select it straight away — the user asked for it while
-                    // configuring this mode, so linking it is the whole point.
+                    // Select a newly registered tag immediately.
                     selectedNfcTagIds = if (tapToToggle) setOf(tagId) else selectedNfcTagIds + tagId
                 }
                 showTagRegistration = false
@@ -539,7 +487,7 @@ fun ModeEditorScreen(
 
     tagToConfigureLimit?.let { tagId ->
         TagLimitConfigDialog(
-            currentLimit = tagUnlockLimits[tagId],
+            currentLimit = draft.getLimitForTag(tagId),
             onDismiss = { tagToConfigureLimit = null },
             onConfirm = { limit ->
                 tagUnlockLimits = tagUnlockLimits + (tagId to limit)
@@ -631,7 +579,7 @@ fun TagLimitItem(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) Lime else Night,
-        modifier = Modifier.fillMaxWidth().testTag(TestTags.ModeEditor.tagRow(tagId))
+        modifier = Modifier.fillMaxWidth()
     ) {
         // The limit chip drops under the name on a narrow screen instead of
         // squeezing "ANY OTHER NFC TAG" to one word per line.
@@ -639,13 +587,15 @@ fun TagLimitItem(
             modifier = Modifier.fillMaxWidth(),
             minMainWidth = 160.dp,
             spacing = 0.dp,
-            stackedIndent = 44.dp,
+            stackedIndent = 0.dp,
             main = {
                 // Left part: Check + Name (Toggles selection)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onToggle() }
+                        .heightIn(min = 48.dp)
+                        .testTag(TestTags.ModeEditor.tagRow(tagId))
+                        .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onToggle() })
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -659,7 +609,7 @@ fun TagLimitItem(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             name,
-                            fontSize = 11.sp,
+                            fontSize = 14.sp, lineHeight = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isSelected) Night else Cream,
                             letterSpacing = 1.sp
@@ -667,7 +617,7 @@ fun TagLimitItem(
                         if (usageCount > 0) {
                             Text(
                                 pluralStringResource(R.plurals.editor_used_by_other_modes, usageCount, usageCount),
-                                fontSize = 9.sp,
+                                fontSize = 12.sp,
                                 color = if (isSelected) GuardianTheme.HighlightAccentEmphasized else GuardianTheme.HighlightAccent,
                                 letterSpacing = 0.5.sp
                             )
@@ -679,12 +629,12 @@ fun TagLimitItem(
                 // Right part: Duration (Configure max limit)
                 Surface(
                     onClick = onConfigureLimit,
-                    modifier = Modifier.testTag(TestTags.ModeEditor.tagLimit(tagId)),
-                    color = Color.Black,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag(TestTags.ModeEditor.tagLimit(tagId)),
+                    color = Moss,
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -696,7 +646,7 @@ fun TagLimitItem(
                         )
                         Text(
                             if (limitMinutes == null) stringResource(R.string.modes_permanent) else formatDuration(limitMinutes),
-                            fontSize = 9.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             letterSpacing = 1.sp
@@ -802,38 +752,20 @@ private fun LimitField(
 fun AppItem(app: AppInfo, isSelected: Boolean, onToggle: () -> Unit) {
     val imageBitmap = remember(app.packageName) { app.icon.asImageBitmap() }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().testTag(TestTags.ModeEditor.appRow(app.packageName)),
-        shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) Lime else Panel,
-        onClick = onToggle
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .background(if (isSelected) Moss else Panel, RoundedCornerShape(18.dp))
+            .testTag(TestTags.ModeEditor.appRow(app.packageName))
+            .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Image(
-                bitmap = imageBitmap,
-                contentDescription = null,
-                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(0.dp))
-            )
-            Spacer(Modifier.width(16.dp))
-            Text(
-                app.appName.uppercase(),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) Night else Cream,
-                letterSpacing = 1.sp,
-                modifier = Modifier.weight(1f)
-            )
-            if (isSelected) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = Color.Black
-                )
-            }
-        }
+        Image(bitmap = imageBitmap, contentDescription = null, modifier = Modifier.size(32.dp))
+        Text(app.appName, fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium,
+            color = Cream, modifier = Modifier.weight(1f))
+        Checkbox(isSelected, onCheckedChange = null,
+            colors = CheckboxDefaults.colors(checkedColor = Lime, checkmarkColor = Night, uncheckedColor = Fog))
     }
 }
 
@@ -850,11 +782,7 @@ fun loadInstalledApps(context: Context): List<AppInfo> {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
 
-        val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            android.content.pm.PackageManager.MATCH_ALL
-        } else {
-            android.content.pm.PackageManager.GET_META_DATA
-        }
+        val flags = android.content.pm.PackageManager.MATCH_ALL
 
         val resolveInfos = pm.queryIntentActivities(intent, flags)
 
@@ -863,7 +791,7 @@ fun loadInstalledApps(context: Context): List<AppInfo> {
                 val packageName = resolveInfo.activityInfo?.packageName ?: return@mapNotNull null
 
                 // Filter out critical system apps - they should never be selectable
-                if (CRITICAL_SYSTEM_APPS.contains(packageName)) {
+                if (packageName == context.packageName || packageName in CRITICAL_SYSTEM_APPS) {
                     return@mapNotNull null
                 }
 

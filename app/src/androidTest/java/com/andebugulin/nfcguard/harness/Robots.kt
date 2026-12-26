@@ -175,7 +175,7 @@ class HomeRobot(compose: ComposeTestRule) : Robot(compose) {
 
 class ModesRobot(compose: ComposeTestRule) : Robot(compose) {
     fun assertOnModes() = apply { assertVisible("MODES") }
-    fun assertModeListed(name: String) = apply { assertVisible(name.uppercase()) }
+    fun assertModeListed(name: String) = apply { assertVisible(name) }
 
     /** One handle covers both the empty-state and in-list add buttons. */
     fun openAddDialog() = apply { tapTag(TestTags.Modes.ADD) }
@@ -251,6 +251,7 @@ class ModeEditorRobot(compose: ComposeTestRule) : Robot(compose) {
     fun save() = apply { tapTag(TestTags.ModeEditor.SAVE) }
 
     fun assertTagLimit(tagId: String, shown: String) = apply {
+        reveal(TestTags.ModeEditor.tagLimit(tagId))
         assertTagPresent(TestTags.ModeEditor.tagLimit(tagId))
         assertPresent(shown)
     }
@@ -276,7 +277,10 @@ class ModeEditorRobot(compose: ComposeTestRule) : Robot(compose) {
         assertVisible("TAP NFC TAG")
     }
 
-    fun assertCanRegisterTags() = apply { assertTagPresent(TestTags.ModeEditor.REGISTER_TAG) }
+    fun assertCanRegisterTags() = apply {
+        reveal(TestTags.ModeEditor.REGISTER_TAG)
+        assertTagEnabled(TestTags.ModeEditor.REGISTER_TAG)
+    }
 
     /** SAVE warns first when every selected tag is capped. */
     fun assertNoPermanentUnlockWarning() = apply { assertVisible("NO PERMANENT UNLOCK") }

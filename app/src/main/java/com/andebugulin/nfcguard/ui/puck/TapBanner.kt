@@ -1,6 +1,10 @@
 package com.andebugulin.nfcguard.ui.puck
 
 import android.os.Build
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.view.accessibility.AccessibilityManager
+import kotlinx.coroutines.delay
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.BorderStroke
@@ -44,22 +48,45 @@ import com.andebugulin.nfcguard.ui.GrassPalette.Night
 
 @Composable
 internal fun BoxScope.TapFeedbackHost(
-    taps: TapFeedback, completedSessions: Int, onReviewPermissions: () -> Unit
+    taps: TapFeedback, completedSessions: Int, allowHome: Boolean = false,
+    showingFinish: Boolean = false, onReviewPermissions: () -> Unit
 ) {
     val message by taps.notice.collectAsStateWithLifecycle()
     val item = message ?: return
     val view = LocalView.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED) && LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(item, foreground) {
-        if (taps.takePulse(item, foreground)) view.pulse(item.stage)
+    // Claim once in a focused window. Losing focus cancels this job and the
+    // single-use pulse prevents an old start from sending the user home again.
+    LaunchedEffect(item, foreground, allowHome) {
+        if (!taps.takePulse(item, foreground)) return@LaunchedEffect
+        view.pulse(item.stage)
+        if (!allowHome || item.stage != TapStage.STARTED) return@LaunchedEffect
+        delay(1_400L)
+        if (view.hasWindowFocus() && view.isShown && taps.mayReturnHome(item)) view.goHome()
     }
+    if (showingFinish && item.stage == TapStage.ENDED) return
     Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)
         .widthIn(max = 550.dp).fillMaxWidth().padding(18.dp)) {
         TapBanner(item, completedSessions, onDismiss = taps::dismiss) {
             taps.dismiss()
             onReviewPermissions()
         }
+    }
+}
+
+// Always go to the launcher, never reveal the app underneath the task.
+private fun View.goHome() {
+    val accessibility = context.getSystemService(AccessibilityManager::class.java)
+    if (accessibility?.isTouchExplorationEnabled == true) return
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(home)
+    } catch (_: ActivityNotFoundException) {
+        // A restricted launcher can decline the request. Leave focus and its status visible.
+    } catch (_: SecurityException) {
+        // Device policy disallows leaving the app.
     }
 }
 

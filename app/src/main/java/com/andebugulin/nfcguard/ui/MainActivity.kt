@@ -34,6 +34,8 @@ import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.service.watchFocusDeadlines
 import com.andebugulin.nfcguard.ui.home.HomeScreen
 import com.andebugulin.nfcguard.ui.home.LocalMeadowPreferences
+import com.andebugulin.nfcguard.ui.puck.LocalTapOptions
+import com.andebugulin.nfcguard.ui.puck.TapOptions
 import com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason
 import com.andebugulin.nfcguard.ui.puck.LocalMeadowMotion
 import com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences
@@ -96,6 +98,7 @@ class MainActivity : ComponentActivity() {
             MinimalistTheme {
                 val meadow = rememberMeadowPreferences()
                 CompositionLocalProvider(
+                    LocalTapOptions provides remember { TapOptions(applicationContext) },
                     LocalMeadowPreferences provides meadow,
                     LocalMeadowSeason provides meadow.effectiveSeason,
                     LocalMeadowMotion provides meadow.motion
@@ -141,7 +144,18 @@ class MainActivity : ComponentActivity() {
         com.andebugulin.nfcguard.sync.StateSyncer.reconcileRunningBlock(this, state)
     }
 
+    override fun onStop() {
+        if (!isChangingConfigurations) guardian.taps.closeFinish()
+        super.onStop()
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        guardian.taps.stayHere()
+    }
+
     override fun onPause() {
+        guardian.taps.stayHere()
         unregisterReceiver(adapterChanges)
         runCatching { nfcAdapter?.disableForegroundDispatch(this) }
         nfcAdapter = null
@@ -245,6 +259,7 @@ internal fun MainNavigation(
         viewModel.scans.discard()?.let(viewModel.practice::ignoreRead)
     }
     fun navigate(screen: Screen) {
+        viewModel.taps.closeFinish()
         if (screen == Screen.TAP_RESPONSES) discardPracticeReads()
         if (screen == Screen.TAP_CHECK) {
             viewModel.scans.discard()
@@ -270,6 +285,14 @@ internal fun MainNavigation(
     val log by viewModel.statsLog.collectAsState()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var recoveryOpen by remember { mutableStateOf(false) }
+
+    val completed by viewModel.taps.finish.collectAsState()
+    val clearHome = !setupPending && currentScreen == Screen.HOME && !settingsOpen && !recoveryOpen &&
+        pendingUnlock == null && !nfcRegistrationMode.value
+    val showEnd = clearHome && appState.activeModes.isEmpty() && LocalTapOptions.current?.recap != false
+    LaunchedEffect(completed, showEnd) {
+        if (!showEnd && completed != null) viewModel.taps.closeFinish()
+    }
 
     // Consume distinct events in receipt order. Gaps use Android delivery time,
     // even if a slow composition or service update delayed handling the scan.
@@ -327,6 +350,8 @@ internal fun MainNavigation(
                             com.andebugulin.nfcguard.ui.puck.PuckHome(
                                 state = appState,
                                 log = log,
+                                finish = completed.takeIf { showEnd },
+                                onDone = viewModel.taps::dismiss,
                                 onSetup = { navigate(Screen.PUCK_SETUP) },
                                 onModes = { navigate(Screen.MODES) },
                                 onStats = { navigate(Screen.STATS) },
@@ -426,7 +451,9 @@ internal fun MainNavigation(
                 settingsOpen = false
             }
             if (recoveryOpen) RecoveryFlow(viewModel, appState) { recoveryOpen = false }
-            TapFeedbackHost(viewModel.taps, log.completedPuckSessions) { settingsOpen = true }
+            TapFeedbackHost(viewModel.taps, log.completedPuckSessions,
+                allowHome = clearHome && LocalTapOptions.current?.returnHome == true,
+                showingFinish = showEnd && completed != null) { settingsOpen = true }
         }
     }
 }

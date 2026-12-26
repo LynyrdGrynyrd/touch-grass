@@ -7,11 +7,11 @@
     <string name="meadow_bridge" translatable="false">Lantern bridge</string>
     <string name="meadow_rainbow" translatable="false">A rainbow</string>
     <string name="meadow_aurora" translatable="false">Northern lights</string>
-    <string name="meadow_found_mushrooms" translatable="false">Spotted mushrooms have sprung up</string>
-    <string name="meadow_found_creek" translatable="false">A creek now winds through your meadow</string>
-    <string name="meadow_found_fox" translatable="false">A little fox has moved in</string>
-    <string name="meadow_found_bridge" translatable="false">A lantern bridge spans your creek</string>
-    <string name="meadow_found_sky" translatable="false">Rainbows by day, northern lights by night</string>
+    <string name="meadow_found_mushrooms">Spotted mushrooms have sprung up</string>
+    <string name="meadow_found_creek">A creek now winds through your meadow</string>
+    <string name="meadow_found_fox">A little fox has moved in</string>
+    <string name="meadow_found_bridge">A lantern bridge spans your creek</string>
+    <string name="meadow_found_sky">Rainbows by day, northern lights by night</string>
     <string name="meadow_preview_previous" translatable="false">Previous milestone</string>
     <string name="meadow_preview_next" translatable="false">Next milestone</string>
     <plurals name="meadow_preview_count" translatable="false">

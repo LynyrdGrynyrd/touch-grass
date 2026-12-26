@@ -77,6 +77,8 @@ internal fun rememberReadiness(state: AppState): Readiness {
 internal fun PuckHome(
     state: AppState,
     log: StatsLog,
+    finish: SessionFinish? = null,
+    onDone: () -> Unit = {},
     onSetup: () -> Unit,
     onModes: () -> Unit,
     onStats: () -> Unit,
@@ -109,6 +111,7 @@ internal fun PuckHome(
             remainingMinutes(endsAt, now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) else null,
         log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
         recentBlock = { if (state.activeModes.isNotEmpty()) com.andebugulin.nfcguard.ui.home.RecentBlock(state) },
+        finish = finish, onDone = onDone,
         onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onRecover = onRecover, onPractice = onPractice, onControls = onControls
     )
 }
@@ -128,6 +131,8 @@ internal fun PuckDashboard(
     recentBlock: @Composable () -> Unit = {},
     offerTimer: Boolean = false,
     timer: TimerSummary? = null,
+    finish: SessionFinish? = null,
+    onDone: () -> Unit = {},
     onSetup: () -> Unit,
     onModes: () -> Unit,
     onStats: () -> Unit,
@@ -157,7 +162,8 @@ internal fun PuckDashboard(
                     }
                 }
             }
-            PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring, timer = timer,
+            if (finish != null) FinishCard(finish, onDone)
+            else PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring, timer = timer,
                 welcome = offerTimer && nfc == NfcAvailability.UNAVAILABLE,
                 elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty(),
                 completedSessions = log.completedPuckSessions, sticker = sticker,

@@ -3,15 +3,15 @@
     <string name="tap_starting" translatable="false">Starting %1$s…</string>
     <string name="tap_ending" translatable="false">Ending %1$s…</string>
     <string name="tap_on" translatable="false">%1$s is on</string>
-    <string name="tap_off" translatable="false">%1$s ended</string>
+    <string name="tap_off">%1$s ended</string>
     <string name="tap_cancelled" translatable="false">%1$s is off</string>
     <string name="tap_remaining" translatable="false">Still active · %1$s</string>
     <string name="tap_unconfirmed" translatable="false">Couldn’t confirm the change</string>
     <string name="tap_check" translatable="false">Check focus in All controls before tapping again.</string>
     <string name="tap_access" translatable="false">Blocking needs your attention</string>
     <string name="tap_unavailable" translatable="false">Puck needs review</string>
-    <string name="tap_flower" translatable="false">A new flower in your meadow</string>
-    <string name="tap_completed" translatable="false">Your meadow is in bloom</string>
+    <string name="tap_flower">A new flower in your meadow</string>
+    <string name="tap_completed">Your meadow is in bloom</string>
     <string name="recovery_preserves" translatable="false">To keep your links, leave the sticker unchecked. You can replace it in All controls → NFC tags → Replace sticker.</string>
     <string name="recovery_wait" translatable="false">The %1$s attention challenge comes next. You can cancel any time.</string>
     <string name="recovery_modes" translatable="false">Turning off · %1$s</string>

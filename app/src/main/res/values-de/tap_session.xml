@@ -1,0 +1,26 @@
+<resources>
+    <string name="session_space">Du hast dir Zeit genommen.</string>
+    <string name="session_brief">Unter einer Minute</string>
+    <string name="session_settings">Nach dem Antippen</string>
+    <string name="session_home">Zum Startbildschirm</string>
+    <string name="session_home_hint">Nach Fokusbeginn zum Startbildschirm wechseln. Berühre den Bildschirm, um hier zu bleiben.</string>
+    <string name="session_recap">Sitzungsübersicht</string>
+    <string name="session_recap_hint">Nach dem letzten Modus Dauer und blockierte Versuche anzeigen.</string>
+    <string name="tap_off">%1$s beendet</string>
+    <string name="tg_done">Fertig</string>
+    <string name="tap_flower">Eine neue Blume auf deiner Wiese</string>
+    <string name="tap_completed">Deine Wiese blüht</string>
+    <string name="meadow_found_fox">Ein kleiner Fuchs ist eingezogen</string>
+    <string name="meadow_found_mushrooms">Gefleckte Pilze sind gewachsen</string>
+    <string name="meadow_found_creek">Ein Bach schlängelt sich durch deine Wiese</string>
+    <string name="meadow_found_bridge">Eine Laternenbrücke führt über den Bach</string>
+    <string name="meadow_found_sky">Tagsüber Regenbogen, nachts Nordlichter</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d blockierter Versuch</item>
+        <item quantity="other">%d blockierte Versuche</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d Sitzung</item>
+        <item quantity="other">%d Sitzungen</item>
+    </plurals>
+</resources>

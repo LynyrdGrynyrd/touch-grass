@@ -58,11 +58,19 @@ internal class TapFeedback(
     private val idle: StateFlow<Boolean>,
     private val hasAccess: () -> Boolean,
     private val now: () -> Long,
+    private val stats: () -> com.andebugulin.nfcguard.StatsLog = { com.andebugulin.nfcguard.StatsLog() },
+    private val wallTime: () -> Long = System::currentTimeMillis,
     private val completed: () -> Unit
 ) {
     private val current = MutableStateFlow<TapNotice?>(null)
     val notice = current.asStateFlow()
+    private val endCard = MutableStateFlow<SessionFinish?>(null)
+    val finish = endCard.asStateFlow()
+    fun closeFinish() { endCard.value = null }
+    private val baselines = mutableMapOf<String, AttemptBaseline>()
     private var serial = 0L
+    private var stayThrough = 0L
+    fun stayHere() { stayThrough = serial }
     private var lastPulse = 0L
     private val confirmedStarts = mutableMapOf<String, Long>()
     private var pulseTarget: TapTarget? = null
@@ -75,6 +83,7 @@ internal class TapFeedback(
     fun dismiss() {
         // Only retire the presentation. Even if a different sticker is read,
         // finish accounting for a previously confirmed session as it stops.
+        closeFinish()
         ++serial
         pulseTarget = null
         current.value = null
@@ -126,6 +135,12 @@ internal class TapFeedback(
         val stillOn = snapshot.modes.filter { it.id != mode.id && it.id in expected.modes }.map { it.name }
         val id = serial
         val wasOn = previouslyEnforced || (previousStart != null && confirmedStarts[mode.id] == previousStart)
+        val baseline = baselines.remove(mode.id)?.takeIf {
+            previousStart != null && confirmedStarts[mode.id] == previousStart
+        }
+        baselines.keys.retainAll(snapshot.activeModes)
+        val endedAt = wallTime()
+        val minutes = previousStart?.takeIf { it in 1..endedAt }?.let { (endedAt - it) / 60_000L }
         confirmedStarts.keys.retainAll(snapshot.activeModes)
         confirmedStarts.remove(mode.id)
         fun show(stage: TapStage) {
@@ -168,10 +183,17 @@ internal class TapFeedback(
                 TapOutcome.CONFIRMED -> if (starting) TapStage.STARTED else TapStage.ENDED
             }
             if (stage == TapStage.STARTED) {
-                snapshot.puckStartedAt[mode.id]?.let { confirmedStarts[mode.id] = it }
+                snapshot.puckStartedAt[mode.id]?.let {
+                    confirmedStarts[mode.id] = it
+                    baselines[mode.id] = AttemptBaseline(stats())
+                }
             }
             if (stage == TapStage.ENDED) completed()
             if (id != serial) return@launch
+            if (stage == TapStage.ENDED && target.empty) {
+                val log = stats()
+                endCard.value = SessionFinish(id, mode.name, minutes, baseline?.delta(log), log.completedPuckSessions)
+            }
             if (outcome == TapOutcome.CONFIRMED) pulseTarget = target
             show(stage)
             // Withdraw a message early if the user changes the rules or the
@@ -190,6 +212,14 @@ internal class TapFeedback(
                 current.value = null
             }
         }
+    }
+
+    /** Recheck at dispatch. A revocation, second tap or interrupted service cancels the exit. */
+    fun mayReturnHome(message: TapNotice): Boolean {
+        val target = pulseTarget ?: return false
+        return message == current.value && message.id > stayThrough && message.id == lastPulse && message.stage == TapStage.STARTED &&
+            now() - message.atMillis in 1_200L..2_500L && target.isCurrent(state.value) &&
+            target.matches(enforcement.value, idle.value) && hasAccess()
     }
 
     /** Called from the foreground only. Never replay an old cue after Android resumes the app. */

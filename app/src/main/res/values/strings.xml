@@ -478,7 +478,7 @@
     <string name="tg_pair_error" translatable="false">Could not pair this tag. If it is linked to another mode, unlink it there first.</string>
     <string name="tg_try_tap" translatable="false">Try the tap</string>
     <string name="tg_try_hint" translatable="false">Lift the phone away for a second. Tap once to turn Focus on, then tap again to turn it off.</string>
-    <string name="tg_done" translatable="false">Done</string>
+    <string name="tg_done">Done</string>
     <string name="tg_back" translatable="false">Back</string>
     <string name="tg_cancel" translatable="false">Cancel</string>
     <string name="tg_focus_name" translatable="false">Focus</string>

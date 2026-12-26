@@ -1,0 +1,24 @@
+<resources>
+    <string name="session_space">나를 위한 시간을 만들었어요.</string>
+    <string name="session_brief">1분 미만</string>
+    <string name="session_settings">태그한 후</string>
+    <string name="session_home">홈 화면으로 돌아가기</string>
+    <string name="session_home_hint">집중을 시작하면 홈 화면으로 돌아갑니다. 여기 머무르려면 화면을 터치하세요.</string>
+    <string name="session_recap">세션 요약</string>
+    <string name="session_recap_hint">마지막 모드가 끝나면 시간과 차단 횟수를 표시합니다.</string>
+    <string name="tap_off">%1$s 종료</string>
+    <string name="tg_done">완료</string>
+    <string name="tap_flower">초원에 새 꽃이 피었어요</string>
+    <string name="tap_completed">초원에 꽃이 활짝 피었어요</string>
+    <string name="meadow_found_fox">작은 여우가 이사 왔어요</string>
+    <string name="meadow_found_mushrooms">점박이 버섯이 자랐어요</string>
+    <string name="meadow_found_creek">초원에 시냇물이 흘러요</string>
+    <string name="meadow_found_bridge">시냇물 위에 등불 다리가 생겼어요</string>
+    <string name="meadow_found_sky">낮에는 무지개, 밤에는 오로라</string>
+    <plurals name="session_blocks">
+        <item quantity="other">차단 %d회</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="other">세션 %d회</item>
+    </plurals>
+</resources>

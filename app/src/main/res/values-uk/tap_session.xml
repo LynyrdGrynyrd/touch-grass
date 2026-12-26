@@ -1,0 +1,30 @@
+<resources>
+    <string name="session_space">Час для себе.</string>
+    <string name="session_brief">Менше хвилини</string>
+    <string name="session_settings">Після дотику</string>
+    <string name="session_home">На головний екран</string>
+    <string name="session_home_hint">Повернутися на головний екран після початку сеансу. Торкніться екрана, щоб залишитися тут.</string>
+    <string name="session_recap">Підсумки сеансу</string>
+    <string name="session_recap_hint">Показувати час і заблоковані спроби після завершення останнього режиму.</string>
+    <string name="tap_off">Режим «%1$s» завершено</string>
+    <string name="tg_done">Готово</string>
+    <string name="tap_flower">Нова квітка на лузі</string>
+    <string name="tap_completed">Ваш луг квітне</string>
+    <string name="meadow_found_fox">На лузі оселилося лисеня</string>
+    <string name="meadow_found_mushrooms">Виросли плямисті гриби</string>
+    <string name="meadow_found_creek">Лугом в’ється струмок</string>
+    <string name="meadow_found_bridge">Над струмком місток із ліхтарями</string>
+    <string name="meadow_found_sky">Удень веселка, уночі північне сяйво</string>
+    <plurals name="session_blocks">
+        <item quantity="one">%d спробу заблоковано</item>
+        <item quantity="few">%d спроби заблоковано</item>
+        <item quantity="many">%d спроб заблоковано</item>
+        <item quantity="other">%d спроб заблоковано</item>
+    </plurals>
+    <plurals name="session_total">
+        <item quantity="one">%d сеанс</item>
+        <item quantity="few">%d сеанси</item>
+        <item quantity="many">%d сеансів</item>
+        <item quantity="other">%d сеансів</item>
+    </plurals>
+</resources>

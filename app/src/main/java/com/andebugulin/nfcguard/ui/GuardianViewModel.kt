@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard.ui
 
+import androidx.core.content.edit
+
 import com.andebugulin.nfcguard.ActivationResult
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.BlockMode
@@ -89,7 +91,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     fun setSafeRegimeEnabled(enabled: Boolean) {
         _safeRegimeEnabled.value = enabled
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("safe_regime_enabled", enabled).apply()
+        prefs.edit { putBoolean("safe_regime_enabled", enabled) }
     }
 
     /** Set the anti-bypass challenge wait time. Coerced to the [CHALLENGE_MIN_SECONDS]
@@ -98,7 +100,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         val coerced = seconds.coerceAtLeast(CHALLENGE_MIN_SECONDS)
         _challengeDurationSeconds.value = coerced
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putInt("safe_regime_challenge_seconds", coerced).apply()
+        prefs.edit { putInt("safe_regime_challenge_seconds", coerced) }
     }
 
     /**
@@ -482,7 +484,8 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     internal val taps = TapFeedback(
         viewModelScope, appState, BlockerService.enforcement, BlockerService.idle,
         hasAccess = { Permissions.allEssentialGranted(context) },
-        now = android.os.SystemClock::elapsedRealtime, completed = stats::recordPuckCompletion
+        now = android.os.SystemClock::elapsedRealtime, stats = { statsLog.value },
+        completed = stats::recordPuckCompletion
     )
 
     internal val scans = ScanInbox()

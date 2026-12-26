@@ -1,6 +1,10 @@
 package com.andebugulin.nfcguard.ui.home
 
 import android.appwidget.AppWidgetManager
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import com.andebugulin.nfcguard.ui.puck.LocalTapOptions
+import com.andebugulin.nfcguard.ui.puck.TapOptions
 import android.content.ComponentName
 import android.view.View
 import androidx.compose.ui.viewinterop.AndroidView
@@ -194,6 +198,8 @@ internal fun MeadowSettings(state: AppState) {
             MeadowOptions(meadow, previewSessions = log.completedPuckSessions) { editing = false }
         }
     }
+    val options = LocalTapOptions.current ?: remember(context) { TapOptions(context) }
+    TapSettings(options)
     MeadowPanel(meadowStatus(state, applied, idle, permitted), log.completedPuckSessions, canPin) {
         // A true result only means the launcher received the request. Android
         // still asks the user to place the widget, so never claim it was added.
@@ -232,6 +238,33 @@ internal fun MeadowPanel(status: MeadowStatus, sessions: Int, canPin: Boolean, r
                 if (!requestPin()) manual = true
             }
         }
+    }
+}
+
+@Composable
+internal fun TapSettings(options: TapOptions) {
+    SettingsGroup {
+        GroupTitle(Icons.Default.Nfc, stringResource(R.string.session_settings))
+        TapChoice("settings:tap_home", stringResource(R.string.session_home),
+            stringResource(R.string.session_home_hint), options.returnHome, options::chooseHome)
+        DividerLine()
+        TapChoice("settings:tap_recap", stringResource(R.string.session_recap),
+            stringResource(R.string.session_recap_hint), options.recap, options::chooseRecap)
+    }
+}
+
+@Composable
+private fun TapChoice(tag: String, title: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag)
+        .toggleable(checked, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = Cream, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(hint, color = Fog, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        Switch(checked, onCheckedChange = null, colors = SwitchDefaults.colors(
+            checkedTrackColor = Lime, checkedThumbColor = Night, uncheckedTrackColor = Moss))
     }
 }
 

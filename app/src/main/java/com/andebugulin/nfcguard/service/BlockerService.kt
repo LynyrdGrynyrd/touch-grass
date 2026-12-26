@@ -38,6 +38,7 @@ class BlockerService : Service() {
     private lateinit var foregroundAppDetector: ForegroundAppDetector
     private lateinit var overlayEnforcer: OverlayEnforcer
     private lateinit var forceCloseEnforcer: ForceCloseEnforcer
+    private val feedback = BlockFeedback(this)
     private var blockedApps = setOf<String>()
     private var blockMode = BlockMode.BLOCK_SELECTED
     @Volatile private var activeModeIds = setOf<String>()
@@ -57,6 +58,7 @@ class BlockerService : Service() {
     private val systemChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                feedback.clear()
                 visits.reset()
                 mutableRecentBlock.value = null
             }
@@ -117,6 +119,7 @@ class BlockerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         checkingCommand = -1L
+        feedback.clear()
         visits.reset()
         mutableIdle.value = false
         mutableEnforcement.value = null
@@ -327,6 +330,7 @@ class BlockerService : Service() {
     internal suspend fun checkCurrentApp(): Boolean {
         val command = checkingCommand
         if (activeModeIds.isEmpty() || !isScreenUsable()) {
+            feedback.clear()
             visits.reset()
             // The last-used package may be blocked but there's nothing to
             // enforce behind the keyguard. Always remove a lingering overlay.
@@ -363,6 +367,7 @@ class BlockerService : Service() {
 
         val visiting = visits.allows(currentApp, inTouchGrass = currentApp == packageName)
         val shouldBlock = decision == BlockDecider.Decision.BLOCK && !visiting
+        var sentHome = false
         val applied = if (shouldBlock) {
             // Strategy:
             //   Accessibility ON  → force-close (HOME + kill). Overlay has
@@ -374,16 +379,18 @@ class BlockerService : Service() {
             recordAttemptIfNew(currentApp)
             AppLogger.log("SERVICE", "BLOCKING: $currentApp (mode=$blockMode, inList=${blockedApps.contains(currentApp)}, forceClose=$useForceClose)")
             if (useForceClose) {
-                forceCloseEnforcer.block(currentApp) {
-                    blockReason(repository.current, currentApp, enforcement = Enforcement(modes, rule))?.gentle == true
-                }
+                val home = forceCloseEnforcer.sendHome(currentApp)
+                sentHome = home == ForceCloseEnforcer.HomeResult.SENT
+                home != ForceCloseEnforcer.HomeResult.FAILED
             } else {
+                feedback.clear()
                 overlayEnforcer.block(currentApp, repository.current, Enforcement(modes, rule))
             }
         } else {
             // Both enforcers' onAllowed fire — defense in depth. The cooldown
             // reset for force-close and the "hide a stale overlay from a
             // prior fallback" are independent concerns.
+            if (!isLauncher) feedback.clear()
             forceCloseEnforcer.onAllowed(currentApp, isLauncher)
             overlayEnforcer.onAllowed(currentApp, isLauncher)
             true
@@ -399,6 +406,15 @@ class BlockerService : Service() {
                 mutableEnforcement.value = confirmed
                 if (confirmed == null) mutableRecentBlock.value = null
                 else if (shouldBlock) mutableRecentBlock.value = currentApp
+            }
+        }
+        // Only fresh, confirmed HOME actions get a card. Never wait for its UI on this worker.
+        if (sentHome && confirmed != null && command == checkingCommand && command == latestCommand) {
+            val gentle = blockReason(repository.current, currentApp, enforcement = confirmed)?.gentle == true
+            feedback.show(gentle) {
+                serviceScope.isActive && command == checkingCommand && command == latestCommand &&
+                    mutableEnforcement.value == confirmed && mutableRecentBlock.value == currentApp &&
+                    isScreenUsable() && Settings.canDrawOverlays(this)
             }
         }
         return true
@@ -616,6 +632,7 @@ class BlockerService : Service() {
 
         unregisterReceiver(systemChanges)
         serviceScope.cancel()
+        feedback.clear()
         overlayEnforcer.onDestroy()
         forceCloseEnforcer.onDestroy()
         mutableIdle.value = true

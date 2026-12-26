@@ -1,0 +1,6 @@
+<resources>
+    <string name="splash_blocked">アプリをブロックしました</string>
+    <string name="splash_paused">アプリを一時停止しました</string>
+    <string name="splash_review">Touch Grass を開くと理由を確認できます。</string>
+    <string name="splash_visit">Touch Grass を開くと短時間だけ利用できます。</string>
+</resources>

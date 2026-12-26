@@ -117,9 +117,11 @@ For the sticker experience, use Android 8 or later, a phone with NFC, and a tag 
 
 If you lose your sticker, choose **Can’t find your puck?** under the active puck or **All controls → Recover access**. Review the modes that will turn off and the challenge duration. Leave the tag list unchecked to keep every sticker. Cancelling the challenge keeps the original choices.
 
-When a mode blocks an app, the overlay lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
+When Accessibility sends you Home, a lock closes over your meadow. The **App blocked** card disappears after a few seconds. Open Touch Grass to see the reason. **App paused** means a short visit may be available through Gentle focus. The card accepts no taps. Android’s text message is the fallback if the card cannot be shown. Turning off **Animate the meadow** leaves a still lock.
 
-When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on. With accessibility force-close enabled, Android returns you to the launcher directly.
+When the full blocking screen appears, it lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
+
+When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on.
 
 Foreground app checks pause while the screen is off or no modes are active. Android alarms still handle scheduled work. The blocking overlay respects the screen timeout.
 
@@ -175,7 +177,7 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 
 ## Status and limitations
 
-Experimental beta candidate 34 (`1.3.4-touchgrass.8`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 35 (`1.3.4-touchgrass.9`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

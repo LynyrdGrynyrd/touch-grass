@@ -1,0 +1,6 @@
+<resources>
+    <string name="splash_blocked">App geblokkeerd</string>
+    <string name="splash_paused">App gepauzeerd</string>
+    <string name="splash_review">Open Touch Grass om te zien waarom.</string>
+    <string name="splash_visit">Open Touch Grass voor een kort bezoek.</string>
+</resources>

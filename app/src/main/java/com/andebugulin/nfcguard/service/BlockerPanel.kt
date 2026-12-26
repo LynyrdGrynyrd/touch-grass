@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 
 /** Only the service dismisses this window, including after a gentle visit is approved. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
+    private val meadow = BlockerMeadow(context)
     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
         visibility = GONE
@@ -70,7 +71,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             addView(modes)
             addView(intention)
             addView(instructions)
-            addView(BlockerMeadow(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            addView(meadow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         column.addView(action(R.string.tg_block_home, primary = true) {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -86,7 +87,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
-    internal fun showReason(reason: BlockReason?) {
+    internal fun showReason(reason: BlockReason?, newBlock: Boolean = false) {
+        if (newBlock) meadow.newBlock()
         val heading = reason?.title(context) ?: context.getString(R.string.tg_block_title)
         val details = reason?.details(context).orEmpty()
         if (title.text != heading) title.text = heading

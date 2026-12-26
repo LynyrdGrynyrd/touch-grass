@@ -4,6 +4,8 @@ Touch Grass is a locally running Android focus app. It has no account, advertisi
 
 A personal reminder is part of a mode on this phone. Anyone who can see the blocking screen or the recent block card can read it. JSON and YAML configuration exports omit the reminder and include the Gentle focus choice. The app holds the current pause or visit in memory. The recent block is cleared on lock. Weekly reflections use the existing activity totals and store no written responses.
 
+When Accessibility sends you Home, a temporary card shows your meadow and whether an app was blocked or paused. It omits app, mode and sticker names and personal reminders. The card receives no touches. Touch Grass recognizes Android Home apps so it can dismiss the card when you switch away from the launcher.
+
 Tap check uses the NFC reader position Android provides when available. Practice compares sticker IDs in memory. The optional 10-tap check compares both placements against the first readable sticker and counts misses you report. Leaving the test clears its comparison. Practice adds no saved tag, focus session or scan history.
 
 Sticker replacement compares two scans in memory. Only confirmation updates the registered ID and linked rules. A later configuration export includes that new ID. Older exports can still contain the previous ID. One-time schedule skips stay in the local runtime state. Meadow discoveries come from the existing completion total.

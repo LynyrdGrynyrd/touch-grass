@@ -655,9 +655,9 @@ pins the default to 34. Tests that care declare their own range.
 
 Not covered, in rough priority order:
 
-1. **`ForceCloseEnforcer`'s accessibility path.** The cooldown and the HOME
-   Intent fallback are covered; whether `goHome()` actually moves the launcher
-   is per-OEM and still a manual check.
+1. **Accessibility on each phone.** Automated tests cover HOME dispatch, the
+   cooldown, the passive window flags and the fallback. Verify the actual
+   launcher transition, window token and visibility on each Android build.
 2. **The system share sheet.** `FileProvider` hand-off for bug reports and
    config export — the app's side is covered, the chooser itself is not.
 3. **The monitoring loop's timing.** One tick is covered; the 500ms cadence and
@@ -690,10 +690,12 @@ actual launcher.
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
 
-## Candidate 34 phone pilot
+## Candidate 35 phone pilot
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 
+- With Accessibility connected, open a blocked nonessential app. Look for one **App blocked** card after HOME and a single lock animation. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
+- Repeat with Gentle focus. Check **App paused**, then open Touch Grass and verify the visit still requires a deliberate pause. Add an overlapping strict mode and check that the visit invitation disappears. With Accessibility off, confirm the same lock animation on the full blocking panel, its working buttons and a still closed lock with motion off.
 - Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.
 - Scroll the art fully out of view and back. Cover the app, lock the phone, then return. Check for stopped drawing while hidden and a breeze without a new ripple on return. Check the overlay with a long block explanation and 200% text. The screen should time out normally.
 - Toggle **Animate the meadow**, Battery Saver and Android’s animator duration scale individually. With motion disabled, verify an immediate change of light after a confirmed tap, readable milestone text, a still blocking screen and no replay when re-enabled.

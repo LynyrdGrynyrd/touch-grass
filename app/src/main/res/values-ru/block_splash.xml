@@ -1,0 +1,6 @@
+<resources>
+    <string name="splash_blocked">Приложение заблокировано</string>
+    <string name="splash_paused">Приложение на паузе</string>
+    <string name="splash_review">Откройте Touch Grass, чтобы узнать причину.</string>
+    <string name="splash_visit">Откройте Touch Grass для краткого доступа.</string>
+</resources>

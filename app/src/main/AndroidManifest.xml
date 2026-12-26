@@ -157,6 +157,11 @@
 
     </application>
     <queries>
+        <!-- Recognize launchers that have no app-drawer icon after a HOME action. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

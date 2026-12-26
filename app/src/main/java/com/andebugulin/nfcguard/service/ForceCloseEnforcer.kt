@@ -1,14 +1,11 @@
 package com.andebugulin.nfcguard.service
 
-import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.data.AppLogger
 
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.os.Handler
-import android.os.Looper
 
 /**
  * Block a foreground app by sending the user to HOME and killing the
@@ -20,7 +17,7 @@ import android.os.Looper
  * (b) the SYSTEM_ALERT_WINDOW overlay races badly with accessibility's
  * own window-state events on Samsung and some MIUI builds.
  *
- * Owns a 3-second cooldown so we don't spam HOME + toast every polling
+ * Owns a 3-second cooldown so we don't spam HOME + feedback every polling
  * tick while accessibility catches up (~3-4s of stale events).
  */
 class ForceCloseEnforcer(private val context: Context) : Enforcer {
@@ -28,21 +25,23 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     private var lastClosedApp: String? = null
     private var lastCloseTime: Long = 0L
     private var lastHomeAccepted = false
-    private val mainHandler = Handler(Looper.getMainLooper())
 
-    override suspend fun block(packageName: String): Boolean = block(packageName) { false }
+    // A stale window event can still confirm the previous action, but must never replay its UI.
+    internal enum class HomeResult { SENT, ALREADY_SENT, FAILED }
 
-    internal fun block(packageName: String, gentle: () -> Boolean): Boolean {
+    override suspend fun block(packageName: String): Boolean = sendHome(packageName) != HomeResult.FAILED
+
+    internal fun sendHome(packageName: String): HomeResult {
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastClosedApp == packageName && (now - lastCloseTime) < COOLDOWN_MS) {
             android.util.Log.d(TAG, "Cooldown active for $packageName, skipping")
             // Suppress duplicate launches without turning a failed launch into success.
-            return lastHomeAccepted
+            return if (lastHomeAccepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
         }
-        lastHomeAccepted = forceClose(packageName, gentle())
+        lastHomeAccepted = forceClose(packageName)
         lastClosedApp = packageName
         lastCloseTime = now
-        return lastHomeAccepted
+        return if (lastHomeAccepted) HomeResult.SENT else HomeResult.FAILED
     }
 
     override suspend fun onAllowed(currentApp: String, isLauncher: Boolean) {
@@ -64,7 +63,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
         // Nothing to release
     }
 
-    private fun forceClose(packageName: String, gentle: Boolean): Boolean {
+    private fun forceClose(packageName: String): Boolean {
         android.util.Log.d(TAG, "FORCE-CLOSING: $packageName")
         AppLogger.log("SERVICE", "FORCE-CLOSE: $packageName")
 
@@ -102,18 +101,6 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
             android.util.Log.e(TAG, "Failed to kill $packageName: ${e.message}")
         }
 
-        // 3. Toast on the main thread.
-        mainHandler.post {
-            try {
-                android.widget.Toast.makeText(
-                    context,
-                    context.getString(if (gentle) R.string.gentle_visit_toast else R.string.tg_block_toast),
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
-            } catch (e: Exception) {
-                android.util.Log.e(TAG, "Toast failed: ${e.message}")
-            }
-        }
         return true
     }
 

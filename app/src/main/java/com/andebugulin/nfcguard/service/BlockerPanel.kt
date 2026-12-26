@@ -34,6 +34,11 @@ import kotlin.math.roundToInt
 
 /** Both actions navigate away from the blocked app. Only the service dismisses this window. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
+    private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
+    private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
+        visibility = GONE
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
 
     init {
@@ -62,9 +67,9 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             clipToOutline = true
             setPadding(0, dp(24), 0, 0)
             addView(label(R.string.tg_block_eyebrow, 14f, GrassPalette.Lime, 0, true))
-            addView(label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true).apply {
-                ViewCompat.setAccessibilityHeading(this, true)
-            })
+            ViewCompat.setAccessibilityHeading(title, true)
+            addView(title)
+            addView(modes)
             addView(instructions)
             addView(Meadow(context), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
@@ -77,6 +82,15 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         center.addView(column, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         scroller.addView(center, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    internal fun showReason(reason: BlockReason?) {
+        val heading = reason?.title(context) ?: context.getString(R.string.tg_block_title)
+        val details = reason?.details(context).orEmpty()
+        if (title.text != heading) title.text = heading
+        if (modes.text != details) modes.text = details
+        modes.visibility = if (details.isEmpty()) GONE else VISIBLE
+        instructions.setText(reason?.hint() ?: R.string.tg_block_instructions)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -108,9 +122,9 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         }
     }
 
-    private fun label(id: Int, size: Float, color: Color, margin: Int, bold: Boolean = false) =
+    private fun label(id: Int?, size: Float, color: Color, margin: Int, bold: Boolean = false) =
         TextView(context).apply {
-            setText(id)
+            if (id != null) setText(id)
             textSize = size
             setTextColor(color.toArgb())
             gravity = Gravity.CENTER
@@ -130,6 +144,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
 
     private class Meadow(context: Context) : View(context) {
         private val scope = CanvasDrawScope()
+        private val sessions = com.andebugulin.nfcguard.data.StatsRepository
+            .getInstance(context).log.value.completedPuckSessions
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -138,7 +154,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
 
         override fun onDraw(canvas: Canvas) {
             scope.draw(Density(resources.displayMetrics.density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas),
-                Size(width.toFloat(), height.toFloat())) { drawPuckLandscape(daylight = true) }
+                Size(width.toFloat(), height.toFloat())) { drawPuckLandscape(daylight = true, completedSessions = sessions) }
         }
     }
 }

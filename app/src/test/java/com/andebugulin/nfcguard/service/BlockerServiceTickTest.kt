@@ -198,10 +198,72 @@ class BlockerServiceTickTest {
         assertTrue("the overlay should still be the one in charge", overlayShowing(service))
     }
 
-    /**
-     * Exactly one enforcer acts per tick. Running both is what kills the
-     * accessibility service on Samsung.
-     */
+    @Test fun `a missing overlay with permission cannot confirm the block and polling continues`() {
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+
+        // A stale showing flag without a panel cannot prove there is a window.
+        setOverlayShowing(service, true)
+        usageEventsReport(blocked)
+        assertTrue(tick(service))
+        assertEquals(null, BlockerService.enforcement.value)
+        assertEquals(null, BlockerService.recentBlock.value)
+    }
+
+    @Test fun `a second request for the same rule needs a fresh service check`() {
+        val service = service()
+        accessibilityReports(app.packageName)
+        tick(service)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+        BlockerService.start(app, setOf(blocked), BlockMode.BLOCK_SELECTED, setOf("m1"))
+        assertEquals(null, BlockerService.enforcement.value)
+        tick(service) // The worker can still hold the previous intent.
+        assertEquals(null, BlockerService.enforcement.value)
+        service.onStartCommand(shadowOf(app).nextStartedService, 0, 1)
+        tick(service)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+        assertFalse(BlockerService.idle.value)
+        val wait = Intent(app, BlockerService::class.java)
+            .putStringArrayListExtra("active_mode_ids", arrayListOf())
+        service.onStartCommand(wait, 0, 2)
+        assertTrue(BlockerService.idle.value)
+        assertEquals(null, BlockerService.enforcement.value)
+    }
+
+    @Test fun `the blocked package remains available on return but clears on lock`() {
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        accessibilityReports(app.packageName)
+        tick(service)
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        screen(interactive = false, locked = true)
+        tick(service)
+        assertEquals(null, BlockerService.recentBlock.value)
+    }
+
+    @Test fun `a rule change keeps the explanation only while this app remains blocked`() {
+        val service = service()
+        accessibilityReports(blocked)
+        tick(service)
+        accessibilityReports(app.packageName)
+        tick(service)
+        fun setApps(vararg apps: String) {
+            service.onStartCommand(Intent().putStringArrayListExtra("blocked_apps", arrayListOf(*apps)), 0, 1)
+        }
+        setApps(blocked, "example.other")
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        setApps("example.other")
+        assertEquals(null, BlockerService.recentBlock.value)
+        setApps(blocked)
+        assertEquals(null, BlockerService.recentBlock.value)
+    }
+
+    /** Running both paths at once can interfere with accessibility. */
     @Test fun `the force-close path does not also raise the overlay`() {
         val service = service()
         accessibilityReports(blocked)

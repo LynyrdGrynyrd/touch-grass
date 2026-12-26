@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
+import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.data.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -41,12 +41,23 @@ class OverlayEnforcer(
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
     private val mutex = Mutex()
-    @Volatile private var view: View? = null
+    @Volatile private var view: BlockerPanel? = null
+    @Volatile private var displayed: Request? = null
+
+    // The same blocked package is observed twice a second. Only recalculate
+    // its explanation when the inputs or the minute on the clock change.
+    private data class Request(
+        val packageName: String,
+        val state: AppState,
+        val enforcement: BlockerService.Enforcement,
+        val minute: Long = System.currentTimeMillis() / 60_000
+    )
     @Volatile private var isShowing = false
 
-    override suspend fun block(packageName: String) {
-        showSafe()
-    }
+    override suspend fun block(packageName: String): Boolean = showSafe(null)
+
+    internal suspend fun block(packageName: String, state: AppState, enforcement: BlockerService.Enforcement): Boolean =
+        showSafe(Request(packageName, state, enforcement))
 
     override suspend fun onAllowed(currentApp: String, isLauncher: Boolean) {
         // Always attempt to hide — overlay may be lingering from a tick
@@ -55,6 +66,7 @@ class OverlayEnforcer(
     }
 
     override fun onDestroy() {
+        displayed = null
         // Force cleanup on destroy. Runs on the main thread already
         // (Service.onDestroy contract). Do NOT take the mutex here —
         // hideSafe() may be holding it while waiting to detach
@@ -80,6 +92,7 @@ class OverlayEnforcer(
      * overlay with stale data.
      */
     fun forceHideImmediate() {
+        displayed = null
         try {
             view?.let { v ->
                 windowManager.removeView(v)
@@ -95,11 +108,19 @@ class OverlayEnforcer(
         }
     }
 
-    private suspend fun showSafe() = mutex.withLock {
-        if (isShowing) return@withLock
+    private suspend fun showSafe(request: Request?): Boolean = mutex.withLock {
+        if (isShowing && (view == null || displayed == request)) return@withLock view != null && canShow()
         withContext(Dispatchers.Main + NonCancellable) {
             // A queued check can reach Main after the screen locked or focus ended.
-            if (canShow() && view == null) isShowing = show()
+            if (!canShow()) return@withContext false
+            if (view == null) isShowing = show()
+            val panel = view ?: return@withContext false
+            displayed = request
+            val reason = request?.let {
+                blockReason(it.state, it.packageName, enforcement = it.enforcement)
+            }
+            panel.showReason(reason)
+            isShowing && canShow()
         }
     }
 

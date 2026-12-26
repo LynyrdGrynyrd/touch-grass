@@ -1,6 +1,8 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
@@ -8,6 +10,7 @@ import com.andebugulin.nfcguard.testing.setDetectorState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,6 +80,27 @@ class ForceCloseEnforcerTest {
             "HOME from a non-Activity context needs NEW_TASK",
             intents[0].flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0
         )
+    }
+
+    @Test fun `failed HOME cannot confirm or show a success toast during cooldown`() {
+        var attempts = 0
+        enforcer = ForceCloseEnforcer(object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                if (++attempts == 1) throw ActivityNotFoundException()
+                super.startActivity(intent)
+            }
+        })
+        assertFalse(block(blocked))
+        assertFalse(block(blocked))
+        assertEquals(1, attempts)
+        assertTrue(forceCloses().isEmpty())
+        assertEquals(null, ShadowToast.getTextOfLatestToast())
+
+        allow("example.notes")
+        assertTrue(block(blocked))
+        assertTrue(block(blocked))
+        assertEquals(2, attempts)
+        assertEquals(1, forceCloses().size)
     }
 
     @Test fun `blocking tells the user how to unlock`() {

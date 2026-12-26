@@ -42,6 +42,38 @@ class BlockerPanelTest {
         assertEquals(View.VISIBLE, panel.visibility)
     }
 
+    @Test fun changingTheReasonReplacesOldDetailsWithoutDismissingTheBlocker() {
+        val panel = BlockerPanel(app)
+        fun labels() = panel.descendants.filterIsInstance<TextView>()
+            .filter { it.visibility == View.VISIBLE }.joinToString { it.text }
+        val reason = BlockReason("example.hidden", false, listOf(BlockReason.Cause("Study", puck = "Desk")))
+        panel.showReason(reason)
+        assertTrue(labels().contains("Study · Tap Desk to end"))
+        assertFalse(labels().contains("example.hidden"))
+        panel.showReason(reason.copy(allowList = true, causes = listOf(BlockReason.Cause("Family"))))
+        assertTrue(labels().contains("Family · Until unlocked"))
+        assertTrue(labels().contains(app.getString(R.string.block_not_allowed)))
+        assertFalse(labels().contains("Study"))
+        panel.showReason(null)
+        assertFalse(labels().contains("Family"))
+        assertTrue(labels().contains(app.getString(R.string.tg_block_instructions)))
+        assertEquals(View.VISIBLE, panel.visibility)
+    }
+
+    @Test fun knownAppsUseFriendlyNamesAndExpiredTimersNeverPredictAnUnlock() {
+        val pkg = "example.social"
+        shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply {
+            packageName = pkg
+            applicationInfo = android.content.pm.ApplicationInfo().apply {
+                packageName = pkg
+                nonLocalizedLabel = "Social"
+            }
+        })
+        val reason = BlockReason(pkg, false, listOf(BlockReason.Cause("Study", endsAt = 1000L)))
+        assertEquals("Social is blocked", reason.title(app))
+        assertEquals("Study · Still active", reason.details(app, now = 1000L))
+    }
+
     @Test fun missingLauncherGivesAGestureHint() {
         val context = object : ContextWrapper(app) {
             override fun startActivity(intent: Intent) = throw ActivityNotFoundException()

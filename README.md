@@ -60,20 +60,40 @@ Foreground app checks pause while the screen is off or no modes are active. Andr
 
 Back returns to the previous screen. If you open Modes from Schedules to create your first mode, Back brings you straight to Schedules.
 
+## Pause before opening an app
+
+![A private reminder in the editor, a gentle block and a weekly reflection](assets/touch-grass-gentle.png)
+
+Open **Modes**, edit an inactive mode and expand **When an app is blocked**. You can write a reminder of up to 120 characters, such as “I want to finish this chapter.” The reminder appears on the blocking screen and in the recent block card. It stays on this phone.
+
+Blocking is strict by default. In a **Block** mode, turn on **Gentle focus** to offer a short visit to a blocked app.
+
+1. Choose **Pause for 10 seconds** on the blocking screen. If accessibility sends you to the launcher, open Touch Grass and use the recent block card.
+2. After the pause, decide whether to **Open once**. Waiting by itself leaves the block in place.
+3. The visit lasts up to five minutes. It ends when Touch Grass detects that you left the app, you lock your phone or the service receives new rules. The mode stays on. Use your sticker as usual to end a puck session.
+
+A strict mode covering the same app prevents visits. **Allow only** modes always stay strict. A visit needs a fresh pause each time. As with other blocks, Android can take a moment to report an app switch.
+
 ## Review modes and activity
 
 - In **Modes**, tap the app count to see what a mode blocks or allows. To change an inactive mode, tap its pencil and use **Selected** to review your choices. You can remove entries marked **Unavailable on this phone**.
 - In **Stats**, tap a day to see which apps you tried to open, along with tag unlocks and recoveries. Tap **Last week** to see the same weekday. Comparisons use the same days of both weeks, so on Friday you’re comparing Monday through Friday.
+- Tap **Weekly reflection** under the chart for a question about the selected week. It uses local counts and never asks you to record an answer.
 - Choose **Show all** to expand the lists for a single day or the week. Activity stays on the phone.
 
-## Use the Android widget
+## Use the Android widgets
 
-Add Touch Grass from your launcher’s widget picker. Move between modes with the arrows. When a mode is available, tap its duration to cycle through the options and choose **Activate**. The gear opens Touch Grass. Screen readers can announce the arrows and duration control. The smallest widget has room for two lines of status text at the default font size.
+**Your meadow** shows your focus status and up to twelve flowers. Tap it to open Touch Grass. It never changes your modes. In **All controls → Settings & Permissions**, scroll to **Home screen widget** and choose **Add to Home screen**. If your launcher handles placement manually, touch and hold a blank spot on the Home screen and look for **Widgets → Touch Grass → Your meadow**.
+
+[Preview the widget in Settings.](assets/touch-grass-meadows.png)
+
+For **mode controls**, add the original Touch Grass widget from your launcher’s widget picker. Move between modes with the arrows. When a mode is available, tap its duration to cycle through the options and choose **Activate**. The gear opens Touch Grass. Screen readers can announce the arrows and duration control. The smallest widget has room for two lines of status text at the default font size.
 
 ## Back up your setup
 
 In **All controls → Settings & Permissions → Export config**, save a JSON or YAML file somewhere private. It contains app and tag identifiers. Check that **Import config** shows the expected counts, then cancel the dialog to leave your setup untouched. Do this before switching signing keys or uninstalling.
 
+- Backups include the Gentle focus choice. Private reminders stay on the original phone when the restored mode has the same ID and name. Deleting a mode removes its reminder.
 - **Merge** adds new items and updates items with matching IDs.
 - **Replace** overwrites your modes, tags and schedules and clears the current session. Backups do not include running timers or statistics.
 

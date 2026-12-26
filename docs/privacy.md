@@ -2,6 +2,10 @@
 
 Touch Grass is a locally running Android focus app. It has no account, advertising, analytics integration or Internet permission. It reads NFC tag identifiers and uses device permissions to detect and block selected apps. Modes, tags, schedules, runtime state and statistics are stored locally. For each active puck, the app keeps its start time locally to display elapsed time. Turning off that mode clears the start time. Configuration exports omit these timestamps and statistics. Exports can include app and tag identifiers and should be kept private.
 
+A personal reminder is part of a mode on this phone. Anyone who can see the blocking screen or the recent block card can read it. JSON and YAML configuration exports omit the reminder and include the Gentle focus choice. The app holds the current pause or visit in memory. The recent block is cleared on lock. Weekly reflections use the existing activity totals and store no written responses.
+
+The optional Your meadow widget shares focus status and a flower count with the Android launcher. It shows up to twelve flowers. The separate mode control widget can also display mode names.
+
 Android backup and device transfer rules exclude app configuration, stats and legacy diagnostics. New diagnostic events use a bounded in-memory buffer; old on-disk logs from earlier versions may remain until the user clears them. The diagnostic share feature previews a technical summary without tag IDs, app lists, schedule names or raw logs. Sharing a summary or export is a user action; the destination you choose can have its own privacy practices. Tapping GitHub opens an external browser with no diagnostic data in the URL.
 
 Permissions include usage access for foreground app detection, overlay or accessibility for enforcement, NFC for tag reading, foreground service and battery settings for monitoring, notifications, and alarms/reboot support for schedules. The app is a voluntary focus aid, not a security product.

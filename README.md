@@ -24,6 +24,11 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 ![Spring meadow preview, a practice NFC tap and four focus rituals](assets/touch-grass-alive.png)
 
 - **Find the best tap spot** on Home opens **Tap check**. Try a bare sticker before mounting it. On supported Android 14+ phones the diagram uses the reader position Android reports, with the screen facing you. Otherwise, follow the suggested path. Lift away for a second between reads. Three matching reads help identify a reliable spot. While this screen is open you can practice without pairing, changing focus or recording a session. Lift the sticker before leaving.
+- **Try a 10-tap check** lets you compare the same sticker loose and mounted. Start each attempt, then tap. If Android stays silent, lift your phone and choose **No response**. Your comparison clears when you leave the test.
+- **Tap response** shows the latest 20 puck requests in memory. The medians cover confirmed starts and stops from Android delivery to service confirmation. They exclude the time it takes to find a sticker. You can clear the list at any time.
+
+![A practice attempt, a placement comparison and Tap response with sample data](assets/touch-grass-field.png)
+
 - **Modes → Start from a ritual** offers Work, Study, Family and Bedtime. Choose your apps and edit the reminder. Hours are optional. A new schedule starts at its next start time, even if you save it midway through today’s window. A ritual creates a regular mode. Set up a puck separately for two-way tap control.
 - **All controls → Settings & Permissions → Meadow style** lets you preview day and night in full bloom without earning flowers or changing focus. Choose a season or follow the Northern Hemisphere calendar. The widget and blocking screen use the same season. Movement lasts four seconds and respects Battery Saver, system animations and the meadow switch.
 

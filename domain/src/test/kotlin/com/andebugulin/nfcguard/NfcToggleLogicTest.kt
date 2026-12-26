@@ -65,4 +65,15 @@ class NfcToggleLogicTest {
         assertEquals(true, gate.accept("aabb", 1750))
         assertEquals(true, gate.accept("different", 1751))
     }
+
+    @Test fun interleavedPucksEachNeedTheirOwnQuietPeriod() {
+        val gate = NfcScanGate()
+        assertEquals(true, gate.accept("desk", 10))
+        assertEquals(true, gate.accept("bed", 25))
+        assertEquals(false, gate.accept("desk", 60))
+        assertEquals(false, gate.accept("bed", 200))
+        assertEquals(false, gate.accept("desk", 1009))
+        assertEquals(true, gate.accept("bed", 1150))
+        assertEquals(true, gate.accept("desk", 1959))
+    }
 }

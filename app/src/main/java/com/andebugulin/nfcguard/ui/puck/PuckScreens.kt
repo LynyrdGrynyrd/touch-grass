@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.BlockDecider
-import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette.Night
 import com.andebugulin.nfcguard.ui.GrassPalette.Moss
@@ -232,7 +231,6 @@ fun PuckSetup(
                     if (saving) CircularProgressIndicator(color = Lime, modifier = Modifier.size(26.dp))
                 } else {
                     val readiness = rememberReadiness(state)
-                    val idle by BlockerService.idle.collectAsStateWithLifecycle()
                     val log by viewModel.statsLog.collectAsStateWithLifecycle()
                     val appId = pairedMode?.blockedApps?.firstOrNull()
                     val app = installed?.find { it.packageName == appId }
@@ -242,7 +240,7 @@ fun PuckSetup(
                     FirstTapGuide(
                         mode = pairedMode, active = isOn, nfc = nfc,
                         startedAt = state.puckStartedAt[pairedModeId],
-                        confirmed = if (state.activeModes.isEmpty()) idle else readiness.monitoring,
+                        confirmed = if (state.activeModes.isEmpty()) readiness.idle else readiness.monitoring,
                         permissions = readiness.permissions, completedSessions = log.completedPuckSessions,
                         appName = app?.appName, appBlocked = blocked,
                         onOpenApp = { app != null && context.openSelectedApp(app.packageName) },

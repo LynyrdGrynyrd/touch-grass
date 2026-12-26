@@ -33,6 +33,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.andebugulin.nfcguard.ui.nfc.ScanInbox
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -219,7 +220,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             }
             is ModeActivationLogic.ActivateModeResult.Activated -> {
                 val mode = repo.current.modes.find { it.id == modeId }
-                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, nfc=${mode?.nfcTagIds?.ifEmpty { listOf("any") }}, timed=${timedUntilMillis != null})")
+                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${timedUntilMillis != null})")
                 viewModelScope.launch {
                     mutate { current ->
                         val latest = ModeActivationLogic.applyModeActivation(current, modeId, timedUntilMillis)
@@ -412,6 +413,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         now = android.os.SystemClock::elapsedRealtime, completed = stats::recordPuckCompletion
     )
 
+    internal val scans = ScanInbox()
     internal val practice = com.andebugulin.nfcguard.ui.nfc.TapPractice()
     private val scanGate = NfcScanGate()
 
@@ -431,7 +433,11 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun handleNfcTag(tagId: String, onWrongTag: () -> Unit = {}) {
+    fun handleNfcTag(
+        tagId: String,
+        receivedAt: Long = android.os.SystemClock.elapsedRealtime(),
+        onWrongTag: () -> Unit = {}
+    ) {
         if (tagId.isBlank()) return taps.unreadable()
         viewModelScope.launch {
             AppLogger.log("NFC", "Handling a tag for ${repo.current.activeModes.size} active modes")
@@ -441,14 +447,15 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             val toggle = repo.updateWith { state ->
                 val decision = NfcToggleLogic.apply(state, tagId)
                 if (decision.outcome != NfcToggleLogic.Outcome.USE_STOCK_UNLOCK &&
-                    !scanGate.accept(tagId, android.os.SystemClock.elapsedRealtime())
+                    !scanGate.accept(tagId, receivedAt)
                 ) return@updateWith state to null
                 if (decision.outcome == NfcToggleLogic.Outcome.BLOCKED ||
                     decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED) {
                     changedMode = state.modes.single { it.tapToToggle && tagId in it.effectiveNfcTagIds }
                     previousStart = state.puckStartedAt[changedMode?.id]
                     previouslyEnforced = decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED &&
-                        BlockerService.enforcement.value == state.expectedRules() && Permissions.allEssentialGranted(context)
+                        !BlockerService.idle.value && BlockerService.enforcement.value == state.expectedRules() &&
+                        Permissions.allEssentialGranted(context)
                 }
                 decision.state to decision.outcome
             }
@@ -459,7 +466,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 if (mode == null) taps.unavailable()
                 else {
                     if (toggle == NfcToggleLogic.Outcome.UNBLOCKED) stats.recordNfcUnlock()
-                    taps.toggled(mode, toggle == NfcToggleLogic.Outcome.BLOCKED, previouslyEnforced, previousStart)
+                    taps.toggled(mode, toggle == NfcToggleLogic.Outcome.BLOCKED, previouslyEnforced, previousStart, receivedAt)
                 }
                 return@launch
             }
@@ -481,7 +488,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
-            AppLogger.log("NFC", "Pending unlock: modes=${pending.modeIds}, schedules=${pending.schedulesToDeactivate}, limit=${pending.maxLimitMinutes}")
+            AppLogger.log("NFC", "Pending unlock: modes=${pending.modeIds.size}, schedules=${pending.schedulesToDeactivate.size}, limit=${pending.maxLimitMinutes}")
             _pendingUnlock.value = pending
         }
     }

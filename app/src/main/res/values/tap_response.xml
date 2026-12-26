@@ -1,0 +1,22 @@
+<resources>
+    <string name="response_title" translatable="false">Tap response</string>
+    <string name="response_link" translatable="false">See how quickly the app confirms your puck taps.</string>
+    <string name="response_safe" translatable="false">Scans here won’t change focus or count as practice.</string>
+    <string name="response_empty" translatable="false">No puck taps yet</string>
+    <string name="response_hint" translatable="false">Go back to Home and start or stop focus with your paired puck. Return here to see the result.</string>
+    <string name="response_scope" translatable="false">Timing starts when Android delivers a scan and ends when the blocking service confirms the change. It excludes time spent finding the sticker.</string>
+    <string name="response_privacy" translatable="false">Up to %1$d requests stay in memory with no names, sticker IDs or dates. Practice taps and ignored repeats stay out of this list.</string>
+    <string name="response_count" translatable="false">%1$d of %2$d confirmed</string>
+    <string name="response_start" translatable="false">Start focus</string>
+    <string name="response_stop" translatable="false">Stop focus</string>
+    <string name="response_start_median" translatable="false">Median start</string>
+    <string name="response_stop_median" translatable="false">Median stop</string>
+    <string name="response_none" translatable="false">No data</string>
+    <string name="response_ms" translatable="false">%1$d ms</string>
+    <string name="response_under_ms" translatable="false">&lt;1 ms</string>
+    <string name="response_latest" translatable="false">Latest first</string>
+    <string name="response_timed_out" translatable="false">No confirmation in time. Check Home before trying again.</string>
+    <string name="response_access" translatable="false">Review missing permissions on Home.</string>
+    <string name="response_interrupted" translatable="false">The request changed before confirmation.</string>
+    <string name="response_clear" translatable="false">Clear tap history</string>
+</resources>

@@ -36,6 +36,22 @@ internal data class PracticeResult(
 
 /** In-memory only, deliberately independent of the real registration and focus state machines. */
 internal class TapPractice {
+    val trial = StickerTrial()
+
+    fun beginTrial() {
+        clear()
+        trial.begin(lastRead)
+    }
+
+    fun endTrial() {
+        trial.finish()
+        clear()
+    }
+
+    fun ignoreRead(now: Long) {
+        lastRead = now
+    }
+
     private var previous: String? = null
     private var lastRead: Long? = null
     private fun waitingForLift(now: Long) = lastRead?.let { now - it in 0 until LIFT_MS } == true
@@ -43,6 +59,7 @@ internal class TapPractice {
     // A stream of echoes must go quiet for a full second, even across a screen change.
     // No tag identity needs to survive leaving practice.
     fun consumeExitEcho(now: Long): Boolean {
+        if (lastRead?.let { now < it } == true) return true
         val echo = waitingForLift(now)
         lastRead = if (echo) now else null
         return echo
@@ -52,6 +69,11 @@ internal class TapPractice {
         private set
 
     fun read(id: String, name: String?, now: Long) {
+        if (trial.active) {
+            ignoreRead(now)
+            trial.read(id, now)
+            return
+        }
         if (id.isBlank()) {
             lastRead = now
             previous = null
@@ -71,13 +93,13 @@ internal class TapPractice {
 
     fun begin() {
         lastRead = null
-        clear()
+        endTrial()
     }
 
     fun finish(now: Long) {
         // Someone may leave the phone on the sticker while reading the instructions.
         if (lastRead != null) lastRead = now
-        clear()
+        endTrial()
     }
 
     fun clear() {

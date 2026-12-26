@@ -39,7 +39,9 @@ import org.robolectric.annotation.GraphicsMode
 class ControlNavigationTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var vm: GuardianViewModel
-    private val scan = mutableStateOf<String?>(null)
+    private fun scan(id: String) {
+        vm.scans.deliver(id)
+    }
     private val registering = mutableStateOf(false)
     private lateinit var restoration: StateRestorationTester
 
@@ -52,7 +54,7 @@ class ControlNavigationTest {
         restoration = StateRestorationTester(compose)
         restoration.setContent {
             MinimalistTheme {
-                MainNavigation(vm, scan, registering, NfcAvailability.READY)
+                MainNavigation(vm, registering, NfcAvailability.READY)
             }
         }
     }
@@ -111,35 +113,92 @@ class ControlNavigationTest {
         val before = vm.appState.value
         val log = vm.statsLog.value
         tap("tap_check_link")
-        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle { scan(id) }
         compose.onNodeWithText("First tap received").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Desk puck  ·  1 of 3 taps").assertIsDisplayed()
         repeat(2) {
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
-            compose.runOnIdle { scan.value = id }
+            compose.runOnIdle { scan(id) }
             compose.runOnIdle { assertEquals(it + 2, vm.practice.result.count) }
         }
         compose.onNodeWithText("Three taps in a row").assertIsDisplayed()
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(20))
         back()
-        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle { scan(id) }
         compose.runOnIdle {
-            assertEquals(null, scan.value)
             assertEquals(null, vm.pendingUnlock.value)
             assertEquals(0, vm.practice.result.count)
             assertEquals(before, vm.appState.value)
             assertEquals(log, vm.statsLog.value)
         }
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
-        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle { scan(id) }
         compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
         compose.onNodeWithTag("tap_feedback_dismiss").performClick()
         tap("tap_check_link")
         compose.onNodeWithText("Find your sweet spot").assertIsDisplayed()
-        compose.runOnIdle { scan.value = id }
+        compose.runOnIdle { scan(id) }
         compose.onNodeWithText("First tap received").assertIsDisplayed()
         compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
+    }
+
+    @Test fun `ten tap comparison survives rotation but clears on Back and absorbs exit echoes`() {
+        val id = "04aabbcc"
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study), emptyList(), listOf(tag(id, "Desk"))))
+        }
+        val before = vm.appState.value
+        tap("tap_check_link")
+        tap("trial:open")
+        tap("trial:arm")
+        compose.runOnIdle { scan(id); scan(id) }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(1, vm.practice.trial.attempts.size)
+            assertEquals(true, vm.practice.trial.active)
+        }
+        back()
+        compose.onNodeWithTag("trial:open").assertExists()
+        compose.runOnIdle {
+            assertEquals(false, vm.practice.trial.active)
+            assertEquals(0, vm.practice.trial.attempts.size)
+        }
+        back()
+        compose.runOnIdle { scan(id) }
+        compose.runOnIdle {
+            assertEquals(before, vm.appState.value)
+            assertEquals(0, vm.taps.responses.value.size)
+        }
+    }
+
+    @Test fun `tap history ignores stickers and clearing it leaves the session intact`() {
+        val id = "04aabbcc"
+        val study = mode("study", "Study", listOf("example.news"), tagIds = listOf(id)).copy(tapToToggle = true)
+        compose.runOnIdle {
+            vm.importConfig(ConfigManager.ExportData(2, listOf(study), emptyList(), listOf(tag(id, "Desk"))))
+            scan(id)
+        }
+        compose.onNodeWithTag("tap_feedback_dismiss").performClick()
+        val active = vm.appState.value
+        assertEquals(setOf("study"), active.activeModes)
+        tap("tap_check_link")
+        tap("response:open")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("0 of 1 confirmed").assertExists()
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
+        compose.runOnIdle { scan(id) }
+        tap("response:clear")
+        compose.onNodeWithText("No puck taps yet").assertExists()
+        back()
+        compose.onNodeWithText("Find your sweet spot").assertIsDisplayed()
+        back()
+        compose.runOnIdle { scan(id) }
+        compose.runOnIdle {
+            assertEquals(active, vm.appState.value)
+            assertEquals(0, vm.taps.responses.value.size)
+        }
     }
 
     @Test fun `returning to pairing preserves the app choice and rejects a delayed practice echo`() {
@@ -167,20 +226,20 @@ class ControlNavigationTest {
         compose.onNodeWithTag("tg_app_$pkg").performClick()
         compose.onNodeWithTag("tg_pair_continue").performClick()
         tap("tap_check_link")
-        compose.runOnIdle { scan.value = "" }
+        compose.runOnIdle { scan("") }
         compose.onNodeWithText("Couldn’t read this sticker").assertIsDisplayed()
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(15))
         back()
         compose.runOnIdle {
             assertEquals(true, registering.value)
-            scan.value = "04aabbcc"
+            scan("04aabbcc")
         }
         compose.runOnIdle {
             assertEquals(0, vm.appState.value.nfcTags.size)
             assertEquals(0, vm.appState.value.modes.size)
         }
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
-        compose.runOnIdle { scan.value = "04aabbcc" }
+        compose.runOnIdle { scan("04aabbcc") }
         compose.runOnIdle {
             assertEquals(listOf(pkg), vm.appState.value.modes.single().blockedApps)
             assertEquals("04aabbcc", vm.appState.value.nfcTags.single().id)
@@ -194,10 +253,9 @@ class ControlNavigationTest {
             vm.importConfig(ConfigManager.ExportData(2, listOf(mode), emptyList(), emptyList()))
         }
         compose.runOnIdle { vm.activateMode(mode.id) }
-        compose.runOnIdle { scan.value = "" }
+        compose.runOnIdle { scan("") }
         compose.onNodeWithText("Couldn’t read this sticker").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(null, scan.value)
             assertEquals(null, vm.pendingUnlock.value)
             assertEquals(setOf("study"), vm.appState.value.activeModes)
         }
@@ -215,15 +273,15 @@ class ControlNavigationTest {
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
             assertEquals(true, registering.value)
-            scan.value = id
+            scan(id)
         }
         compose.onNodeWithText("TAG ALREADY REGISTERED").assertIsDisplayed()
         compose.onNodeWithTag(TestTags.NfcTags.REGISTER_CANCEL).performClick()
         compose.runOnIdle {
-            assertEquals(null, scan.value)
+            assertEquals(null, vm.pendingUnlock.value)
             assertEquals(false, registering.value)
             assertEquals(emptySet<String>(), vm.appState.value.activeModes)
-            scan.value = id
+            scan(id)
         }
         compose.runOnIdle { assertEquals(setOf("study"), vm.appState.value.activeModes) }
     }

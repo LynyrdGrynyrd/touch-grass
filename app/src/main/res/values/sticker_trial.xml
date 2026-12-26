@@ -1,0 +1,39 @@
+<resources>
+    <string name="trial_sticker_title" translatable="false">10-tap check</string>
+    <string name="trial_sticker_link" translatable="false">Try a 10-tap check</string>
+    <string name="trial_sticker_link_hint" translatable="false">Compare a loose sticker with a mounted one.</string>
+    <string name="trial_sticker_loose" translatable="false">Loose sticker</string>
+    <string name="trial_sticker_mounted" translatable="false">Mounted sticker</string>
+    <string name="trial_sticker_choose" translatable="false">Where’s the sticker?</string>
+    <string name="trial_sticker_intro" translatable="false">Move the phone away, then press Ready before each tap. The first readable sticker becomes the reference for both rounds.</string>
+    <string name="trial_sticker_progress" translatable="false">%1$s · %2$d of 10 done</string>
+    <string name="trial_sticker_current" translatable="false">%1$s · Tap %2$d of 10</string>
+    <string name="trial_sticker_prepare" translatable="false">Ready for tap %1$d</string>
+    <string name="trial_sticker_lift" translatable="false">Lift the phone away</string>
+    <string name="trial_sticker_waiting" translatable="false">Tap the sticker now</string>
+    <string name="trial_sticker_miss" translatable="false">No response</string>
+    <string name="trial_sticker_wait_hint" translatable="false">Hold still at your usual spot. If nothing happens, lift the phone and choose No response.</string>
+    <string name="trial_sticker_cancel" translatable="false">Skip without counting</string>
+    <string name="trial_sticker_match" translatable="false">Sticker read</string>
+    <string name="trial_sticker_other" translatable="false">Different ID</string>
+    <string name="trial_sticker_unreadable" translatable="false">Unreadable ID</string>
+    <string name="trial_sticker_reported" translatable="false">Miss recorded</string>
+    <string name="trial_sticker_next_hint" translatable="false">Lift away for a second before the next tap. Use the same sticker and spot.</string>
+    <string name="trial_sticker_changed" translatable="false">Keep other cards away. If one sticker keeps changing IDs, try one with a stable ID.</string>
+    <string name="trial_sticker_read_help" translatable="false">Hold the phone still and try again. A sticker with a stable ID is easier to pair.</string>
+    <string name="trial_sticker_score" translatable="false">%1$d of 10 matched</string>
+    <string name="trial_sticker_pass" translatable="false">All ten reads matched in this spot. Try again after changing your case or moving the sticker.</string>
+    <string name="trial_sticker_tips" translatable="false">Try a thinner case or move the sticker away from metal. Change one thing at a time.</string>
+    <string name="trial_sticker_all_faint" translatable="false">No sticker ID came through. Try a different spot on the phone or remove a magnetic wallet.</string>
+    <string name="trial_sticker_weaker" translatable="false">Fewer reads matched after mounting. Try a spot away from metal, then repeat the check.</string>
+    <string name="trial_sticker_matches" translatable="false">Matching reads</string>
+    <string name="trial_sticker_different" translatable="false">Other IDs</string>
+    <string name="trial_sticker_invalid" translatable="false">Unreadable IDs</string>
+    <string name="trial_sticker_manual" translatable="false">Reported misses</string>
+    <string name="trial_sticker_compare_loose" translatable="false">Compare loose</string>
+    <string name="trial_sticker_compare_mounted" translatable="false">Compare mounted</string>
+    <string name="trial_sticker_compare_hint" translatable="false">Use the same sticker and phone case. Keep the tap spot on your phone the same.</string>
+    <string name="trial_sticker_back" translatable="false">Back to Tap check</string>
+    <string name="trial_sticker_privacy" translatable="false">Results clear when you leave this check.</string>
+    <string name="trial_sticker_off" translatable="false">Turn NFC back on to continue. Your completed taps are still here.</string>
+</resources>

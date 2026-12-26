@@ -5,6 +5,7 @@ import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.service.BlockerService.Enforcement
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,19 @@ internal data class TapNotice(
 
 internal fun AppState.expectedRules() = Enforcement(activeModes, BlockDecider.ruleFor(this))
 
+// Receipt of an idle signal and retirement of the old rules are separate writes.
+// A restart with the same block list must also retire the previous observation.
+private class TapTarget(snapshot: AppState) {
+    val expected = snapshot.expectedRules()
+    private val starts = snapshot.puckStartedAt
+    val empty = expected.modes.isEmpty()
+
+    fun isCurrent(state: AppState) = state.puckStartedAt == starts && state.expectedRules() == expected
+
+    fun matches(report: Enforcement?, idle: Boolean) =
+        if (empty) idle && report == null else !idle && report == expected
+}
+
 /**
  * One short-lived observation per deliberate tap. A matching service report is
  * required even when an earlier session used the exact same list of apps.
@@ -51,11 +65,18 @@ internal class TapFeedback(
     private var serial = 0L
     private var lastPulse = 0L
     private val confirmedStarts = mutableMapOf<String, Long>()
+    private var pulseTarget: TapTarget? = null
+    private var observation: Job? = null
+    private val history = TapResponses()
+    val responses = history.values
+
+    fun clearResponses() = history.clear()
 
     fun dismiss() {
         // Only retire the presentation. Even if a different sticker is read,
         // finish accounting for a previously confirmed session as it stops.
         ++serial
+        pulseTarget = null
         current.value = null
     }
 
@@ -83,11 +104,25 @@ internal class TapFeedback(
         }
     }
 
-    fun toggled(mode: Mode, starting: Boolean, previouslyEnforced: Boolean, previousStart: Long? = null) {
+    fun toggled(
+        mode: Mode,
+        starting: Boolean,
+        previouslyEnforced: Boolean,
+        previousStart: Long? = null,
+        receivedAt: Long = now()
+    ) {
         dismiss()
+        // Only a real toggle supersedes the previous request. Do this synchronously:
+        // StateFlow can conflate rapid off/on changes before the observer runs.
+        observation?.cancel()
+        history.begin(starting, receivedAt, now())
         val snapshot = state.value
-        if ((mode.id in snapshot.activeModes) != starting) return
-        val expected = snapshot.expectedRules()
+        if ((mode.id in snapshot.activeModes) != starting) {
+            history.finish(TapOutcome.INTERRUPTED, now())
+            return
+        }
+        val target = TapTarget(snapshot)
+        val expected = target.expected
         val stillOn = snapshot.modes.filter { it.id != mode.id && it.id in expected.modes }.map { it.name }
         val id = serial
         val wasOn = previouslyEnforced || (previousStart != null && confirmedStarts[mode.id] == previousStart)
@@ -98,8 +133,7 @@ internal class TapFeedback(
             current.value = TapNotice(id, stage, mode.name, stillOn, now(),
                 expected.rule.apps.size, expected.rule.blockMode == com.andebugulin.nfcguard.BlockMode.ALLOW_SELECTED)
         }
-        scope.launch {
-            val empty = expected.modes.isEmpty()
+        observation = scope.launch {
             val check = launch {
                 delay(180)
                 show(if (starting) TapStage.STARTING else TapStage.ENDING)
@@ -107,39 +141,54 @@ internal class TapFeedback(
             val result = withTimeoutOrNull(TAP_CONFIRMATION_TIMEOUT_MS) {
                 combine(state, enforcement, idle) { actual, report, stopped ->
                     when {
-                        actual.expectedRules() != expected -> null
-                        !empty && !hasAccess() -> TapStage.NEEDS_ACCESS
-                        (if (empty) !stopped else report != expected) -> TapStage.UNCONFIRMED
-                        starting -> TapStage.STARTED
-                        wasOn -> TapStage.ENDED
-                        else -> TapStage.CANCELLED
+                        !target.isCurrent(actual) -> TapOutcome.INTERRUPTED
+                        !target.empty && !hasAccess() -> TapOutcome.NEEDS_ACCESS
+                        target.matches(report, stopped) -> TapOutcome.CONFIRMED
+                        else -> null
                     }
-                }.first { it != TapStage.UNCONFIRMED }
-            }
+                }.first { it != null }
+            } ?: TapOutcome.TIMED_OUT
             check.cancel()
-            if (state.value.expectedRules() != expected) {
+            // A combined emission can be stale by the time its collector resumes.
+            if (result == TapOutcome.INTERRUPTED || !target.isCurrent(state.value) ||
+                (result == TapOutcome.CONFIRMED && !target.matches(enforcement.value, idle.value))
+            ) {
+                history.finish(TapOutcome.INTERRUPTED, now())
                 if (id == serial) current.value = null
                 return@launch
             }
-            val stage = result ?: TapStage.UNCONFIRMED
+            // Ending a start that never took effect is a cancellation, not a completed session.
+            val outcome = if (result == TapOutcome.CONFIRMED && !starting && !wasOn)
+                TapOutcome.INTERRUPTED else result
+            history.finish(outcome, now())
+            val stage = when (outcome) {
+                TapOutcome.TIMED_OUT -> TapStage.UNCONFIRMED
+                TapOutcome.NEEDS_ACCESS -> TapStage.NEEDS_ACCESS
+                TapOutcome.INTERRUPTED -> TapStage.CANCELLED
+                TapOutcome.CONFIRMED -> if (starting) TapStage.STARTED else TapStage.ENDED
+            }
             if (stage == TapStage.STARTED) {
                 snapshot.puckStartedAt[mode.id]?.let { confirmedStarts[mode.id] = it }
             }
             if (stage == TapStage.ENDED) completed()
             if (id != serial) return@launch
+            if (outcome == TapOutcome.CONFIRMED) pulseTarget = target
             show(stage)
             // Withdraw a message early if the user changes the rules or the
             // service loses confirmation while the message is visible.
             withTimeoutOrNull(if (stage == TapStage.NEEDS_ACCESS || stage == TapStage.UNCONFIRMED) 5_000L else 2_800L) {
                 combine(state, enforcement, idle) { actual, report, stopped ->
-                    actual.expectedRules() != expected || when (stage) {
-                        TapStage.STARTED, TapStage.ENDED -> if (empty) !stopped else report != expected
-                        TapStage.UNCONFIRMED -> if (empty) stopped else report == expected
+                    !target.isCurrent(actual) || when (stage) {
+                        TapStage.STARTED, TapStage.ENDED -> !target.matches(report, stopped)
+                        TapStage.UNCONFIRMED -> target.matches(report, stopped)
                         else -> false
                     }
                 }.first { it }
             }
-            if (id == serial) current.value = null
+            if (id == serial) {
+                pulseTarget = null
+                current.value = null
+            }
         }
     }
 
@@ -148,6 +197,8 @@ internal class TapFeedback(
         if (!foreground || message != current.value || message.id <= lastPulse ||
             message.stage !in setOf(TapStage.STARTED, TapStage.ENDED)) return false
         lastPulse = message.id
-        return now() - message.atMillis in 0..900L
+        val target = pulseTarget ?: return false
+        return now() - message.atMillis in 0..900L && target.isCurrent(state.value) &&
+            target.matches(enforcement.value, idle.value) && (target.empty || hasAccess())
     }
 }

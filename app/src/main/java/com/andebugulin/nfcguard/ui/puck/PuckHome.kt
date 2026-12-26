@@ -66,7 +66,7 @@ internal fun rememberReadiness(state: AppState): Readiness {
     val probe by rememberPermissionRefresh()
     val granted = remember(context, probe) { Permissions.allEssentialGranted(context) }
     val expected = remember(state) { state.expectedRules() }
-    return Readiness(granted, granted && status == expected, idle)
+    return Readiness(granted, granted && !idle && status == expected, idle && status == null)
 }
 
 @Composable

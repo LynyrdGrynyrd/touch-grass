@@ -107,10 +107,8 @@ fun ModeEditorScreen(
     // unlock attempts. Only one screen can be composed at a time, so the two
     // registration sites cannot both claim the flag.
     if (canRegisterTags) {
-        LaunchedEffect(showTagRegistration) {
+        DisposableEffect(showTagRegistration, nfcRegistrationMode) {
             nfcRegistrationMode!!.value = showTagRegistration
-        }
-        DisposableEffect(Unit) {
             onDispose { nfcRegistrationMode!!.value = false }
         }
         LaunchedEffect(scannedNfcTagId!!.value, showTagRegistration) {

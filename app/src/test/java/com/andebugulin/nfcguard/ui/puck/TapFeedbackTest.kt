@@ -89,6 +89,10 @@ class TapFeedbackTest {
         assertEquals(TapStage.ENDING, feedback.notice.value?.stage)
         idle.value = true
         runCurrent()
+        // One half of the service update is insufficient while the prior report remains visible.
+        assertEquals(TapStage.ENDING, feedback.notice.value?.stage)
+        report.value = null
+        runCurrent()
         assertEquals(TapStage.CANCELLED, feedback.notice.value?.stage)
         assertFalse(feedback.takePulse(feedback.notice.value!!, foreground = true))
         assertEquals(0, completions)

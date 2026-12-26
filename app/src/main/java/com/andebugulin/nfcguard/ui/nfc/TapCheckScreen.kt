@@ -62,7 +62,9 @@ internal fun TapCheckScreen(
     nfc: NfcAvailability,
     onReset: () -> Unit,
     onBack: () -> Unit,
-    antennaOverride: List<AntennaPoint>? = null
+    antennaOverride: List<AntennaPoint>? = null,
+    onTrial: (() -> Unit)? = null,
+    onResponses: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val points = antennaOverride ?: remember(context, nfc) { context.reportedAntennas() }
@@ -153,6 +155,8 @@ internal fun TapCheckScreen(
                         Text(stringResource(R.string.practice_again), color = Cream)
                     }
                 }
+                if (ready && onTrial != null) StickerTrialLink(onTrial)
+                if (onResponses != null) TapResponsesLink(onResponses)
                 if (ready && result.count < 3) {
                     Text(stringResource(R.string.practice_help), color = Cream, fontWeight = FontWeight.Bold,
                         modifier = Modifier.semantics { heading() })

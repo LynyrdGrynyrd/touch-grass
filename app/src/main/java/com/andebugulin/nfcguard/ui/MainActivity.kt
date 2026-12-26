@@ -12,27 +12,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.BlockerService
@@ -45,6 +34,9 @@ import com.andebugulin.nfcguard.ui.modes.UnlockDurationDialog
 import com.andebugulin.nfcguard.ui.modes.UnlockModeInfo
 import com.andebugulin.nfcguard.ui.nfc.NfcTagsScreen
 import com.andebugulin.nfcguard.ui.puck.NfcAvailability
+import com.andebugulin.nfcguard.ui.puck.LocalTagReader
+import com.andebugulin.nfcguard.ui.puck.TapFeedbackHost
+import com.andebugulin.nfcguard.ui.home.RecoveryFlow
 import com.andebugulin.nfcguard.ui.puck.rememberNfcAvailability
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
 import com.andebugulin.nfcguard.ui.stats.StatsScreen
@@ -62,7 +54,7 @@ class MainActivity : ComponentActivity() {
     private var scannedNfcTagId = mutableStateOf<String?>(null)
     var nfcRegistrationMode = mutableStateOf(false)
     // The registration tests supply a simulated reader on emulators without an NFC adapter.
-    internal var tagReaderStatus: @Composable () -> NfcAvailability = { rememberNfcAvailability() }
+    internal var tagReaderStatus by mutableStateOf<NfcAvailability?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -93,7 +85,7 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     scannedNfcTagId = scannedNfcTagId,
                     nfcRegistrationMode = nfcRegistrationMode,
-                    tagReaderStatus = { tagReaderStatus() }
+                    tagReaderStatus = tagReaderStatus
                 )
             }
         }
@@ -174,7 +166,7 @@ internal fun MainNavigation(
     viewModel: GuardianViewModel,
     scannedNfcTagId: MutableState<String?>,
     nfcRegistrationMode: MutableState<Boolean>,
-    tagReaderStatus: @Composable () -> NfcAvailability
+    tagReaderStatus: NfcAvailability? = null
 ) {
     val context = LocalContext.current
     var setupPending by rememberSaveable {
@@ -195,22 +187,16 @@ internal fun MainNavigation(
     }
     val appState by viewModel.appState.collectAsState()
     val pendingUnlock by viewModel.pendingUnlock.collectAsState()
-
-    var wrongTagScanned by remember { mutableStateOf(false) }
-    LaunchedEffect(wrongTagScanned) {
-        if (wrongTagScanned) {
-            kotlinx.coroutines.delay(2000)
-            wrongTagScanned = false
-        }
-    }
+    val log by viewModel.statsLog.collectAsState()
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var recoveryOpen by remember { mutableStateOf(false) }
 
     // Consume the scan even when nothing is active: it may start a toggle mode.
     LaunchedEffect(scannedNfcTagId.value) {
         val tagId = scannedNfcTagId.value
         if (tagId != null && !nfcRegistrationMode.value) {
             scannedNfcTagId.value = null
-            wrongTagScanned = false
-            if (!setupPending) viewModel.handleNfcTag(tagId) { wrongTagScanned = true }
+            if (!setupPending) viewModel.handleNfcTag(tagId)
         }
     }
 
@@ -244,111 +230,68 @@ internal fun MainNavigation(
                 challengeSeconds = challengeSeconds
             )
         } else {
-            screenState.SaveableStateProvider(currentScreen.name) {
-                when (currentScreen) {
-                    Screen.HOME -> {
-                        val log by viewModel.statsLog.collectAsState()
-                        var settingsOpen by rememberSaveable { mutableStateOf(false) }
-                        com.andebugulin.nfcguard.ui.puck.PuckHome(
-                            state = appState,
-                            log = log,
-                            onSetup = { navigate(Screen.PUCK_SETUP) },
-                            onModes = { navigate(Screen.MODES) },
-                            onStats = { navigate(Screen.STATS) },
-                            onSettings = { settingsOpen = true },
-                            onControls = { navigate(Screen.CONTROLS) }
-                        )
-                        if (settingsOpen) SettingsDialog(viewModel, appState, initialPermissions = true) {
-                            settingsOpen = false
+            CompositionLocalProvider(LocalTagReader provides tagReaderStatus) {
+                screenState.SaveableStateProvider(currentScreen.name) {
+                    when (currentScreen) {
+                        Screen.HOME -> {
+                            com.andebugulin.nfcguard.ui.puck.PuckHome(
+                                state = appState,
+                                log = log,
+                                onSetup = { navigate(Screen.PUCK_SETUP) },
+                                onModes = { navigate(Screen.MODES) },
+                                onStats = { navigate(Screen.STATS) },
+                                onSettings = { settingsOpen = true },
+                                onRecover = { recoveryOpen = true },
+                                onControls = { navigate(Screen.CONTROLS) }
+                            )
                         }
+                        Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
+                            viewModel = viewModel,
+                            state = appState,
+                            scannedTag = scannedNfcTagId,
+                            isRegistering = nfcRegistrationMode,
+                            onReviewPermissions = { settingsOpen = true },
+                            onRecover = { recoveryOpen = true },
+                            onClose = ::goBack
+                        )
+                        Screen.CONTROLS -> HomeScreen(
+                            viewModel = viewModel,
+                            onNavigate = { screen -> if (screen == Screen.HOME) goBack() else navigate(screen) }
+                        )
+                        Screen.MODES -> ModesScreen(
+                            viewModel = viewModel,
+                            onBack = ::goBack,
+                            scannedNfcTagId = scannedNfcTagId,
+                            nfcRegistrationMode = nfcRegistrationMode
+                        )
+                        Screen.SCHEDULES -> SchedulesScreen(
+                            viewModel = viewModel,
+                            onModes = { navigate(Screen.MODES) },
+                            onBack = ::goBack
+                        )
+                        Screen.NFC_TAGS -> NfcTagsScreen(
+                            nfc = rememberNfcAvailability(),
+                            viewModel = viewModel,
+                            onModes = { navigate(Screen.MODES) },
+                            scannedNfcTagId = scannedNfcTagId,
+                            nfcRegistrationMode = nfcRegistrationMode,
+                            onBack = ::goBack
+                        )
+                        Screen.STATS -> StatsScreen(
+                            viewModel = viewModel,
+                            onBack = ::goBack
+                        )
+                        Screen.INFO -> InfoScreen(
+                            onBack = ::goBack
+                        )
                     }
-                    Screen.PUCK_SETUP -> com.andebugulin.nfcguard.ui.puck.PuckSetup(
-                        viewModel = viewModel,
-                        state = appState,
-                        scannedTag = scannedNfcTagId,
-                        isRegistering = nfcRegistrationMode,
-                        onClose = ::goBack
-                    )
-                    Screen.CONTROLS -> HomeScreen(
-                        viewModel = viewModel,
-                        onNavigate = { screen -> if (screen == Screen.HOME) goBack() else navigate(screen) }
-                    )
-                    Screen.MODES -> ModesScreen(
-                        viewModel = viewModel,
-                        onBack = ::goBack,
-                        scannedNfcTagId = scannedNfcTagId,
-                        nfcRegistrationMode = nfcRegistrationMode
-                    )
-                    Screen.SCHEDULES -> SchedulesScreen(
-                        viewModel = viewModel,
-                        onModes = { navigate(Screen.MODES) },
-                        onBack = ::goBack
-                    )
-                    Screen.NFC_TAGS -> NfcTagsScreen(
-                        nfc = tagReaderStatus(),
-                        viewModel = viewModel,
-                        onModes = { navigate(Screen.MODES) },
-                        scannedNfcTagId = scannedNfcTagId,
-                        nfcRegistrationMode = nfcRegistrationMode,
-                        onBack = ::goBack
-                    )
-                    Screen.STATS -> StatsScreen(
-                        viewModel = viewModel,
-                        onBack = ::goBack
-                    )
-                    Screen.INFO -> InfoScreen(
-                        onBack = ::goBack
-                    )
                 }
             }
-
-            // Show wrong tag feedback
-            if (wrongTagScanned) {
-                WrongTagFeedback()
+            if (settingsOpen) SettingsDialog(viewModel, appState, initialPermissions = true) {
+                settingsOpen = false
             }
-        }
-    }
-}
-
-@Composable
-fun WrongTagFeedback() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(GuardianTheme.OverlayBackground),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = GuardianTheme.ErrorDark,
-            modifier = Modifier.padding(48.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Icon(
-                    Icons.Default.Error,
-                    contentDescription = null,
-                    tint = GuardianTheme.TextPrimary,
-                    modifier = Modifier.size(64.dp)
-                )
-                Text(
-                    stringResource(R.string.common_wrong_tag),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = GuardianTheme.TextPrimary,
-                    letterSpacing = 2.sp
-                )
-                Text(
-                    stringResource(R.string.common_this_mode_requires_a_specific),
-                    fontSize = 14.sp,
-                    color = Color(0xFFFFCCCC),
-                    textAlign = TextAlign.Center,
-                    letterSpacing = 1.sp
-                )
-            }
+            if (recoveryOpen) RecoveryFlow(viewModel, appState) { recoveryOpen = false }
+            TapFeedbackHost(viewModel.taps, log.completedPuckSessions) { settingsOpen = true }
         }
     }
 }

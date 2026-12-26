@@ -448,7 +448,6 @@
     <string name="touch_grass_toggle" translatable="false">Tap to toggle</string>
     <string name="touch_grass_toggle_help" translatable="false">Use one paired tag with no unlock time limit. Link the tag only to this mode and leave this mode off schedules.</string>
     <string name="touch_grass_blocking" translatable="false">Touch Grass: block on</string>
-    <string name="touch_grass_unblocked" translatable="false">Touch Grass: block off</string>
     <string name="touch_grass_unavailable" translatable="false">Can’t toggle. Check tag links, time limits, schedules, or conflicting modes.</string>
     <string name="tg_puck_mode" translatable="false">PUCK MODE</string>
     <string name="tg_not_paired" translatable="false">No puck paired</string>
@@ -461,7 +460,6 @@
     <string name="tg_active_modes" translatable="false">Active modes</string>
     <string name="tg_also_active" translatable="false">Also active</string>
     <string name="tg_puck_off" translatable="false">Puck mode is off</string>
-    <string name="tg_puck_stopped_others" translatable="false">Puck mode ended. Other modes are still active.</string>
     <string name="tg_review_hint" translatable="false">Use one paired tag, no time limit, and no schedule on your puck mode.</string>
     <string name="tg_review_puck" translatable="false">Review puck mode</string>
     <string name="tg_setup_puck" translatable="false">Set up my puck</string>

@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard.ui.puck
 
+import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,7 +33,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.BlockDecider
+import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette.Night
 import com.andebugulin.nfcguard.ui.GrassPalette.Moss
@@ -66,6 +71,15 @@ internal fun PuckButton(text: String, onClick: () -> Unit, modifier: Modifier = 
     ) { Text(text, fontWeight = FontWeight.Bold) }
 }
 
+/** Android launchers and critical system apps cannot demonstrate a block. */
+internal fun loadTrialApps(context: Context): List<AppInfo> {
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val launchers = context.packageManager.queryIntentActivities(home, 0)
+        .mapNotNullTo(mutableSetOf()) { it.activityInfo?.packageName }
+    return loadInstalledApps(context).filterNot { it.packageName in launchers }
+        .sortedBy { it.appName.lowercase() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PuckSetup(
@@ -73,6 +87,8 @@ fun PuckSetup(
     state: AppState,
     scannedTag: MutableState<String?>,
     isRegistering: MutableState<Boolean>,
+    onReviewPermissions: (() -> Unit)? = null,
+    onRecover: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -83,10 +99,7 @@ fun PuckSetup(
     var pairError by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val installed by produceState<List<AppInfo>?>(null, context) {
-        value = withContext(Dispatchers.IO) {
-            loadInstalledApps(context).filterNot { it.packageName == context.packageName }
-                .sortedBy { it.appName.lowercase() }
-        }
+        value = withContext(Dispatchers.IO) { loadTrialApps(context) }
     }
     val filtered = remember(installed, query) {
         val term = query.trim()
@@ -131,15 +144,19 @@ fun PuckSetup(
         if (!typing) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (step == 3) {
-                    PuckTitle(stringResource(R.string.app_name), Modifier.weight(1f))
+                    Text(stringResource(R.string.tg_try_tap), color = Cream, fontSize = 26.sp,
+                        lineHeight = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.tg_done), color = Lime)
+                    }
                 } else {
                     TextButton(onClick = { goBack() }, enabled = !saving) {
                         Text(stringResource(if (step == 2) R.string.tg_back else R.string.tg_cancel), color = Fog)
                     }
                     Spacer(Modifier.weight(1f))
+                    Text(stringResource(R.string.tg_step, step), color = Lime, fontSize = 13.sp,
+                        letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(stringResource(R.string.tg_step, step), color = Lime, fontSize = 13.sp,
-                    letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 repeat(3) { index ->
@@ -198,7 +215,8 @@ fun PuckSetup(
                 enabled = picked.isNotEmpty(), modifier = Modifier.testTag("tg_pair_continue"))
         } else {
             val nfc = rememberNfcAvailability()
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            val scroll = key(step, isOn) { rememberScrollState() }
+            Column(Modifier.weight(1f).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (step == 2) {
                     Text(stringResource(R.string.tg_pair), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
@@ -208,14 +226,25 @@ fun PuckSetup(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     if (saving) CircularProgressIndicator(color = Lime, modifier = Modifier.size(26.dp))
                 } else {
-                    Text(stringResource(R.string.tg_try_tap), color = Cream, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                    PuckStatus(pairedMode, isOn, nfc, enforcing = rememberReadiness(state).monitoring)
-                    if (nfc == NfcAvailability.READY) {
-                        Text(stringResource(R.string.tg_try_hint), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
-                    }
+                    val readiness = rememberReadiness(state)
+                    val idle by BlockerService.idle.collectAsStateWithLifecycle()
+                    val log by viewModel.statsLog.collectAsStateWithLifecycle()
+                    val appId = pairedMode?.blockedApps?.firstOrNull()
+                    val app = installed?.find { it.packageName == appId }
+                    val rule = remember(state) { BlockDecider.ruleFor(state) }
+                    val blocked = app != null && BlockDecider.decide(app.packageName, false,
+                        state.activeModes, rule.apps, rule.blockMode) == BlockDecider.Decision.BLOCK
+                    FirstTapGuide(
+                        mode = pairedMode, active = isOn, nfc = nfc,
+                        startedAt = state.puckStartedAt[pairedModeId],
+                        confirmed = if (state.activeModes.isEmpty()) idle else readiness.monitoring,
+                        permissions = readiness.permissions, completedSessions = log.completedPuckSessions,
+                        appName = app?.appName, appBlocked = blocked,
+                        onOpenApp = { app != null && context.openTrialApp(app.packageName) },
+                        onReviewPermissions = onReviewPermissions, onRecover = onRecover
+                    )
                 }
             }
-            if (step == 3) PuckButton(stringResource(R.string.tg_done), onClose)
         }
     }
 }

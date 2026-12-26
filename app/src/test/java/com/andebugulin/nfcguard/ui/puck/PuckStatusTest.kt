@@ -25,6 +25,22 @@ import org.robolectric.annotation.GraphicsMode
 class PuckStatusTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun waitForTheServiceToStopBeforeInvitingAnotherTap() {
+        val checking = mutableStateOf(true)
+        val mode = Mode("study", "Study time", listOf("com.example.news"))
+        compose.setContent {
+            MinimalistTheme {
+                PuckStatus(mode, false, NfcAvailability.READY, sticker = "Desk puck", checking = checking.value)
+            }
+        }
+        compose.onNodeWithText("Checking your changes").assertIsDisplayed()
+        compose.onNodeWithText("Focus is off").assertDoesNotExist()
+        compose.onNodeWithText("Tap Desk puck to focus.").assertDoesNotExist()
+        compose.runOnIdle { checking.value = false }
+        compose.onNodeWithText("Focus is off").assertIsDisplayed()
+        compose.onNodeWithText("Tap Desk puck to focus.").assertIsDisplayed()
+    }
+
     @Test fun pairingOnlyInvitesAScanOnceNfcIsOn() {
         val nfc = mutableStateOf(NfcAvailability.OFF)
         compose.setContent {

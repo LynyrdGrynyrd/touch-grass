@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="trial_paired" translatable="false">Puck paired</string>
+    <string name="trial_first_tap" translatable="false">Lift your phone away for a second, then tap your puck to start focus. We’ll try %s next.</string>
+    <string name="trial_before" translatable="false">This check is optional. Done closes the guide without changing focus.</string>
+    <string name="trial_recover" translatable="false">Lost your puck? Use Recover access in All controls to turn off focus.</string>
+    <string name="trial_permissions" translatable="false">One more check</string>
+    <string name="trial_permissions_hint" translatable="false">Finish the permission checklist before testing a block.</string>
+    <string name="trial_starting" translatable="false">Waiting for Android to confirm blocking. You can tap again to stop.</string>
+    <string name="trial_check" translatable="false">Open %s. Look for the focus screen or a return to your launcher, then come back here.</string>
+    <string name="trial_manual" translatable="false">Open one of your selected apps to check the block. Then come back here and tap your puck again.</string>
+    <string name="trial_open" translatable="false">Try %s</string>
+    <string name="trial_lift" translatable="false">Ready to finish? Lift your phone away for a second, then tap the same puck again.</string>
+    <string name="trial_stopping" translatable="false">Checking your changes</string>
+    <string name="trial_wait" translatable="false">Wait for Android to confirm the new rules before checking the app.</string>
+    <string name="trial_ended" translatable="false">Puck mode ended</string>
+    <string name="trial_ended_hint" translatable="false">Check that your app opens as expected. The next tap starts focus again.</string>
+    <string name="trial_retry" translatable="false">Open %s again</string>
+    <string name="trial_other" translatable="false">Another mode still blocks %s. Choose Done, then All controls to see which one.</string>
+    <string name="trial_unconfirmed" translatable="false">We couldn’t confirm that blocking started. Check permissions before trying again.</string>
+    <string name="trial_launch_failed" translatable="false">Couldn’t open this app. Try it from your launcher instead.</string>
+    <string name="trial_unpaired" translatable="false">This puck is no longer paired. Choose Done to return to Home.</string>
+    <string name="trial_check_settings" translatable="false">Check settings</string>
+    <string name="trial_troubleshoot" translatable="false">App still opened? Check settings</string>
+    <string name="trial_status_unknown" translatable="false">Focus status unclear</string>
+    <string name="trial_timeout" translatable="false">Android hasn’t confirmed the change. Check settings before trying again.</string>
+</resources>

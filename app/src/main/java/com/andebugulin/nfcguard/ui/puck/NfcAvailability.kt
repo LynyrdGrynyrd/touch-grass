@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
@@ -19,6 +20,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 internal enum class NfcAvailability { UNAVAILABLE, OFF, READY }
+
+internal val LocalTagReader = staticCompositionLocalOf<NfcAvailability?> { null }
 
 private fun Context.nfcAvailability(): NfcAvailability =
     when (NfcAdapter.getDefaultAdapter(this)?.isEnabled) {
@@ -30,6 +33,7 @@ private fun Context.nfcAvailability(): NfcAvailability =
 /** Quick Settings can change NFC without pausing the Activity. */
 @Composable
 internal fun rememberNfcAvailability(): NfcAvailability {
+    LocalTagReader.current?.let { return it }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var status by remember(context) { mutableStateOf(context.nfcAvailability()) }

@@ -44,7 +44,6 @@ import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.ScreenHeader
 import com.andebugulin.nfcguard.ui.formatDuration
 import com.andebugulin.nfcguard.ui.puck.rememberReadiness
-import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeDialog
 import com.andebugulin.nfcguard.ui.remainingMinutes
 import com.andebugulin.nfcguard.ui.visibleClock
 import java.time.Instant
@@ -55,10 +54,7 @@ import java.time.ZoneId
 fun HomeScreen(viewModel: GuardianViewModel, onNavigate: (Screen) -> Unit) {
     val appState by viewModel.appState.collectAsStateWithLifecycle()
     val statsLog by viewModel.statsLog.collectAsStateWithLifecycle()
-    val challengeDuration by viewModel.challengeDurationSeconds.collectAsStateWithLifecycle()
     var showEmergencyDialog by remember { mutableStateOf(false) }
-    var showEmergencyChallenge by remember { mutableStateOf(false) }
-    var selectedTagsToDelete by remember { mutableStateOf(emptySet<String>()) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
     var showBlockedApps by remember(appState.activeModes) { mutableStateOf(false) }
     val readiness = rememberReadiness(appState)
@@ -77,6 +73,7 @@ fun HomeScreen(viewModel: GuardianViewModel, onNavigate: (Screen) -> Unit) {
                 }
             }
             if (appState.activeModes.isNotEmpty()) {
+                RecentBlock(appState)
                 ActiveModes(appState, now, readiness.monitoring, onApps = { showBlockedApps = true })
             }
             if (appState.timedModeReactivations.isNotEmpty()) {
@@ -119,56 +116,7 @@ fun HomeScreen(viewModel: GuardianViewModel, onNavigate: (Screen) -> Unit) {
         )
     }
 
-    // Recovery. One screen states the outcome and takes the (optional) tag
-    // selection; the challenge comes after, so the user knows what they are
-    // waiting for instead of meeting a countdown they have never seen.
-    if (showEmergencyDialog) {
-        RecoverAccessDialog(
-            activeModeCount = appState.activeModes.size,
-            nfcTags = appState.nfcTags,
-            selectedTags = selectedTagsToDelete,
-            onTagToggle = { tagId ->
-                selectedTagsToDelete = if (selectedTagsToDelete.contains(tagId)) {
-                    selectedTagsToDelete - tagId
-                } else {
-                    selectedTagsToDelete + tagId
-                }
-            },
-            onDismiss = {
-                showEmergencyDialog = false
-                selectedTagsToDelete = emptySet()
-            },
-            onConfirm = {
-                showEmergencyDialog = false
-                if (appState.activeModes.isNotEmpty()) {
-                    showEmergencyChallenge = true
-                } else {
-                    // Nothing is being bypassed, so there is nothing to gate.
-                    applyRecovery(viewModel, appState.activeModes, selectedTagsToDelete)
-                    selectedTagsToDelete = emptySet()
-                }
-            }
-        )
-    }
-
-    if (showEmergencyChallenge) {
-        SafeRegimeChallengeDialog(
-            actionDescription = recoveryOutcome(
-                appState.activeModes.size,
-                selectedTagsToDelete.size
-            ),
-            totalDurationSeconds = challengeDuration,
-            onComplete = {
-                showEmergencyChallenge = false
-                applyRecovery(viewModel, appState.activeModes, selectedTagsToDelete)
-                selectedTagsToDelete = emptySet()
-            },
-            onCancel = {
-                showEmergencyChallenge = false
-                selectedTagsToDelete = emptySet()
-            }
-        )
-    }
+    if (showEmergencyDialog) RecoveryFlow(viewModel, appState) { showEmergencyDialog = false }
 
     if (showSettingsDialog) {
         SettingsDialog(

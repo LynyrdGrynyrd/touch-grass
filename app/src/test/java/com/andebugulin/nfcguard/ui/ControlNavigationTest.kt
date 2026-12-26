@@ -52,7 +52,7 @@ class ControlNavigationTest {
         restoration = StateRestorationTester(compose)
         restoration.setContent {
             MinimalistTheme {
-                MainNavigation(vm, scan, registering) { NfcAvailability.READY }
+                MainNavigation(vm, scan, registering, NfcAvailability.READY)
             }
         }
     }
@@ -141,10 +141,12 @@ class ControlNavigationTest {
         }
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(2))
         compose.runOnIdle { vm.handleNfcTag("a") }
-        compose.onNodeWithText("Puck mode is off").assertIsDisplayed()
+        compose.onNodeWithText("Checking your changes").assertIsDisplayed()
+        compose.onNodeWithText("Puck mode is off").assertDoesNotExist()
         compose.onNodeWithText("Work").performScrollTo().assertIsDisplayed()
-        assertEquals("Puck mode ended. Other modes are still active.",
-            org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        // There is no monitoring service in this test, so never claim success.
+        assertEquals(com.andebugulin.nfcguard.ui.puck.TapStage.NEEDS_ACCESS, vm.taps.notice.value?.stage)
+        assertEquals(listOf("Work"), vm.taps.notice.value?.remaining)
     }
 
     @Test fun `review missing permissions opens the checklist directly`() {

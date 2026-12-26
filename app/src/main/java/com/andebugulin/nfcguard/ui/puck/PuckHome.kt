@@ -56,16 +56,17 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class Readiness(val permissions: Boolean, val monitoring: Boolean)
+internal data class Readiness(val permissions: Boolean, val monitoring: Boolean, val idle: Boolean = true)
 
 @Composable
 internal fun rememberReadiness(state: AppState): Readiness {
     val context = LocalContext.current
     val status by BlockerService.enforcement.collectAsStateWithLifecycle()
+    val idle by BlockerService.idle.collectAsStateWithLifecycle()
     val probe by rememberPermissionRefresh()
     val granted = remember(context, probe) { Permissions.allEssentialGranted(context) }
-    val expected = remember(state) { BlockerService.Enforcement(state.activeModes, BlockDecider.ruleFor(state)) }
-    return Readiness(granted, granted && status == expected)
+    val expected = remember(state) { state.expectedRules() }
+    return Readiness(granted, granted && status == expected, idle)
 }
 
 @Composable
@@ -76,6 +77,7 @@ internal fun PuckHome(
     onModes: () -> Unit,
     onStats: () -> Unit,
     onSettings: () -> Unit,
+    onRecover: (() -> Unit)? = null,
     onControls: () -> Unit
 ) {
     val mode = remember(state) {
@@ -84,15 +86,18 @@ internal fun PuckHome(
             ?: paired.firstOrNull()
     }
     val started = state.puckStartedAt[mode?.id]
+    val tagId = mode?.effectiveNfcTagIds?.singleOrNull()
+    val sticker = state.nfcTags.find { it.id == tagId }?.name
     val now by visibleClock(listOfNotNull(started))
     PuckDashboard(
-        mode = mode, isOn = mode?.id in state.activeModes,
+        mode = mode, isOn = mode?.id in state.activeModes, sticker = sticker,
         otherModes = state.modes.filter { it.id != mode?.id && it.id in state.activeModes }.map { it.name },
         needsReview = mode == null && state.modes.any { it.tapToToggle },
         elapsedMinutes = started?.takeIf { it <= now }?.let { (now - it) / 60_000L },
         readiness = rememberReadiness(state), nfc = rememberNfcAvailability(),
         log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
-        onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onControls = onControls
+        recentBlock = { if (state.activeModes.isNotEmpty()) com.andebugulin.nfcguard.ui.home.RecentBlock(state) },
+        onSetup = onSetup, onModes = onModes, onStats = onStats, onSettings = onSettings, onRecover = onRecover, onControls = onControls
     )
 }
 
@@ -107,10 +112,13 @@ internal fun PuckDashboard(
     nfc: NfcAvailability,
     log: StatsLog,
     today: LocalDate,
+    sticker: String? = null,
+    recentBlock: @Composable () -> Unit = {},
     onSetup: () -> Unit,
     onModes: () -> Unit,
     onStats: () -> Unit,
     onSettings: () -> Unit,
+    onRecover: (() -> Unit)? = null,
     onControls: () -> Unit
 ) {
     Box(
@@ -135,7 +143,10 @@ internal fun PuckDashboard(
                 }
             }
             PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring,
-                elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty())
+                elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty(),
+                completedSessions = log.completedPuckSessions, sticker = sticker,
+                checking = mode != null && !isOn && !(if (otherModes.isEmpty()) readiness.idle else readiness.monitoring))
+            recentBlock()
             if (!readiness.permissions) {
                 Surface(
                     onClick = onSettings,
@@ -186,6 +197,12 @@ internal fun PuckDashboard(
             ) {
                 Text(stringResource(action), color = Cream, fontWeight = FontWeight.SemiBold)
             }
+            if (isOn && onRecover != null) {
+                TextButton(onClick = onRecover, modifier = Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp).testTag("puck_recover")) {
+                    Text(stringResource(R.string.recovery_lost), color = Fog, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -199,13 +216,16 @@ internal fun PuckStatus(
     enforcing: Boolean = false,
     elapsedMinutes: Long? = null,
     needsReview: Boolean = false,
-    otherActive: Boolean = false
+    otherActive: Boolean = false,
+    completedSessions: Int = 0,
+    sticker: String? = null,
+    checking: Boolean = false
 ) {
     val context = LocalContext.current
     val active = isOn && enforcing
     val accent = when {
         active -> Lime
-        isOn || needsReview || nfc != NfcAvailability.READY -> Amber
+        isOn || checking || needsReview || nfc != NfcAvailability.READY -> Amber
         else -> Fog
     }
     val title = when {
@@ -216,10 +236,12 @@ internal fun PuckStatus(
         mode == null -> R.string.tg_not_paired
         active -> R.string.tg_focus_on
         isOn -> R.string.tg_focus_requested
+        checking -> R.string.trial_stopping
         otherActive -> R.string.tg_puck_off
         else -> R.string.tg_focus_off
     }
     val hint = when {
+        checking -> R.string.tap_check
         needsReview -> R.string.tg_review_hint
         nfc == NfcAvailability.UNAVAILABLE && isOn -> R.string.tg_nfc_recovery_hint
         nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable_hint
@@ -256,14 +278,21 @@ internal fun PuckStatus(
                         fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp,
                         fontWeight = FontWeight.Black, modifier = Modifier.semantics { heading() })
                     Spacer(Modifier.height(8.dp))
-                    Text(stringResource(hint), color = Fog, fontSize = 17.sp, lineHeight = 23.sp)
+                    val instruction = when {
+                        sticker.isNullOrBlank() || sticker == stringResource(R.string.tg_tag_name) -> stringResource(hint)
+                        hint == R.string.tg_tap_to_unblock -> stringResource(R.string.tap_named_end, sticker)
+                        hint == R.string.tg_tap_to_focus -> stringResource(R.string.tap_named_start, sticker)
+                        else -> stringResource(hint)
+                    }
+                    Text(instruction, color = Fog, fontSize = 17.sp, lineHeight = 23.sp)
                 }
                 if (nfc == NfcAvailability.OFF) {
                     Spacer(Modifier.height(14.dp))
                     PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
                 }
             }
-            PuckLandscape(daylight = active || (pairing && nfc == NfcAvailability.READY))
+            PuckLandscape(daylight = active || (pairing && nfc == NfcAvailability.READY),
+                completedSessions = completedSessions)
             if (mode != null) SelectionRow(mode)
         }
     }

@@ -24,6 +24,9 @@ import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
+import com.andebugulin.nfcguard.data.Permissions
+import com.andebugulin.nfcguard.ui.puck.TapFeedback
+import com.andebugulin.nfcguard.ui.puck.expectedRules
 
 import android.app.Application
 import android.content.Context
@@ -331,23 +334,44 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun AppState.withoutTag(tagId: String) = copy(
+        nfcTags = nfcTags.filter { it.id != tagId },
+        modes = modes.map { mode ->
+            if (tagId in mode.effectiveNfcTagIds) mode.copy(
+                nfcTagId = null,
+                nfcTagIds = mode.effectiveNfcTagIds.filter { it != tagId },
+                tagUnlockLimits = mode.tagUnlockLimits - tagId,
+                tapToToggle = false
+            ) else mode
+        }
+    )
+
     fun deleteNfcTag(tagId: String) {
+        viewModelScope.launch { mutate { it.withoutTag(tagId) } }
+    }
+
+    /** Only apply the reviewed choice, even if a schedule changed during the challenge. */
+    internal fun recoverAccess(reviewed: AppState, lost: Set<String>, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
-            mutate { state ->
-                state.copy(
-                    nfcTags = state.nfcTags.filter { it.id != tagId },
-                    modes = state.modes.map { mode ->
-                        if (tagId in mode.effectiveNfcTagIds) mode.copy(
-                            nfcTagId = null,
-                            nfcTagIds = mode.effectiveNfcTagIds.filter { it != tagId },
-                            tagUnlockLimits = mode.tagUnlockLimits - tagId,
-                            tapToToggle = false
-                        ) else mode
-                    }
-                )
+            val applied = repo.updateWith { current ->
+                if (current.activeModes != reviewed.activeModes ||
+                    current.puckStartedAt != reviewed.puckStartedAt ||
+                    current.nfcTags != reviewed.nfcTags) return@updateWith current to false
+                val stopped = current.activeModes.fold(current) { state, id ->
+                    ModeActivationLogic.applyModeDeactivation(state, id).newState
+                }
+                lost.fold(stopped) { state, id -> state.withoutTag(id) } to true
             }
+            if (applied && reviewed.activeModes.isNotEmpty()) stats.recordRecovery()
+            onResult(applied)
         }
     }
+
+    internal val taps = TapFeedback(
+        viewModelScope, appState, BlockerService.enforcement, BlockerService.idle,
+        hasAccess = { Permissions.allEssentialGranted(context) },
+        now = android.os.SystemClock::elapsedRealtime, completed = stats::recordPuckCompletion
+    )
 
     private val scanGate = NfcScanGate()
 
@@ -370,27 +394,35 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     fun handleNfcTag(tagId: String, onWrongTag: () -> Unit = {}) {
         viewModelScope.launch {
             AppLogger.log("NFC", "Handling a tag for ${repo.current.activeModes.size} active modes")
+            var changedMode: Mode? = null
+            var previousStart: Long? = null
+            var previouslyEnforced = false
             val toggle = repo.updateWith { state ->
                 val decision = NfcToggleLogic.apply(state, tagId)
                 if (decision.outcome != NfcToggleLogic.Outcome.USE_STOCK_UNLOCK &&
                     !scanGate.accept(tagId, android.os.SystemClock.elapsedRealtime())
-                ) state to null else decision.state to decision.outcome
+                ) return@updateWith state to null
+                if (decision.outcome == NfcToggleLogic.Outcome.BLOCKED ||
+                    decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED) {
+                    changedMode = state.modes.single { it.tapToToggle && tagId in it.effectiveNfcTagIds }
+                    previousStart = state.puckStartedAt[changedMode?.id]
+                    previouslyEnforced = decision.outcome == NfcToggleLogic.Outcome.UNBLOCKED &&
+                        BlockerService.enforcement.value == state.expectedRules() && Permissions.allEssentialGranted(context)
+                }
+                decision.state to decision.outcome
             }
             if (toggle == null) return@launch
             if (toggle != NfcToggleLogic.Outcome.USE_STOCK_UNLOCK) {
                 if (toggle != NfcToggleLogic.Outcome.UNAVAILABLE) _pendingUnlock.value = null
-                val message = when (toggle) {
-                    NfcToggleLogic.Outcome.BLOCKED -> R.string.tg_focus_requested
-                    NfcToggleLogic.Outcome.UNBLOCKED -> {
-                        stats.recordNfcUnlock()
-                        if (repo.current.activeModes.isEmpty()) R.string.touch_grass_unblocked
-                        else R.string.tg_puck_stopped_others
-                    }
-                    else -> R.string.touch_grass_unavailable
+                val mode = changedMode
+                if (mode == null) taps.unavailable()
+                else {
+                    if (toggle == NfcToggleLogic.Outcome.UNBLOCKED) stats.recordNfcUnlock()
+                    taps.toggled(mode, toggle == NfcToggleLogic.Outcome.BLOCKED, previouslyEnforced, previousStart)
                 }
-                android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            taps.dismiss()
             val moment = ScheduleClock.momentOf(System.currentTimeMillis())
 
             val state = repo.current
@@ -403,6 +435,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             if (pending == null) {
                 // A different puck may validly start a second mode. Only report a
                 // mismatch once both toggle and ordinary unlock have declined it.
+                taps.unmatched(state.nfcTags.firstOrNull { it.id == tagId }?.name, state.activeModes.isNotEmpty())
                 if (state.activeModes.isNotEmpty()) onWrongTag()
                 return@launch
             }
@@ -439,8 +472,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** The lost-tag recovery switched active modes off. Counted on the stats screen. */
-    fun recordRecovery() = stats.recordRecovery()
 
     /** User dismissed the unlock dialog — do nothing, modes stay active */
     fun dismissUnlock() {

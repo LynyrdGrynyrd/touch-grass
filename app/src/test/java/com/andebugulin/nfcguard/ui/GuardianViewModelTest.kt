@@ -71,6 +71,52 @@ class GuardianViewModelTest {
 
     // ─── modes ────────────────────────────────────────────────────────────
 
+    @Test fun `recovery leaves every tag and mode untouched when another mode starts during the wait`() {
+        vm.importConfig(ConfigManager.ExportData(2,
+            listOf(mode("m1", tagIds = listOf("a")), mode("m2")), emptyList(), listOf(tag("a", "Desk"))))
+        vm.activateMode("m1")
+        val preview = vm.appState.value
+        vm.activateMode("m2")
+        var applied: Boolean? = null
+        vm.recoverAccess(preview, setOf("a")) { applied = it }
+        assertEquals(false, applied)
+        assertEquals(setOf("m1", "m2"), vm.appState.value.activeModes)
+        assertEquals("Desk", vm.appState.value.nfcTags.single().name)
+    }
+
+    @Test fun `recovery stops requests and only forgets the reviewed tag`() {
+        vm.importConfig(ConfigManager.ExportData(2,
+            listOf(mode("m1", tagIds = listOf("a")).copy(tapToToggle = true),
+                mode("m2", tagIds = listOf("b"))), emptyList(), listOf(tag("a", "Desk"), tag("b", "Bag"))))
+        vm.activateMode("m1")
+        vm.activateMode("m2")
+        val preview = vm.appState.value
+        val completions = vm.statsLog.value.completedPuckSessions
+        var applied: Boolean? = null
+        vm.recoverAccess(preview, setOf("a")) { applied = it }
+        assertEquals(true, applied)
+        val after = vm.appState.value
+        assertTrue(after.activeModes.isEmpty())
+        assertEquals("Bag", after.nfcTags.single().name)
+        assertEquals(listOf("b"), after.modes.single { it.id == "m2" }.effectiveNfcTagIds)
+        assertFalse(after.modes.single { it.id == "m1" }.tapToToggle)
+        assertEquals(completions, vm.statsLog.value.completedPuckSessions)
+    }
+
+    @Test fun `the meadow count survives daily stats changes and older logs default to zero`() {
+        val log = kotlinx.serialization.json.Json.decodeFromString<com.andebugulin.nfcguard.StatsLog>("""{"days":{}}""")
+        assertEquals(0, log.completedPuckSessions)
+        val stats = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app)
+        val before = stats.log.value.completedPuckSessions
+        stats.recordPuckCompletion()
+        stats.recordNfcUnlock()
+        stats.recordRecovery()
+        assertEquals(before + 1, stats.log.value.completedPuckSessions)
+        val raw = app.getSharedPreferences("guardian_stats", Context.MODE_PRIVATE).getString("stats_log", null)!!
+        assertEquals(stats.log.value,
+            kotlinx.serialization.json.Json.decodeFromString<com.andebugulin.nfcguard.StatsLog>(raw))
+    }
+
     @Test fun `addMode persists a mode`() {
         vm.addMode("Focus", listOf("com.a"))
 

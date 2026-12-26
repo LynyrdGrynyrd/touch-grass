@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.andebugulin.nfcguard.harness.GuardianHarness
 import com.andebugulin.nfcguard.nfc.MockNfcTag
-import com.andebugulin.nfcguard.ui.modes.loadInstalledApps
+import com.andebugulin.nfcguard.ui.puck.loadTrialApps
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,10 +39,8 @@ class PuckSetupEndToEndTest {
 
     @Test fun pickAppAndPairWithoutStartingBlockThenTapToToggle() {
         assumeTrue(MockNfcTag.isSupported())
-        val app = requireNotNull(loadInstalledApps(harness.context)
-            .filterNot { it.packageName == harness.context.packageName }
-            .minByOrNull { it.appName.lowercase() })
-        val activity = harness.launch()
+        val app = loadTrialApps(harness.context).first()
+        val activity = harness.launchWithTagReader()
         compose.onNodeWithTag("tg_setup").performScrollTo().performClick()
         compose.onNodeWithTag("tg_pair_continue").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput(app.appName)
@@ -53,6 +51,7 @@ class PuckSetupEndToEndTest {
         compose.onNodeWithText("1 app selected").assertExists()
         compose.onNodeWithTag("tg_pair_continue").assertIsEnabled().performClick()
         activity.recreate()
+        harness.useTestReader(activity)
         compose.onNodeWithText("Pair your puck").assertExists()
         val tagId = "04a1b2c3"
         harness.tapNfcTag(tagId)

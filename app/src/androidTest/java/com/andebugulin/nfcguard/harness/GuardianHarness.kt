@@ -106,9 +106,12 @@ class GuardianHarness(val compose: ComposeTestRule) {
             "the picker would show no apps on this device, so no mode can be saved"
         }
 
-    /** Only the registration surface gets a simulated adapter. Tag intents still go through the Activity. */
-    fun launchWithTagReader() {
-        launch().onActivity { it.tagReaderStatus = { NfcAvailability.READY } }
+    /** Simulate the reader status. Tag intents still go through the Activity. */
+    fun launchWithTagReader() = launch().also { useTestReader(it) }
+
+    fun useTestReader(activity: ActivityScenario<MainActivity>) {
+        activity.onActivity { it.tagReaderStatus = NfcAvailability.READY }
+        compose.waitForIdle()
     }
 
     fun launch(): ActivityScenario<MainActivity> =

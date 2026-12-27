@@ -35,7 +35,11 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val intention = label(null, 20f, GrassPalette.Cream, 14, true).apply { visibility = GONE }
-    private val pause = GentlePauseView(context, fromOverlay = true, requestCheck = onTouch).apply {
+    private val home = action(R.string.tg_block_home, primary = true) {
+        Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    }
+    private val pause = GentlePauseView(context, fromOverlay = true,
+        onStayFocused = { home.performClick() }, requestCheck = onTouch).apply {
         visibility = GONE
     }
     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
@@ -73,9 +77,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             addView(instructions)
             addView(meadow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
-        column.addView(action(R.string.tg_block_home, primary = true) {
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        })
+        column.addView(home)
         column.addView(action(R.string.tg_block_open, primary = false) {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         })

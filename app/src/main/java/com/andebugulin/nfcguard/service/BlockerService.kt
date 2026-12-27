@@ -233,8 +233,14 @@ class BlockerService : Service() {
                 app, enforcement = applied)?.gentle == true
         }
 
-        internal fun beginPause(context: Context, app: String, fromOverlay: Boolean): GentleVisits.Pause? =
-            if (eligible(context, app)) visits.begin(app, fromOverlay) else null
+        internal fun beginPause(
+            context: Context, app: String, fromOverlay: Boolean,
+            length: GentleVisits.Length = GentleVisits.Length.FIVE
+        ): GentleVisits.Pause? = if (eligible(context, app)) visits.begin(app, fromOverlay, length) else null
+
+        internal fun dismissRecentBlock(app: String) {
+            mutableRecentBlock.compareAndSet(app, null)
+        }
 
         internal fun cancelPause(pause: GentleVisits.Pause) = visits.cancel(pause)
         internal fun remainingPause(pause: GentleVisits.Pause) = visits.remaining(pause)

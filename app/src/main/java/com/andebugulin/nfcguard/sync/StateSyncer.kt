@@ -48,10 +48,16 @@ object StateSyncer {
         ScheduleAlarmReceiver.scheduleWatchdog(context)
     }
 
-    /** Replace delayed alarms on a grant. Only a real overdue transition needs a service update. */
+    /** Revocation can stop the process. Restore a missing blocker without resetting a live visit. */
     internal fun refreshAlarms(context: Context) {
+        val repo = AppStateRepository.getInstance(context)
+        val before = repo.current
         ScheduleAlarmReceiver.catchUpMissedTransitions(context)
-        syncAlarms(context, AppState(), AppStateRepository.getInstance(context).current)
+        val current = repo.current
+        // Catch-up already dispatched any real change. A restart rearms every alarm,
+        // while a transition may have left unchanged timers inexact.
+        val restarted = before == current && restartIfMissing(context)
+        if (!restarted) syncAlarms(context, AppState(), current)
         ScheduleAlarmReceiver.scheduleWatchdog(context)
     }
 

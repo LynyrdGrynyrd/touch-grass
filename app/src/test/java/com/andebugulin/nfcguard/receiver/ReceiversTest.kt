@@ -44,13 +44,17 @@ class ReceiversTest {
         resetAppStateRepository()
         // A receiver restart test starts with a dead service, even if Robolectric
         // reused the JVM sandbox from a test that previously created a service.
+        setRunning(false)
+        grantOverlayPermission()
+        shadowOf(app).clearStartedServices()
+    }
+
+    private fun setRunning(running: Boolean) {
         BlockerService::class.java.getDeclaredField("mutableRunning").apply {
             isAccessible = true
             @Suppress("UNCHECKED_CAST")
-            (get(null) as MutableStateFlow<Boolean>).value = false
+            (get(null) as MutableStateFlow<Boolean>).value = running
         }
-        grantOverlayPermission()
-        shadowOf(app).clearStartedServices()
     }
 
     private fun seed(state: AppState) = runBlocking {
@@ -81,6 +85,7 @@ class ReceiversTest {
         ShadowAlarmManager.setCanScheduleExactAlarms(false)
         seed(state)
         shadowOf(app).clearStartedServices()
+        setRunning(true)
         val delayed = manager.scheduledAlarms.toList()
         assertEquals(5, delayed.size)
         assertTrue(delayed.none { it.windowLengthMs == 0L })
@@ -92,6 +97,33 @@ class ReceiversTest {
         assertEquals(5, manager.scheduledAlarms.size) // start, end, stop, resume, watchdog
         assertTrue(manager.scheduledAlarms.all { it.windowLengthMs == 0L })
         assertEquals(state, AppStateRepository.getInstance(app).current)
+        assertEquals(null, lastStartedService())
+    }
+
+    @Test fun `regrant requests a missing blocker immediately`() {
+        val state = AppState(modes = listOf(mode(id = "m1")), activeModes = setOf("m1"))
+        seed(state)
+        shadowOf(app).clearStartedServices()
+        val grant = Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        BootReceiver().onReceive(app, grant)
+        assertEquals(null, lastStartedService())
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        BootReceiver().onReceive(app, grant)
+        val restart = shadowOf(app).nextStartedService
+        assertEquals(listOf("m1"), restart?.getStringArrayListExtra("active_mode_ids"))
+        assertEquals(null, lastStartedService())
+        assertEquals(state, AppStateRepository.getInstance(app).current)
+    }
+
+    @Test fun `a due resume on grant dispatches only one start`() {
+        seed(AppState(modes = listOf(mode(id = "m1")), timedModeReactivations = mapOf("m1" to 1L)))
+        shadowOf(app).clearStartedServices()
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        BootReceiver().onReceive(app, Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
+        val restart = shadowOf(app).nextStartedService
+        assertEquals(listOf("m1"), restart?.getStringArrayListExtra("active_mode_ids"))
         assertEquals(null, lastStartedService())
     }
 

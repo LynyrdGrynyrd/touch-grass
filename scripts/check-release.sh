@@ -45,12 +45,14 @@ for entry in \
     android.nfc.action.TECH_DISCOVERED \
     android.nfc.action.NDEF_DISCOVERED \
     android.intent.action.BOOT_COMPLETED \
+    android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED \
     android.intent.action.MY_PACKAGE_REPLACED \
     android:fullBackupContent \
     android:dataExtractionRules; do
     [[ "$manifest" == *"$entry"* ]] || fail "Missing manifest entry $entry"
 done
 
+python3 "$root/scripts/check_nfc_filter.py" "$tools/aapt" "$apk" <<< "$manifest"
 "$tools/zipalign" -c -P 16 4 "$apk" || fail "APK alignment check failed."
 printf 'Release packaging checks passed for %s\n' "$apk"
 grep -E '^(package|sdkVersion|targetSdkVersion):' <<< "$badging"

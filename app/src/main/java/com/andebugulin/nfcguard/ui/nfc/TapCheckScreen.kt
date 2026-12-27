@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.ui.nfc
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -21,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -68,6 +70,7 @@ internal fun TapCheckScreen(
 ) {
     val context = LocalContext.current
     val points = antennaOverride ?: remember(context, nfc) { context.reportedAntennas() }
+    val zone = remember(points) { searchZone(points, Build.MANUFACTURER, Build.MODEL) }
     val ready = nfc == NfcAvailability.READY
     val headline = when {
         nfc == NfcAvailability.UNAVAILABLE -> R.string.tg_nfc_unavailable
@@ -86,6 +89,8 @@ internal fun TapCheckScreen(
         result.different -> R.string.practice_changed_detail
         result.count == 3 -> R.string.practice_complete
         result.count > 0 -> R.string.practice_lift
+        zone == SearchZone.UPPER -> R.string.practice_upper
+        zone == SearchZone.MIDDLE -> R.string.practice_middle
         points.isEmpty() -> R.string.practice_fallback
         else -> R.string.practice_map
     }
@@ -135,13 +140,17 @@ internal fun TapCheckScreen(
                             Text(stringResource(detail), color = Fog, fontSize = 16.sp, lineHeight = 23.sp)
                         }
                         if (ready) {
-                            AntennaDiagram(points, result.count, wave)
+                            AntennaDiagram(points, zone, result.count, wave)
                             val zones = stringArrayResource(R.array.practice_zones)
                             val where = points.map {
                                 zones[(it.y * 3).toInt().coerceIn(0, 2) * 3 + (it.x * 3).toInt().coerceIn(0, 2)]
                             }.distinct().joinToString()
-                            Text(if (points.isEmpty()) stringResource(R.string.practice_guide)
-                                else stringResource(R.string.practice_reported) + " · " + where,
+                            val source = when {
+                                zone != null -> stringResource(R.string.practice_estimate)
+                                points.isEmpty() -> stringResource(R.string.practice_guide)
+                                else -> stringResource(R.string.practice_reported) + " · " + where
+                            }
+                            Text(source,
                                 color = Fog, fontSize = 14.sp, lineHeight = 19.sp,
                                 modifier = Modifier.align(Alignment.CenterHorizontally))
                         } else if (nfc == NfcAvailability.OFF) {
@@ -169,7 +178,9 @@ internal fun TapCheckScreen(
 
 /** The fallback is a path, never a guessed sensor location. Coordinates face the display. */
 @Composable
-private fun AntennaDiagram(points: List<AntennaPoint>, count: Int, wave: Animatable<Float, *>) {
+private fun AntennaDiagram(
+    points: List<AntennaPoint>, zone: SearchZone?, count: Int, wave: Animatable<Float, *>
+) {
     Canvas(Modifier.fillMaxWidth().aspectRatio(300f / 171f)) {
         scale(size.width / 300f, pivot = Offset.Zero) {
             drawRoundRect(Brush.radialGradient(listOf(Moss, Night), center = Offset(150f, 74f), radius = 144f),
@@ -179,7 +190,13 @@ private fun AntennaDiagram(points: List<AntennaPoint>, count: Int, wave: Animata
             drawRoundRect(Fog, Offset(113f,11f), Size(74f,149f), radius, style = Stroke(2f))
             drawLine(Fog, Offset(141f,18f),Offset(159f,18f),3f,StrokeCap.Round)
             drawLine(Fog, Offset(138f,153f),Offset(162f,153f),2f,StrokeCap.Round)
-            if (points.isEmpty()) {
+            if (zone != null) {
+                val origin = Offset(119f, if (zone == SearchZone.UPPER) 24f else 63f)
+                val band = Size(62f, 51f)
+                drawRoundRect(Lime.copy(alpha = .12f), origin, band, CornerRadius(9f))
+                drawRoundRect(Lime, origin, band, CornerRadius(9f),
+                    style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f))))
+            } else if (points.isEmpty()) {
                 for (i in 0..14) drawCircle(Fog.copy(alpha = .65f), 1.5f, Offset(150f, 37f + i * 6.6f))
                 for (y in listOf(39f, 85f, 131f)) {
                     drawCircle(Moss, 13f, Offset(150f,y))

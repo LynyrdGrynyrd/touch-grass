@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Aún no hay eventos registrados.\nUsa la app con normalidad y el registro se llenará automáticamente.</string>
     <string name="info_not_working">¿NO FUNCIONA?</string>
     <string name="info_open_source">CÓDIGO ABIERTO</string>
-    <string name="info_opening_a_blocked_app_sends">Al abrir una app bloqueada vuelves directamente a la pantalla de inicio y la app se cierra en segundo plano. El método más fiable - funciona igual en todas partes, incluidos Samsung y Pixel, donde la superposición puede parpadear o descartarse.</string>
+    <string name="info_opening_a_blocked_app_sends">Al abrir una aplicación bloqueada, vuelves a la pantalla de inicio. La aplicación puede seguir en la vista de aplicaciones recientes y ejecutarse en segundo plano.</string>
     <string name="info_picked_automatically_settings_shows_which">Se elige automáticamente. Los ajustes muestran cuál está activo.</string>
     <string name="info_report_a_problem">INFORMAR DE UN PROBLEMA</string>
     <string name="info_star_on_github">ESTRELLA EN GITHUB</string>

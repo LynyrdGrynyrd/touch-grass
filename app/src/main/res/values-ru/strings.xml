@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Событий пока нет.\nПользуйтесь приложением как обычно, журнал соберётся автоматически.</string>
     <string name="info_not_working">НЕ РАБОТАЕТ?</string>
     <string name="info_open_source">ОТКРЫТЫЙ КОД</string>
-    <string name="info_opening_a_blocked_app_sends">При открытии заблокированного приложения вы сразу попадаете на главный экран, а приложение закрывается в фоне. Самый надёжный способ - работает одинаково везде, включая Samsung и Pixel, где наложение может мерцать или закрываться.</string>
+    <string name="info_opening_a_blocked_app_sends">При открытии заблокированного приложения вы возвращаетесь на главный экран. Приложение может остаться в списке недавних и продолжать работать в фоновом режиме.</string>
     <string name="info_picked_automatically_settings_shows_which">Выбирается автоматически. Активный способ виден в настройках.</string>
     <string name="info_report_a_problem">СООБЩИТЬ О ПРОБЛЕМЕ</string>
     <string name="info_star_on_github">ЗВЕЗДА НА GITHUB</string>

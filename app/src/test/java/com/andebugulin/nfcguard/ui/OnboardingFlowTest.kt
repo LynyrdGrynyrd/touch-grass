@@ -198,6 +198,16 @@ class OnboardingFlowTest {
         assertTrue("tapping GRANT must not mark it granted", nodeExists("GRANT"))
     }
 
+    @Test @Config(sdk = [34])
+    fun `restricted settings help covers denied usage with overlay already granted`() {
+        denyUsageAccess()
+        grantOverlayPermission()
+        show(startAtPermissions = true)
+        compose.onNodeWithText(app.getString(R.string.tg_restricted_title)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.tg_restricted_open)).performScrollTo().performClick()
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(app).nextStartedActivity.action)
+    }
+
     @Test fun `a granted permission reports itself as granted`() {
         grantUsageAccess()
         grantOverlayPermission()

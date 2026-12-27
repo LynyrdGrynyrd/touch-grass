@@ -6,10 +6,10 @@ import com.andebugulin.nfcguard.data.AppLogger
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 
 /**
- * Block a foreground app by sending the user to HOME and killing the
- * app's background processes.
+ * Request HOME. Android may leave the app running and visible in Recents.
  *
  * Preferred over [OverlayEnforcer] when [ForegroundDetectorService] is
  * running, because (a) we can ask the accessibility service to dispatch
@@ -34,7 +34,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     internal fun sendHome(packageName: String): HomeResult {
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastClosedApp == packageName && (now - lastCloseTime) < COOLDOWN_MS) {
-            android.util.Log.d(TAG, "Cooldown active for $packageName, skipping")
+            android.util.Log.d(TAG, "Home cooldown active")
             // Suppress duplicate launches without turning a failed launch into success.
             return if (lastHomeAccepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
         }
@@ -53,7 +53,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
         // they opened next.
         val isCritical = currentApp in BlockDecider.CRITICAL_SYSTEM_APPS
         if (lastClosedApp != null && !isLauncher && !isCritical) {
-            android.util.Log.d(TAG, "Cooldown reset: user in real app $currentApp")
+            android.util.Log.d(TAG, "Home cooldown reset")
             lastClosedApp = null
             lastCloseTime = 0L
         }
@@ -64,8 +64,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     }
 
     private fun forceClose(packageName: String): Boolean {
-        android.util.Log.d(TAG, "FORCE-CLOSING: $packageName")
-        AppLogger.log("SERVICE", "FORCE-CLOSE: $packageName")
+        AppLogger.log("SERVICE", "Requesting Home for a blocked app")
 
         // 1. HOME. Prefer the AccessibilityService (works around MIUI's
         //    BAL restrictions); fall back to a HOME intent.
@@ -88,17 +87,14 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
             }
         }
 
-        // 2. Kill the blocked app's background processes.
-        // NOTE: killBackgroundProcesses only kills bg services, not the
-        // foreground activity. The app may remain in recents. If the user
-        // reopens it, the next polling tick (after the cooldown expires)
-        // will force-close again.
-        try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            am.killBackgroundProcesses(packageName)
-            android.util.Log.d(TAG, "Killed background processes: $packageName")
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "Failed to kill $packageName: ${e.message}")
+        // As of Android 14, ActivityManager can only stop our own processes.
+        // Older versions allow a best-effort request. It cannot confirm that the app exited.
+        if (Build.VERSION.SDK_INT < 34) {
+            try {
+                context.getSystemService(ActivityManager::class.java).killBackgroundProcesses(packageName)
+            } catch (_: RuntimeException) {
+                android.util.Log.w(TAG, "Background stop request denied")
+            }
         }
 
         return true

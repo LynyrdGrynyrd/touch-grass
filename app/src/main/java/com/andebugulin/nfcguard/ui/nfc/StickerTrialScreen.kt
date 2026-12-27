@@ -254,19 +254,27 @@ private fun AttemptDots(attempts: List<StickerAttempt>, armed: Boolean = false) 
     }
 }
 
+internal fun trialAdvice(
+    placement: StickerPlacement, attempts: List<StickerAttempt>, previous: List<StickerAttempt>
+): Int {
+    val all = previous + attempts
+    val mounted = if (placement == StickerPlacement.MOUNTED) attempts else previous
+    val loose = if (placement == StickerPlacement.LOOSE) attempts else previous
+    return when {
+        StickerAttempt.OTHER_ID in all -> R.string.trial_sticker_changed
+        StickerAttempt.UNREADABLE in all -> R.string.trial_sticker_read_help
+        all.matches == 0 -> R.string.trial_sticker_all_faint
+        previous.isNotEmpty() && mounted.matches < loose.matches -> R.string.trial_sticker_weaker
+        all.matches != all.size -> R.string.trial_sticker_tips
+        previous.isNotEmpty() -> R.string.trial_sticker_both
+        else -> R.string.trial_sticker_pass
+    }
+}
+
 @Composable
 private fun TrialResults(trial: StickerTrial, onBack: () -> Unit) {
     val attempts = trial.attempts
-    val mountedWorse = trial.previous.isNotEmpty() && if (trial.placement == StickerPlacement.MOUNTED)
-        attempts.matches < trial.previous.matches else attempts.matches > trial.previous.matches
-    val advice = when {
-        StickerAttempt.OTHER_ID in attempts -> R.string.trial_sticker_changed
-        attempts.matches == 0 -> R.string.trial_sticker_all_faint
-        mountedWorse -> R.string.trial_sticker_weaker
-        StickerAttempt.UNREADABLE in attempts -> R.string.trial_sticker_read_help
-        attempts.matches == StickerTrial.COUNT -> R.string.trial_sticker_pass
-        else -> R.string.trial_sticker_tips
-    }
+    val advice = trialAdvice(trial.placement, attempts, trial.previous)
     Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Title(stringResource(R.string.trial_sticker_score, attempts.matches))

@@ -22,6 +22,19 @@ import org.robolectric.annotation.GraphicsMode
 class TapPracticeTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun onlyKnownModelsGetApproximateGuidanceAndReportedPointsAlwaysWin() {
+        fun zone(model: String) = searchZone(emptyList(), "Samsung", model)
+        for (family in listOf(901, 906, 908, 911, 916, 918))
+            assertEquals(SearchZone.MIDDLE, zone("SM-S${family}0"))
+        for (family in listOf(921, 926, 928, 931, 936, 938))
+            assertEquals(SearchZone.UPPER, zone("sm-s${family}U1"))
+        assertEquals(SearchZone.UPPER, zone("SM-S928B/DS"))
+        for (model in listOf("SM-S921", "SM-S921B-unknown", "SM-F946B", "SM-S721B", "Galaxy S24"))
+            assertNull(zone(model))
+        assertNull(searchZone(emptyList(), "unrelated", "SM-S928B"))
+        assertNull(searchZone(listOf(AntennaPoint(.4f, .7f)), "Samsung", "SM-S928B"))
+    }
+
     @Test fun aHeldStickerNeedsAQuietSecondBetweenEachOfThreeReads() {
         val practice = TapPractice()
         for (time in listOf(10L, 500L, 1400L, 2399L)) practice.read("aa", "Kitchen", time)

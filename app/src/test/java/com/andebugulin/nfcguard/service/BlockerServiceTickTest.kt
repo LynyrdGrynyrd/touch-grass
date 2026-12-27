@@ -322,12 +322,15 @@ class BlockerServiceTickTest {
             val action = GentlePauseView(host.get(), fromOverlay = true)
             action.bind(blocked)
             host.get().setContentView(action)
-            val button = action.descendants.filterIsInstance<android.widget.Button>().single()
+            val buttons = action.descendants.filterIsInstance<android.widget.Button>()
+            val button = buttons.single { it.text == "Pause for 10 seconds" }
+            val stay = buttons.single { it.text == "Stay focused" }
             val looper = shadowOf(android.os.Looper.getMainLooper())
             // Deliver the initial layout before clicking. A detached View queues
             // postDelayed callbacks until it is first attached to the window.
             looper.idleFor(java.time.Duration.ofMillis(50))
             assertTrue(button.isAttachedToWindow)
+            buttons.single { it.text == "1 min" }.performClick()
             val before = android.os.SystemClock.elapsedRealtime()
             button.performClick()
             assertFalse(button.isEnabled)
@@ -335,7 +338,8 @@ class BlockerServiceTickTest {
             assertFalse(button.isEnabled)
             looper.idleFor(java.time.Duration.ofSeconds(1))
             assertTrue("After ${android.os.SystemClock.elapsedRealtime() - before} ms: ${button.text}", button.isEnabled)
-            assertEquals(app.getString(com.andebugulin.nfcguard.R.string.gentle_visit_open), button.text.toString())
+            assertTrue(stay.isShown)
+            assertEquals(app.getString(com.andebugulin.nfcguard.R.string.gentle_visit_open, 1), button.text.toString())
             assertEquals(blocked, BlockerService.recentBlock.value)
             accessibilityReports(blocked)
             button.performClick()
@@ -346,6 +350,39 @@ class BlockerServiceTickTest {
         } finally {
             host.pause().stop().destroy()
         }
+    }
+
+    @Test fun `staying focused on the overlay cancels the timer and requests Home`() {
+        confirmedGentleBlock()
+        val panel = BlockerPanel(app)
+        panel.showReason(BlockReason(blocked, false, listOf(BlockReason.Cause("Study")), gentle = true))
+        val buttons = panel.descendants.filterIsInstance<android.widget.Button>()
+        drainStartedActivities()
+        val start = buttons.single { it.text == "Pause for 10 seconds" }
+        start.performClick()
+        assertFalse(start.isEnabled)
+        buttons.single { it.text == "Stay focused" }.performClick()
+        assertTrue(start.isEnabled)
+        assertTrue(sentHome())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+    }
+
+    @Test fun `staying focused cancels the recent card without admitting the app`() {
+        val service = confirmedGentleBlock()
+        val view = GentlePauseView(app)
+        view.bind(blocked)
+        val buttons = view.descendants.filterIsInstance<android.widget.Button>()
+        val start = buttons.single { it.text == "Pause for 10 seconds" }
+        start.performClick()
+        assertFalse(start.isEnabled)
+        buttons.single { it.text == "Stay focused" }.performClick()
+        assertTrue(start.isEnabled)
+        assertEquals(null, BlockerService.recentBlock.value)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(11))
+        assertEquals("Pause for 10 seconds", start.text.toString())
+        accessibilityReports(blocked)
+        tick(service)
+        assertTrue(sentHome())
     }
 
     @Test fun `a quick switch between monitor ticks still closes a gentle visit`() {

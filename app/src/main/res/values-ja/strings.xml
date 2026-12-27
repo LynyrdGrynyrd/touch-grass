@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">まだイベントは記録されていません。\n普段どおりにアプリを使うと、自動でログが記録されます。</string>
     <string name="info_not_working">うまく動かない場合</string>
     <string name="info_open_source">オープンソース</string>
-    <string name="info_opening_a_blocked_app_sends">ブロック中のアプリを開くとすぐにホーム画面に戻り、アプリはバックグラウンドで終了されます。最も確実な方法です - オーバーレイがちらついたり閉じられたりする Samsung や Pixel を含め、どの端末でも同じように動作します。</string>
+    <string name="info_opening_a_blocked_app_sends">ブロック中のアプリを開くとホーム画面に戻ります。アプリは履歴に残り、バックグラウンドで動作し続ける場合があります。</string>
     <string name="info_picked_automatically_settings_shows_which">自動で選ばれます。どちらが有効かは設定で確認できます。</string>
     <string name="info_report_a_problem">問題を報告</string>
     <string name="info_star_on_github">GITHUB でスターを付ける</string>

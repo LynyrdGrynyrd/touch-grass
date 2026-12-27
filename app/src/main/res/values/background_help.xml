@@ -1,0 +1,12 @@
+<resources>
+    <string name="bg_help_title" translatable="false">Does blocking stop when the screen turns off?</string>
+    <string name="bg_help_recheck" translatable="false">Labels vary by phone. Extra background access may use more battery. Lock and unlock your phone, then try a blocked test app. If it opens, recheck permissions and any Accessibility service you enabled, especially after a system update.</string>
+    <string name="bg_help_samsung" translatable="false">In Battery → Background usage limits, check Sleeping apps and Deep sleeping apps. Remove Touch Grass from those lists and look for Never sleeping apps. If App info opens instead, look in Settings → Battery.</string>
+    <string name="bg_help_xiaomi" translatable="false">In App info, look for Battery saver → No restrictions and Background autostart for Touch Grass. Some versions also let you lock the app in Recents.</string>
+    <string name="bg_help_oneplus" translatable="false">In App info → Battery usage, look for Allow background activity for Touch Grass. Check Auto launch if available.</string>
+    <string name="bg_help_huawei" translatable="false">Under Battery → App launch, look for Touch Grass. If available, choose Manage manually and allow auto-launch and background activity. Some phones still limit background work.</string>
+    <string name="bg_help_vivo" translatable="false">Look for Autostart and High background power consumption in Settings. Check whether Touch Grass can run in the background.</string>
+    <string name="bg_help_android" translatable="false">In App info → Battery, check whether Touch Grass is restricted. If needed, try allowing background use for this app.</string>
+    <string name="bg_help_sleep" translatable="false">Check Never sleeping apps</string>
+    <string name="bg_help_info" translatable="false">Check app battery settings</string>
+</resources>

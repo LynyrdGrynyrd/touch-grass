@@ -1,9 +1,26 @@
 package com.andebugulin.nfcguard.ui.nfc
 
+import com.andebugulin.nfcguard.R
 import org.junit.Assert.*
 import org.junit.Test
 
 class StickerTrialTest {
+    @Test fun comparisonUsesBothRoundsInEitherOrder() {
+        val perfect = List(10) { StickerAttempt.MATCH }
+        val misses = List(10) { StickerAttempt.NO_RESPONSE }
+        fun check(loose: List<StickerAttempt>, mounted: List<StickerAttempt>, advice: Int) {
+            assertEquals(advice, trialAdvice(StickerPlacement.MOUNTED, mounted, loose))
+            assertEquals(advice, trialAdvice(StickerPlacement.LOOSE, loose, mounted))
+        }
+        check(perfect, perfect, R.string.trial_sticker_both)
+        check(perfect, misses, R.string.trial_sticker_weaker)
+        check(misses, perfect, R.string.trial_sticker_tips)
+        check(misses, misses, R.string.trial_sticker_all_faint)
+        check(perfect.take(9) + StickerAttempt.OTHER_ID, perfect, R.string.trial_sticker_changed)
+        check(perfect, misses.take(9) + StickerAttempt.UNREADABLE, R.string.trial_sticker_read_help)
+        assertEquals(R.string.trial_sticker_pass, trialAdvice(StickerPlacement.LOOSE, perfect, emptyList()))
+    }
+
     private val trial = StickerTrial()
 
     @Test fun onlyArmedAttemptsCountAndEveryReadExtendsTheLiftGuard() {

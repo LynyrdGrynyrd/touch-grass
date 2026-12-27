@@ -34,6 +34,23 @@ class GentleVisitsTest {
         assertFalse(visits.allows(news, false))
     }
 
+    @Test fun eachDeclaredLengthStartsAtApprovalAndAnotherVisitRequiresANewPause() {
+        for (length in GentleVisits.Length.entries) {
+            val pause = visits.begin(news, true, length)
+            now += 17_000L
+            assertTrue(visits.enter(pause))
+            now += length.minutes * 60_000L - 1
+            assertTrue(visits.allows(news, false))
+            now++
+            assertFalse(visits.allows(news, false))
+            val again = visits.begin(news, true)
+            assertEquals(10_000L, visits.remaining(again))
+            visits.cancel(again)
+            now += 10_000L
+            assertFalse(visits.enter(again))
+        }
+    }
+
     @Test fun switchingAwayEndsTheVisitAndDoesNotPermitAnotherApp() {
         val pause = visits.begin(news, fromOverlay = true)
         now += 10_000

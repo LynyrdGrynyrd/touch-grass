@@ -48,6 +48,19 @@ object StateSyncer {
         ScheduleAlarmReceiver.scheduleWatchdog(context)
     }
 
+    /** Revocation can stop the process. Restore a missing blocker without resetting a live visit. */
+    internal fun refreshAlarms(context: Context) {
+        val repo = AppStateRepository.getInstance(context)
+        val before = repo.current
+        ScheduleAlarmReceiver.catchUpMissedTransitions(context)
+        val current = repo.current
+        // Catch-up already dispatched any real change. A restart rearms every alarm,
+        // while a transition may have left unchanged timers inexact.
+        val restarted = before == current && restartIfMissing(context)
+        if (!restarted) syncAlarms(context, AppState(), current)
+        ScheduleAlarmReceiver.scheduleWatchdog(context)
+    }
+
     /** True when we requested a restart. Android may still refuse to start the service. */
     internal fun restartIfMissing(context: Context): Boolean {
         if (BlockerService.isRunning()) return false
@@ -76,9 +89,13 @@ object StateSyncer {
      */
     fun sync(context: Context, oldState: AppState, newState: AppState) {
         applyBlockerServiceFor(context, newState)
+        syncAlarms(context, oldState, newState)
+        GuardianWidget.notifyAllWidgets(context)
+    }
+
+    private fun syncAlarms(context: Context, oldState: AppState, newState: AppState) {
         ScheduleAlarmReceiver.syncScheduleAlarms(context, oldState, newState)
         TimedAlarms.sync(context, oldState, newState)
-        GuardianWidget.notifyAllWidgets(context)
     }
 
     /** Returning from Android settings can restore a grant without a config change. */

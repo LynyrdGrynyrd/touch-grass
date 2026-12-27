@@ -1,10 +1,13 @@
 <resources>
-    <string name="gentle_visit_hint" translatable="false">Take a breath. You can choose one visit of up to 5 minutes. Leaving the app or locking your phone ends the visit.</string>
+    <string name="gentle_visit_hint" translatable="false">How much time do you need? Leaving the app or locking your phone ends the visit.</string>
     <string name="gentle_visit_begin" translatable="false">Pause for 10 seconds</string>
     <string name="gentle_visit_wait" translatable="false">Take a moment · %1$d s</string>
-    <string name="gentle_visit_open" translatable="false">Open once · 5 min max</string>
+    <string name="gentle_visit_open" translatable="false">Open once · %1$d min max</string>
     <string name="gentle_visit_failed" translatable="false">Couldn’t start a visit. Check your active modes or try again.</string>
     <string name="gentle_visit_entering" translatable="false">Opening app…</string>
     <string name="gentle_visit_stay" translatable="false">Keep focusing or take a short pause.</string>
     <string name="gentle_visit_reminder" translatable="false">“%1$s”</string>
+    <string name="gentle_visit_minutes" translatable="false">%1$d min</string>
+    <string name="gentle_visit_decide" translatable="false">Take a breath. You can stay focused or open once for up to %1$d min.</string>
+    <string name="gentle_visit_decline" translatable="false">Stay focused</string>
 </resources>

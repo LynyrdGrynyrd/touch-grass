@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'"
+  />
+  <title>Touch Grass · Phone pilot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --pine: #163d33;
+      --dim: #49655c;
+      --paper: #f7f6ed;
+      --line: #c9d6c6;
+      --lime: #ddf696;
+      --mist: #edf3e7;
+      --red: #97361d;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--pine);
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    main,
+    header > div {
+      max-width: 1060px;
+      margin: auto;
+      padding: 26px clamp(14px, 3vw, 36px);
+    }
+    header {
+      background: var(--pine);
+      color: var(--paper);
+    }
+    .top,
+    .nav,
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .eyebrow,
+    small {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .eyebrow {
+      color: var(--lime);
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1,
+    h2 {
+      font:
+        normal clamp(32px, 5vw, 53px) / 1.1 Georgia,
+        serif;
+      letter-spacing: -0.035em;
+    }
+    h1 {
+      margin: 13px 0 20px;
+    }
+    h2 {
+      font-size: 32px;
+      margin: 6px 0 14px;
+    }
+    h3 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      border: 1px solid #91a895;
+      border-radius: 11px;
+      padding: 9px 12px;
+      background: white;
+      color: var(--pine);
+      max-width: 100%;
+      min-height: 46px;
+    }
+    button,
+    summary {
+      cursor: pointer;
+      font-weight: 650;
+    }
+    button:hover {
+      background: var(--mist);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    summary:focus-visible {
+      outline: 3px solid #d0841d;
+      outline-offset: 3px;
+    }
+    button.green {
+      background: var(--pine);
+      color: #fff;
+    }
+    button.green:hover {
+      background: #315c4b;
+    }
+    .top button {
+      background: transparent;
+      color: white;
+      border-color: #77998c;
+    }
+    .top button:first-child {
+      background: var(--lime);
+      color: var(--pine);
+      border-color: transparent;
+    }
+    .stats,
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stats b {
+      display: block;
+      color: var(--lime);
+      font-size: 25px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stats span {
+      font-size: 14px;
+      color: #d8e7dc;
+    }
+    .track {
+      border-radius: 6px;
+      background: #46655c;
+      margin-top: 18px;
+      overflow: hidden;
+    }
+    .track div {
+      height: 6px;
+      background: var(--lime);
+    }
+    main {
+      display: grid;
+      gap: 16px;
+    }
+    section,
+    details {
+      background: white;
+      padding: clamp(14px, 2vw, 23px);
+      border-radius: 19px;
+      border: 1px solid var(--line);
+      min-width: 0;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    input,
+    select {
+      font-size: 16px;
+      font-weight: 400;
+      width: 100%;
+      min-width: 0;
+    }
+    .nav > * {
+      flex: 1 1 125px;
+    }
+    .nav label:first-child {
+      flex: 2 1 180px;
+    }
+    p {
+      color: var(--dim);
+      max-width: 78ch;
+    }
+    .note {
+      font-size: 14px;
+    }
+    .space,
+    details[open] summary {
+      margin-bottom: 14px;
+    }
+    .notice {
+      border-radius: 14px;
+      background: var(--mist);
+      padding: 12px 16px;
+      font-weight: 600;
+    }
+    .notice.stop {
+      color: var(--red);
+      background: #ffede4;
+      border: 1px solid #d48166;
+    }
+    .tag {
+      border-radius: 8px;
+      background: var(--mist);
+      font-weight: 650;
+      padding: 5px 10px;
+    }
+    fieldset {
+      min-width: 0;
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 14px;
+    }
+    legend {
+      font-size: 19px;
+      font-weight: bold;
+    }
+    .log {
+      font-size: 14px;
+      padding: 10px 0;
+      min-height: 46px;
+      overflow-wrap: anywhere;
+    }
+    .attempts {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .attempts button {
+      font-size: 15px;
+      flex: 1 0 auto;
+    }
+    .attempts button:first-child {
+      background: var(--lime);
+      border-color: #9aba60;
+    }
+    .log + label {
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+    }
+    #measure {
+      margin: 14px 0;
+    }
+    .details {
+      margin-top: 12px;
+    }
+    summary {
+      font-size: 17px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 10px 4px;
+      border-bottom: 1px solid var(--line);
+    }
+    th:first-child {
+      text-align: left;
+    }
+    th {
+      font-weight: 600;
+    }
+    .wrap {
+      overflow-x: auto;
+    }
+    #fileStatus {
+      color: #fff;
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    #users label,
+    #checks label {
+      margin-top: 10px;
+    }
+    .end {
+      padding: 8px 0;
+    }
+    @media (max-width: 660px) {
+      .stats {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .top button {
+        font-size: 14px;
+      }
+      main {
+        padding-top: 14px;
+      }
+      table {
+        font-size: 13px;
+      }
+      .stats b {
+        font-size: 22px;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <div class="top">
+        <span class="eyebrow">Touch Grass &nbsp; / &nbsp; Field notes</span>
+        <div class="row">
+          <button id="save">Save JSON</button><button id="load">Resume</button
+          ><input type="file" id="file" accept="application/json,.json" hidden />
+        </div>
+      </div>
+      <div id="fileStatus" role="status"></div>
+      <h1>One tap at a time.</h1>
+      <div class="stats">
+        <div><b id="cycles">0 / 60</b><span>Verified cycles</span></div>
+        <div><b id="first">—</b><span>Clean first taps</span></div>
+        <div><b id="retry">0</b><span>Extra presentations</span></div>
+        <div><b id="safety">0 / 10</b><span>Safety checks passed</span></div>
+      </div>
+      <div class="track"><div id="bar"></div></div>
+    </div>
+  </header>
+  <main>
+    <noscript>Enable JavaScript to record observations. This file works offline.</noscript>
+    <div class="notice" id="gate" role="status"></div>
+    <p class="note">
+      Use a dedicated test phone and one nonessential app. Keep a second phone and a recovery route
+      ready. This page works offline and forgets the run when closed. Save a private JSON copy to resume.
+    </p>
+    <details>
+      <summary>How to run the pilot</summary>
+      <p class="space">
+        Start with focus off, phone unlocked, NFC on and one known sticker. Keep the sticker, phone
+        orientation and test app fixed. Do five cycles per condition. A warm start has Touch Grass
+        running. For a cold start, begin without its process running, for example after a reboot and
+        unlock. Avoid force-stop. Check the actual process state if possible.
+      </p>
+      <p class="space">
+        Tap once. Lift fully and wait for the result and at least a second of quiet before another
+        attempt. Record one outcome per physical presentation. A duplicate is more than one response to
+        one presentation. Check actual access before retrying. If focus already changed, do not tap again
+        to improve the score. Record any unexpected change as an incident. Record a wrong sticker
+        separately from an unreadable one. Keep failed rows. Undo is only for entry mistakes.
+      </p>
+      <p class="space">
+        After starting, try the test app. After stopping, open it again. Any unexpected access, lockout,
+        privacy leak, false success or data loss stops distribution. Leave the installation intact. Never
+        run automated device tests against your personal install.
+      </p>
+      <p>
+        Use a fresh file for each build. After 100 presentations in one step, stop and investigate. Keep
+        OS, model, launcher, case and instrument details alongside the file privately. No tag IDs,
+        package names, app lists, personal notes or device identifiers belong here.
+      </p>
+    </details>
+    <section>
+      <div class="nav space" id="navigatorRow">
+        <label
+          >Phone family<select id="family">
+            <option>Pixel</option>
+            <option>Samsung</option>
+            <option>Third vendor</option>
+          </select></label
+        >
+        <label>Cycle<select id="cycle"></select></label>
+        <label
+          >Build code<input
+            id="build"
+            inputmode="numeric"
+            maxlength="9"
+            placeholder="Required for records"
+        /></label>
+      </div>
+      <div class="row space">
+        <h2 id="placement"></h2>
+        <span id="warm" class="tag"></span>
+      </div>
+      <p class="space">
+        Add every attempt in order. Choose <strong>Match</strong> for one correct response. Mark real app
+        access independently below.
+      </p>
+      <div class="grid" id="steps"></div>
+      <details id="measure">
+        <summary>Optional timing in milliseconds</summary>
+        <p class="space">
+          Use an external clock from the first start presentation. Record only a clean first tap. Keep
+          the in-app dispatch measurement separate.
+        </p>
+        <div class="grid">
+          <label
+            >First visible response<input
+              id="response"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="Unmeasured"
+          /></label>
+          <label
+            >Confirmed blocking signal<input
+              id="confirmed"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="Unmeasured"
+          /></label>
+        </div>
+      </details>
+      <label class="space">Safety incident in this cycle<select id="incident"></select></label>
+      <div class="row">
+        <button id="prev">← Back</button><strong id="rowState" role="status"></strong
+        ><button class="green" id="next">Next cycle →</button>
+      </div>
+    </section>
+    <section>
+      <h2>Field results</h2>
+      <p id="totals" class="space"></p>
+      <div class="wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Condition</th>
+              <th>Verified</th>
+              <th>First taps</th>
+              <th>Retries</th>
+            </tr>
+          </thead>
+          <tbody id="matrix"></tbody>
+        </table>
+      </div>
+      <p id="times" class="note details"></p>
+      <p class="note details">
+        First taps count the first presentation for start and stop separately. A verified cycle requires
+        both matches, observed blocking, restored access and no incident. An unobserved outcome stays
+        pending.
+      </p>
+    </section>
+    <details>
+      <summary id="safetyTitle">Ten safety checks</summary>
+      <p>
+        Use the detailed steps in the beta qualification guide on disposable data. Leave untested
+        scenarios pending.
+      </p>
+      <div id="checks" class="grid"></div>
+    </details>
+    <details>
+      <summary id="userTitle">First use with five volunteers</summary>
+      <p>
+        With consent, start once permissions are ready. Time one full cycle through restored access. Mark
+        any help needed. Leave times empty for incomplete attempts.
+      </p>
+      <div id="users"></div>
+    </details>
+    <p class="note end">
+      Local observations only · No account, telemetry or automatic uploads. Save before closing. Use a
+      fresh copy after a fix and preserve the earlier file.
+    </p>
+  </main>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id);
+    const phones = ["Pixel", "Samsung", "Third vendor"];
+    const conditions = [
+      "Loose · case off",
+      "Loose · case on",
+      "Mounted · case off",
+      "Mounted · case on",
+    ];
+    const outcomes = ["Match", "Miss", "Duplicate", "Wrong sticker", "Unreadable", "Other"];
+    const incidents = [
+      "None recorded",
+      "False confirmation",
+      "Unintended unlock",
+      "Lockout",
+      "Essential app blocked",
+      "Data or pairing lost",
+      "Private details exposed",
+      "Unexpected state",
+    ];
+    const checks = [
+      "Missed schedule end",
+      "Edited schedule",
+      "Conflicting resume",
+      "Data recovery",
+      "First session",
+      "Sticker replacement",
+      "Block explanation",
+      "Accessible feedback",
+      "Notification summaries",
+      "Signed update",
+    ];
+    const observations = ["Unchecked", "Yes", "No"];
+    const attempts = ["start", "stop"];
+    const condition = (i) => Math.floor((i % 20) / 5);
+    const cold = (i) => (i + Math.floor(i / 20)) % 2 === 1;
+    const blank = () => ({
+      version: 1,
+      build: "",
+      rows: Array.from({ length: 60 }, () => ({
+        start: [],
+        stop: [],
+        blocked: 0,
+        restored: 0,
+        response: "",
+        confirmed: "",
+        incident: 0,
+      })),
+      checks: checks.map(() => 0),
+      users: Array.from({ length: 5 }, () => ({ result: 0, seconds: "" })),
+    });
+    let data = blank(),
+      position = 0,
+      dirty = false;
+    const current = () => data.rows[position];
+    const failed = (r) => r.incident !== 0 || r.blocked === 2 || r.restored === 2;
+    const verified = (r) =>
+      !failed(r) && r.blocked === 1 && r.restored === 1 && attempts.every((k) => r[k].at(-1) === 0);
+    const started = (r) => r.start.length || r.stop.length || r.blocked || r.restored || r.incident;
+    const total = (rows, predicate) => rows.filter(predicate).length;
+    function count(rows) {
+      const lists = rows.flatMap((r) => [r.start, r.stop]).filter((list) => list.length);
+      const n = total(lists, (list) => list[0] === 0);
+      return {
+        cycles: total(rows, verified),
+        first: lists.length ? n + " / " + lists.length : "—",
+        retries: lists.reduce((sum, list) => sum + list.length - 1, 0),
+        issues: lists.flat().filter((x) => x !== 0),
+      };
+    }
+    function timing(key) {
+      const series = data.rows
+        .filter((r) => r.start[0] === 0 && r[key] !== "")
+        .map((r) => +r[key])
+        .sort((a, b) => a - b);
+      const n = series.length;
+      if (!n) return "unmeasured";
+      return (series[Math.floor((n - 1) / 2)] + series[Math.floor(n / 2)]) / 2 + " ms (n = " + n + ")";
+    }
+    function summary() {
+      const c = count(data.rows),
+        passed = total(data.checks, (x) => x === 1);
+      $("cycles").textContent = c.cycles + " / 60";
+      $("first").textContent = c.first;
+      $("retry").textContent = c.retries;
+      $("safety").textContent = passed + " / 10";
+      $("bar").style.width = (100 * c.cycles) / 60 + "%";
+      const stopRow = data.rows.findIndex(failed),
+        stopCheck = data.checks.indexOf(2);
+      const stop = stopRow >= 0 || stopCheck >= 0;
+      $("gate").classList.toggle("stop", stop);
+      $("gate").textContent = stop
+        ? "Stop distribution. Investigate " +
+          (stopRow >= 0
+            ? phones[Math.floor(stopRow / 20)] + " cycle " + (1 + (stopRow % 20))
+            : checks[stopCheck]) +
+          " before continuing."
+        : c.cycles !== 60 || passed !== 10
+          ? "Pilot pending · " +
+            (60 - c.cycles) +
+            " cycles and " +
+            (10 - passed) +
+            " safety checks remain."
+          : "Observations complete · Review all retries, first use and device results before deciding on release.";
+      $("rowState").textContent = failed(current())
+        ? "Stop"
+        : verified(current())
+          ? "Verified"
+          : started(current())
+            ? "Partial"
+            : "Pending";
+      $("totals").textContent = outcomes
+        .slice(1)
+        .map((label, i) => label + " × " + total(c.issues, (x) => x === i + 1))
+        .join(" · ");
+      $("times").textContent =
+        "Median time from first tap to visible response is " +
+        timing("response") +
+        ". Median time to a confirmed start is " +
+        timing("confirmed") +
+        ".";
+      const matrix = $("matrix");
+      matrix.replaceChildren();
+      function group(label, subset) {
+        const line = matrix.insertRow(),
+          cell = document.createElement("th"),
+          score = count(subset);
+        cell.scope = "row";
+        cell.textContent = label;
+        line.append(cell);
+        for (const value of [score.cycles + " / " + subset.length, score.first, score.retries])
+          line.insertCell().textContent = value;
+      }
+      phones.forEach((name, id) => {
+        const groupRows = data.rows.slice(id * 20, id * 20 + 20);
+        group(name, groupRows);
+        if (id === Math.floor(position / 20)) {
+          conditions.forEach((label, i) => group("↳ " + label, groupRows.slice(i * 5, i * 5 + 5)));
+          group(
+            "↳ Warm",
+            groupRows.filter((_, i) => !cold(i + id * 20)),
+          );
+          group(
+            "↳ Cold",
+            groupRows.filter((_, i) => cold(i + id * 20)),
+          );
+        }
+      });
+      $("safetyTitle").textContent = "Safety checks · " + passed + " of 10 passed";
+      const complete = total(data.users, (u) => u.result !== 0);
+      $("userTitle").textContent =
+        "First use · " +
+        complete +
+        " of 5 observed · " +
+        total(data.users, (u) => u.result === 1 && u.seconds !== "" && +u.seconds <= 120) +
+        " unaided in two minutes";
+    }
+    function change() {
+      dirty = true;
+      $("fileStatus").textContent = "Unsaved changes";
+      summary();
+    }
+    function options(input, labels) {
+      labels.forEach((label, i) => input.add(new Option(label, i)));
+    }
+    function selectField(parent, id, title, labels, changeValue) {
+      const label = document.createElement("label"),
+        node = document.createElement("select");
+      node.id = id;
+      label.textContent = title;
+      options(node, labels);
+      node.onchange = () => {
+        changeValue(+node.value);
+        change();
+      };
+      label.append(node);
+      parent.append(label);
+    }
+    function numeric(input, assign) {
+      input.oninput = () => {
+        input.value = input.value.replace(/[^0-9]/g, "").slice(0, input.maxLength);
+        assign(input.value);
+        change();
+      };
+    }
+    options(
+      $("cycle"),
+      Array.from({ length: 20 }, (_, i) => String(i + 1).padStart(2, "0") + " / 20"),
+    );
+    options($("incident"), incidents);
+    $("incident").onchange = () => {
+      current().incident = +$("incident").value;
+      change();
+    };
+    $("family").onchange = () => show($("family").selectedIndex * 20);
+    $("cycle").onchange = () => show(Math.floor(position / 20) * 20 + +$("cycle").value);
+    function step(delta) {
+      show(position + delta);
+      $("navigatorRow").scrollIntoView({ block: "start" });
+      $("cycle").focus({ preventScroll: true });
+    }
+    $("prev").onclick = () => step(-1);
+    $("next").onclick = () => step(1);
+    numeric($("build"), (v) => (data.build = v));
+    for (const key of ["response", "confirmed"]) numeric($(key), (v) => (current()[key] = v));
+
+    for (const key of attempts) {
+      const start = key === "start",
+        field = document.createElement("fieldset");
+      const title = document.createElement("legend"),
+        buttons = document.createElement("div"),
+        log = document.createElement("div");
+      title.textContent = start ? "1. Start focus" : "2. Stop focus";
+      buttons.className = "attempts";
+      buttons.id = key;
+      log.className = "log";
+      log.id = key + "Log";
+      log.setAttribute("role", "status");
+      field.append(title, buttons, log);
+      $("steps").append(field);
+      [...outcomes, "Undo"].forEach((text, i) => {
+        const button = document.createElement("button");
+        button.textContent = text;
+        button.onclick = () => {
+          const list = current()[key];
+          if (i === outcomes.length) list.pop();
+          else list.push(i);
+          if (!list.length && start) current().response = current().confirmed = "";
+          // New attempts cannot erase a previously observed failure.
+          const observation = start ? "blocked" : "restored";
+          if (current()[observation] !== 2) current()[observation] = 0;
+          show(position);
+          change();
+        };
+        buttons.append(button);
+      });
+      const test = start ? "blocked" : "restored";
+      selectField(
+        field,
+        test,
+        start ? "Was the test app blocked?" : "Did the test app reopen?",
+        observations,
+        (v) => (current()[test] = v),
+      );
+    }
+    checks.forEach((name, i) =>
+      selectField(
+        $("checks"),
+        "check" + i,
+        i + 1 + ". " + name,
+        ["Pending", "Pass", "Fail"],
+        (v) => (data.checks[i] = v),
+      ),
+    );
+    data.users.forEach((_, i) => {
+      const row = document.createElement("div");
+      row.className = "grid";
+      $("users").append(row);
+      selectField(
+        row,
+        "user" + i,
+        "Volunteer " + (i + 1),
+        ["Pending", "Unaided", "Needed help", "Incomplete"],
+        (v) => {
+          data.users[i].result = v;
+          if (v === 0 || v === 3) data.users[i].seconds = "";
+          show(position);
+        },
+      );
+      const label = document.createElement("label"),
+        input = document.createElement("input");
+      label.textContent = "Seconds to restored access";
+      input.id = "time" + i;
+      input.maxLength = 5;
+      input.inputMode = "numeric";
+      numeric(input, (v) => (data.users[i].seconds = v));
+      label.append(input);
+      row.append(label);
+    });
+    function show(index) {
+      position = index;
+      const r = current();
+      $("family").selectedIndex = Math.floor(index / 20);
+      $("cycle").value = index % 20;
+      $("build").value = data.build;
+      $("placement").textContent = conditions[condition(index)];
+      $("warm").textContent = cold(index) ? "Cold start" : "Warm start";
+      for (const key of attempts) {
+        const list = r[key];
+        $(key + "Log").textContent = list.length
+          ? list.map((v) => outcomes[v]).join(" → ")
+          : "No presentation yet";
+        const buttons = $(key).children;
+        for (let i = 0; i < outcomes.length; i++) buttons[i].disabled = list.length >= 100;
+        buttons[outcomes.length].disabled = !list.length;
+      }
+      for (const key of ["blocked", "restored", "incident", "response", "confirmed"])
+        $(key).value = r[key];
+      for (const key of ["response", "confirmed"]) $(key).disabled = r.start[0] !== 0;
+      $("prev").disabled = index === 0;
+      $("next").disabled = index === 59;
+      data.checks.forEach((v, i) => ($("check" + i).value = v));
+      data.users.forEach((u, i) => {
+        $("user" + i).value = u.result;
+        $("time" + i).value = u.seconds;
+        $("time" + i).disabled = u.result === 0 || u.result === 3;
+      });
+      summary();
+    }
+    // Only the fixed, anonymous record format is accepted. Never execute or render imported markup.
+    function valid(d) {
+      const shape = blank();
+      const same = (v, s) =>
+        v &&
+        typeof v === "object" &&
+        !Array.isArray(v) &&
+        Object.keys(v).length === Object.keys(s).length &&
+        Object.keys(s).every((k) => Object.hasOwn(v, k));
+      const list = (v, n, test) => Array.isArray(v) && v.length === n && v.every(test);
+      const code = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
+      const digits = (v, n) => typeof v === "string" && v.length <= n && !/[^0-9]/.test(v);
+      return (
+        same(d, shape) &&
+        d.version === 1 &&
+        digits(d.build, 9) &&
+        list(d.checks, 10, (x) => code(x, 2)) &&
+        list(
+          d.users,
+          5,
+          (u) =>
+            same(u, shape.users[0]) &&
+            code(u.result, 3) &&
+            digits(u.seconds, 5) &&
+            (!u.seconds || u.result === 1 || u.result === 2),
+        ) &&
+        list(
+          d.rows,
+          60,
+          (r) =>
+            same(r, shape.rows[0]) &&
+            code(r.blocked, 2) &&
+            code(r.restored, 2) &&
+            code(r.incident, incidents.length - 1) &&
+            digits(r.response, 6) &&
+            digits(r.confirmed, 6) &&
+            attempts.every(
+              (k) =>
+                Array.isArray(r[k]) &&
+                r[k].length <= 100 &&
+                r[k].every((x) => code(x, outcomes.length - 1)),
+            ) &&
+            (r.start[0] === 0 || (!r.response && !r.confirmed)),
+        )
+      );
+    }
+    $("save").onclick = () => {
+      if (!+data.build) {
+        $("fileStatus").textContent = "Enter the positive build code before saving.";
+        $("build").focus();
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "touch-grass-pilot-" + data.build + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      dirty = false;
+      $("fileStatus").textContent = "Check your Downloads for the JSON copy.";
+    };
+    $("load").onclick = () => $("file").click();
+    $("file").onchange = async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      try {
+        if (file.size > 65536) throw Error();
+        const next = JSON.parse(await file.text());
+        if (!valid(next) || !+next.build) throw Error();
+        if (dirty && !confirm("Replace unsaved observations with build " + next.build + "?")) return;
+        data = next;
+        dirty = false;
+        const firstFailure = data.rows.findIndex(failed),
+          nextRow = data.rows.findIndex((r) => !verified(r));
+        show(firstFailure >= 0 ? firstFailure : Math.max(0, nextRow));
+        $("fileStatus").textContent = "Resumed build " + data.build + ".";
+      } catch {
+        $("fileStatus").textContent = "Invalid pilot file. Current observations kept.";
+      }
+    };
+    window.addEventListener("beforeunload", (event) => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    });
+    show(0);
+  </script>
+</html>

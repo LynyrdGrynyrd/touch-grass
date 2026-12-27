@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.service
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
@@ -17,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowToast
 
@@ -68,6 +70,13 @@ class ForceCloseEnforcerTest {
     private fun block(pkg: String) = runBlocking { enforcer.block(pkg) }
     private fun allow(pkg: String, isLauncher: Boolean = false) =
         runBlocking { enforcer.onAllowed(pkg, isLauncher) }
+
+    @Test @Config(sdk = [34])
+    fun `Android 14 requests Home without trying to stop another package`() {
+        assertTrue(block(blocked))
+        assertEquals(1, forceCloses().size)
+        assertEquals(null, shadowOf(app.getSystemService(ActivityManager::class.java)).backgroundPackage)
+    }
 
     @Test fun `blocking an app sends the user HOME`() {
         block(blocked)

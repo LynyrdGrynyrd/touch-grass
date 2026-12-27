@@ -691,7 +691,16 @@ actual launcher.
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
 
-## Candidate 36 phone pilot
+## Candidate 37 changes
+
+Use the [field scorecard](docs/phone-pilot.html) and [safety checklist](docs/beta-qualification.md) for each new build. With Node 18+, Playwright and Chromium already installed, run `node scripts/test_phone_pilot.cjs` for the optional offline form checks. Set `CHROMIUM_BIN` if using a system Chromium. These checks never use a phone.
+
+- On a supported Galaxy with no Android antenna points, compare the dashed suggestion with a real sticker. On a phone with points, check that Android takes precedence. Test the generic sweep on an unknown device. Compare both mounting orders, including unreadable and different IDs in round one.
+- Exercise both the blocking screen and recent card. Try one, two and five minutes. Stay focused at second nine and after the countdown. Check that no visit starts. Approve once, keep the app visible until expiry and try again. Expect a fresh pause. Repeat at 200% text and with TalkBack.
+- On a test phone that permits changes to exact alarm access, grant access during a pending schedule and timed break. Observe one transition each. After a genuine revocation stops monitoring, restore the grant with focus still active. Verify the blocker returns without waiting for the watchdog. Restore access during a live Gentle visit separately and verify the visit survives. Test denial, process restart and overdue catch-up separately. Mark unavailable controls as untested. On Samsung, check the sleeping apps link and the App info fallback. Confirm help alone never changes the permission count.
+- On Android 14+, confirm that Home returns you to the launcher and reopening the test app is blocked. The app can still appear in Recents. Check the updated explanation in the installed language.
+
+## Candidate 37 phone pilot
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 

@@ -26,6 +26,18 @@ internal fun Context.reportedAntennas(): List<AntennaPoint> {
     }.getOrDefault(emptyList())
 }
 
+internal enum class SearchZone { MIDDLE, UPPER }
+
+// Broad search bands read from the base, Plus and Ultra diagrams for S22–S25.
+// https://www.samsung.com/hk_en/nfc-support/ . No images or measured points.
+private val galaxyModel = Regex("""SM-S(901|906|908|911|916|918|921|926|928|931|936|938)(?:0|B|U1?|N|W|E)(?:/DS)?""")
+
+internal fun searchZone(points: List<AntennaPoint>, maker: String, model: String): SearchZone? {
+    if (points.isNotEmpty() || !maker.equals("samsung", ignoreCase = true)) return null
+    val series = galaxyModel.matchEntire(model.trim().uppercase())?.groupValues?.get(1) ?: return null
+    return if (series.toInt() < 920) SearchZone.MIDDLE else SearchZone.UPPER
+}
+
 internal data class PracticeResult(
     val count: Int = 0,
     val name: String? = null,

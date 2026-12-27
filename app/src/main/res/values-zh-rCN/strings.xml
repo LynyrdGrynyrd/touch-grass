@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">还没有记录任何事件。\n正常使用应用，日志会自动收集。</string>
     <string name="info_not_working">无法正常工作？</string>
     <string name="info_open_source">开源</string>
-    <string name="info_opening_a_blocked_app_sends">打开被屏蔽的应用时，你会直接回到主屏幕，应用会在后台被关闭。这是最可靠的方式 - 在所有设备上表现一致，包括覆盖层可能闪烁或被关闭的 Samsung 和 Pixel。</string>
+    <string name="info_opening_a_blocked_app_sends">打开被屏蔽的应用时，你会返回主屏幕。该应用可能仍会显示在最近使用的应用列表中，并继续在后台运行。</string>
     <string name="info_picked_automatically_settings_shows_which">自动选择。可在设置中查看当前使用的方式。</string>
     <string name="info_report_a_problem">报告问题</string>
     <string name="info_star_on_github">在 GITHUB 上加星</string>

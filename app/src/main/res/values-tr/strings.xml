@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Henüz kayıtlı olay yok.\nUygulamayı normal kullanın, günlük otomatik olarak dolar.</string>
     <string name="info_not_working">ÇALIŞMIYOR MU?</string>
     <string name="info_open_source">AÇIK KAYNAK</string>
-    <string name="info_opening_a_blocked_app_sends">Engellenen bir uygulamayı açınca doğrudan ana ekrana dönersiniz ve uygulama arka planda kapatılır. En güvenilir yöntem - her yerde aynı davranır, kaplamanın titreyebildiği veya kapatılabildiği Samsung ve Pixel dahil.</string>
+    <string name="info_opening_a_blocked_app_sends">Engellenen bir uygulamayı açtığınızda ana ekrana dönersiniz. Uygulama, son kullanılan uygulamalar listesinde kalabilir ve arka planda çalışmaya devam edebilir.</string>
     <string name="info_picked_automatically_settings_shows_which">Otomatik seçilir. Hangisinin etkin olduğu ayarlarda görünür.</string>
     <string name="info_report_a_problem">SORUN BİLDİR</string>
     <string name="info_star_on_github">GITHUB\'DA YILDIZ VER</string>

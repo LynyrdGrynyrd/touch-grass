@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Brak zdarzeń w dzienniku.\nKorzystaj z aplikacji normalnie, dziennik zapełni się automatycznie.</string>
     <string name="info_not_working">NIE DZIAŁA?</string>
     <string name="info_open_source">OPEN SOURCE</string>
-    <string name="info_opening_a_blocked_app_sends">Otwarcie zablokowanej aplikacji przenosi cię od razu na ekran główny, a aplikacja zostaje zamknięta w tle. Najbardziej niezawodna metoda - działa tak samo wszędzie, także na Samsung i Pixel, gdzie nakładka może migać lub zostać odrzucona.</string>
+    <string name="info_opening_a_blocked_app_sends">Po otwarciu zablokowanej aplikacji wracasz do ekranu głównego. Aplikacja może nadal być widoczna na liście ostatnich aplikacji i działać w tle.</string>
     <string name="info_picked_automatically_settings_shows_which">Wybierana automatycznie. Ustawienia pokazują, która jest aktywna.</string>
     <string name="info_report_a_problem">ZGŁOŚ PROBLEM</string>
     <string name="info_star_on_github">GWIAZDKA NA GITHUBIE</string>

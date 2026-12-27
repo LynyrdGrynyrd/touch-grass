@@ -79,7 +79,7 @@ Inside `:app` the layers run one direction, Domain to Data to Side effects to Se
 * **`StateSyncer`** owns platform side effects. The repository invokes it after each write, and it restarts `BlockerService`, reschedules alarms, diffs timed unlocks and refreshes widgets. There are exactly two `BlockerService.start(...)` call sites and both live inside it.
 * **`BlockerService`** hosts three collaborators: `ForegroundAppDetector`, `BlockDecider`, and an `Enforcer`. The enforcer is an overlay when accessibility is off and a force-close when it is on, chosen per tick.
 
-[CLAUDE.md](CLAUDE.md) has the long version, including the invariants worth not breaking.
+For the Touch Grass fork, see [AGENTS.md](AGENTS.md) for maintenance notes and checks.
 
 ## Config
 

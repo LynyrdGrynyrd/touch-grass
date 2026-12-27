@@ -25,7 +25,7 @@
     <string name="trial_sticker_pass" translatable="false">All ten reads matched in this spot. Try again after changing your case or moving the sticker.</string>
     <string name="trial_sticker_tips" translatable="false">Try a thinner case or move the sticker away from metal. Change one thing at a time.</string>
     <string name="trial_sticker_all_faint" translatable="false">No sticker ID came through. Try a different spot on the phone or remove a magnetic wallet.</string>
-    <string name="trial_sticker_weaker" translatable="false">Fewer reads matched after mounting. Try a spot away from metal, then repeat the check.</string>
+    <string name="trial_sticker_weaker" translatable="false">Fewer reads matched in the mount. Try a spot away from metal or a thin nonmetal spacer. For a metal surface, try an on-metal sticker with its ferrite backing toward the metal. Repeat the check after each change.</string>
     <string name="trial_sticker_matches" translatable="false">Matching reads</string>
     <string name="trial_sticker_different" translatable="false">Other IDs</string>
     <string name="trial_sticker_invalid" translatable="false">Unreadable IDs</string>
@@ -36,4 +36,5 @@
     <string name="trial_sticker_back" translatable="false">Back to Tap check</string>
     <string name="trial_sticker_privacy" translatable="false">Results clear when you leave this check.</string>
     <string name="trial_sticker_off" translatable="false">Turn NFC back on to continue. Your completed taps are still here.</string>
+    <string name="trial_sticker_both" translatable="false">All ten matched in each spot. Repeat the check if you move the sticker or change your case.</string>
 </resources>

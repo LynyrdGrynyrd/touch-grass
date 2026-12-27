@@ -6,13 +6,14 @@ package com.andebugulin.nfcguard.service
  * UI actions run on Main, foreground observations on the monitor thread.
  */
 internal class GentleVisits(private val now: () -> Long) {
-    class Pause(val app: String, val fromOverlay: Boolean, val started: Long)
-    private class Visit(val app: String, val started: Long, var arrived: Boolean)
+    enum class Length(val minutes: Int) { ONE(1), TWO(2), FIVE(5) }
+    class Pause(val app: String, val fromOverlay: Boolean, val started: Long, val length: Length)
+    private class Visit(val app: String, val started: Long, val length: Length, var arrived: Boolean)
     private var waiting: Pause? = null
     private var visit: Visit? = null
 
-    @Synchronized fun begin(app: String, fromOverlay: Boolean): Pause =
-        Pause(app, fromOverlay, now()).also { waiting = it }
+    @Synchronized fun begin(app: String, fromOverlay: Boolean, length: Length = Length.FIVE): Pause =
+        Pause(app, fromOverlay, now(), length).also { waiting = it }
 
     @Synchronized fun remaining(pause: Pause): Long? =
         if (waiting !== pause) null else (PAUSE_MS - (now() - pause.started)).coerceAtLeast(0)
@@ -24,7 +25,7 @@ internal class GentleVisits(private val now: () -> Long) {
     @Synchronized fun enter(pause: Pause): Boolean {
         if (remaining(pause) != 0L) return false
         waiting = null
-        visit = Visit(pause.app, now(), arrived = pause.fromOverlay)
+        visit = Visit(pause.app, now(), pause.length, arrived = pause.fromOverlay)
         return true
     }
 
@@ -36,7 +37,7 @@ internal class GentleVisits(private val now: () -> Long) {
         }
         val current = visit ?: return false
         val age = now() - current.started
-        if (age in 0 until VISIT_MS && (current.arrived || age < LAUNCH_MS)) {
+        if (age in 0 until current.length.minutes * 60_000L && (current.arrived || age < LAUNCH_MS)) {
             if (app == current.app) {
                 current.arrived = true
                 return true
@@ -54,7 +55,6 @@ internal class GentleVisits(private val now: () -> Long) {
 
     companion object {
         const val PAUSE_MS = 10_000L
-        const val VISIT_MS = 5 * 60_000L
         private const val LAUNCH_MS = 3_000L
     }
 }

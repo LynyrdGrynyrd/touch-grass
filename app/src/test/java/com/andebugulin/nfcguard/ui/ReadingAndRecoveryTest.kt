@@ -22,7 +22,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.andebugulin.nfcguard.ui.info.InfoScreen
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.onboarding.PermissionsPage
+import com.andebugulin.nfcguard.ui.onboarding.backgroundAdvice
+import com.andebugulin.nfcguard.ui.onboarding.openBackgroundSettings
 import com.andebugulin.nfcguard.ui.safety.SafeRegimeChallengeBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,6 +81,38 @@ class ReadingAndRecoveryTest {
         usage.assertHeightIsAtLeast(48.dp).assert(hasStateDescription("Details hidden"))
         usage.performClick().assert(hasStateDescription("Details shown"))
         usage.performClick().assert(hasStateDescription("Details hidden"))
+    }
+
+    @Test fun backgroundHelpIsOptionalAndReadableAtLargeType() {
+        largeType { Column(Modifier.verticalScroll(rememberScrollState())) { PermissionsPage() } }
+        val toggle = compose.onNodeWithText("Does blocking stop", substring = true)
+        toggle.performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithText("Labels vary by phone", substring = true).performScrollTo().assertIsDisplayed()
+        toggle.performScrollTo().performClick()
+        compose.onNodeWithText("Labels vary by phone", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun samsungSleepListFallsBackToAppInfoWithoutGuessingOnOtherPhones() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val requests = mutableListOf<android.content.Intent>()
+        val device = object : android.content.ContextWrapper(app) {
+            override fun startActivity(intent: android.content.Intent) {
+                requests.add(intent)
+                if (intent.`package` == "com.samsung.android.lool") throw SecurityException()
+            }
+        }
+        device.openBackgroundSettings("SAMSUNG")
+        assertEquals(2, requests.size)
+        assertEquals("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY", requests.first().action)
+        assertEquals(2, requests.first().getIntExtra("activity_type", -1))
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, requests.last().action)
+        assertEquals("package:${app.packageName}", requests.last().dataString)
+        requests.clear()
+        device.openBackgroundSettings("Other")
+        assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, requests.single().action)
+        assertEquals(R.string.bg_help_xiaomi, backgroundAdvice("POCO"))
+        assertEquals(R.string.bg_help_huawei, backgroundAdvice("HONOR"))
+        assertEquals(R.string.bg_help_android, backgroundAdvice("Unknown"))
     }
 
     @Test fun expiredCheckShowsFailureAndCloseBeforeALongDescription() {

@@ -28,4 +28,7 @@
     <string name="tap_no_id_help" translatable="false">Lift the phone and try again. Use a sticker with a stable NFC ID.</string>
     <string name="practice_done" translatable="false">Finish practice</string>
     <string name="tap_dismiss" translatable="false">Dismiss tap message</string>
+    <string name="practice_estimate" translatable="false">Approximate area from Samsung’s guide</string>
+    <string name="practice_upper" translatable="false">Try the upper back beside the cameras. If nothing happens, slide the sticker slowly down the back.</string>
+    <string name="practice_middle" translatable="false">Try the middle of the back below the cameras. If nothing happens, sweep slowly from top to bottom.</string>
 </resources>

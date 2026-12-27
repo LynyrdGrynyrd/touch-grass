@@ -81,7 +81,7 @@
     <string name="info_no_events_logged_yet_use">No events logged yet.\nUse the app normally and logs will be collected automatically.</string>
     <string name="info_not_working">NOT WORKING?</string>
     <string name="info_open_source">OPEN SOURCE</string>
-    <string name="info_opening_a_blocked_app_sends">Opening a blocked app sends you straight home and kills it in the background. The most reliable method - it behaves consistently everywhere, including Samsung and Pixel, where the overlay can flicker or be dismissed.</string>
+    <string name="info_opening_a_blocked_app_sends">Opening a blocked app sends you to the Home screen. The app can stay in Recents and keep running in the background.</string>
     <string name="info_picked_automatically_settings_shows_which">Picked automatically. Settings shows which one is active.</string>
     <string name="info_report_a_problem">REPORT A PROBLEM</string>
     <string name="info_star_on_github">STAR ON GITHUB</string>

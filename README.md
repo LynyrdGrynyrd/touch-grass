@@ -179,7 +179,7 @@ If Touch Grass cannot read earlier settings or progress, **Keep both** preserves
 
 ## Status and limitations
 
-Experimental beta candidate 35 (`1.3.4-touchgrass.9`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 36 (`1.3.4-touchgrass.10`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

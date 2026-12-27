@@ -691,7 +691,7 @@ actual launcher.
   or not; the field is `private set`.
 - Name tests as sentences describing the behaviour, not the method.
 
-## Candidate 35 phone pilot
+## Candidate 36 phone pilot
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 

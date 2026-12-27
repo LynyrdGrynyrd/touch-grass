@@ -14,5 +14,5 @@ The installed app ID is `org.touchgrass.nfcguard`. Kotlin sources keep the upstr
 
 - Run `bash scripts/verify.sh quick` for domain tests or `bash scripts/verify.sh full` for the [CI host checks](.github/workflows/android.yml). Full builds both debug APKs. [Release checks](docs/release.md) run separately.
 - Use `app/src/test` for Robolectric. Builders in `app/src/testShared` also compile for `app/src/androidTest`. Report which checks ran and which still need a device.
-- The [research review](docs/research-review.md) records which assumptions need device evidence. Keep [phone pilot](docs/phone-pilot.html) exports private. Run the optional offline browser test from [TESTS.md](TESTS.md#after-candidate-36) if you change the form.
+- The [research review](docs/research-review.md) records which assumptions need device evidence. Keep [phone pilot](docs/phone-pilot.html) exports private. Run the optional offline browser test from [TESTS.md](TESTS.md#candidate-37-changes) if you change the form.
 - **Use a dedicated test phone for instrumentation.** The [instrumented suite](TESTS.md#instrumented-suite-real-device) replaces saved modes, tags, schedules and preferences. An export cannot restore stats or a running session. See the [physical smoke test](TESTS.md#physical-smoke-test) for NFC dispatch and actual blocking.

@@ -28,8 +28,8 @@ android {
         applicationId = "org.touchgrass.nfcguard"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "1.3.4-touchgrass.10"
+        versionCode = 37
+        versionName = "1.3.4-touchgrass.11"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

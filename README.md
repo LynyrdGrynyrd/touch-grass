@@ -68,8 +68,8 @@ Before leaving the replacement screen, **Test my new sticker** lets you verify t
 
 ![Spring meadow preview, a practice NFC tap and four focus rituals](assets/touch-grass-alive.png)
 
-- **Find the best tap spot** on Home opens **Tap check**. Try a bare sticker before mounting it. On supported Android 14+ phones the diagram uses the reader position Android reports, with the screen facing you. Otherwise, follow the suggested path. Lift away for a second between reads. Three matching reads help identify a reliable spot. While this screen is open you can practice without pairing, changing focus or recording a session. Lift the sticker before leaving.
-- **Try a 10-tap check** lets you compare the same sticker loose and mounted. Start each attempt, then tap. If Android stays silent, lift your phone and choose **No response**. Your comparison clears when you leave the test.
+- **Find the best tap spot** on Home opens **Tap check**. Try a bare sticker before mounting it. On supported Android 14+ phones the diagram uses the reader position Android reports, with the screen facing you. Without those coordinates, some Galaxy S22–S25 phones show a dashed area based on Samsung’s guides. Treat it as a starting point. Other phones show a suggested search path. Lift away for a second between reads. Three matching reads help identify a reliable spot. While this screen is open you can practice without pairing, changing focus or recording a session. Lift the sticker before leaving.
+- **Try a 10-tap check** lets you compare the same sticker loose and mounted. Start each attempt, then tap. If Android stays silent, lift your phone and choose **No response**. Advice considers both rounds. If only the mount is weaker, try a spacer or an on-metal sticker and repeat. Your comparison clears when you leave the test.
 - **Tap response** shows the latest 20 puck requests in memory. The medians cover confirmed starts and stops from Android delivery to service confirmation. They exclude the time it takes to find a sticker. You can clear the list at any time.
 
 ![A practice attempt, a placement comparison and Tap response with sample data](assets/touch-grass-field.png)
@@ -85,6 +85,8 @@ Before leaving the replacement screen, **Test my new sticker** lets you verify t
 A silent montage drawn with the Android renderer. The transitions between seasons are for this preview.
 
 </details>
+
+If blocking stops after locking your phone, open **Settings & Permissions → System settings** and expand the screen-off help. It offers steps for your phone. Check the result with a nonessential app before relying on a schedule.
 
 ## Plan the week
 
@@ -145,9 +147,9 @@ Open **Modes**, edit an inactive mode and expand **When an app is blocked**. You
 
 Blocking is strict by default. In a **Block** mode, turn on **Gentle focus** to offer a short visit to a blocked app.
 
-1. Choose **Pause for 10 seconds** on the blocking screen. If accessibility sends you to the launcher, open Touch Grass and use the recent block card.
-2. After the pause, decide whether to **Open once**. Waiting by itself leaves the block in place.
-3. The visit lasts up to five minutes. It ends when Touch Grass detects that you left the app, you lock your phone or the service receives new rules. The mode stays on. Use your sticker as usual to end a puck session.
+1. Choose **1, 2 or 5 minutes** on the blocking screen, then **Pause for 10 seconds**. If accessibility sends you to the launcher, open Touch Grass and use the recent block card.
+2. Choose **Stay focused** at any time during or after the pause. **Open once** becomes available after ten seconds. Waiting by itself leaves the block in place.
+3. The chosen time starts when you approve the visit. Leaving the app, locking your phone or changing the active rules ends the visit early. The next visit defaults to five minutes. The mode stays on. Use your sticker as usual to end a puck session.
 
 A strict mode covering the same app prevents visits. **Allow only** modes always stay strict. A visit needs a fresh pause each time. As with other blocks, Android can take a moment to report an app switch.
 
@@ -180,6 +182,8 @@ If Touch Grass cannot read earlier settings or progress, **Keep both** preserves
 ## Status and limitations
 
 Experimental beta candidate 36 (`1.3.4-touchgrass.10`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+
+The [research review](docs/research-review.md) separates candidate 36 from later development changes. The [offline phone pilot](docs/phone-pilot.html) records real observations on dedicated test devices. Download the HTML file to use it.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 

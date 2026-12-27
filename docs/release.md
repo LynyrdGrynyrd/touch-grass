@@ -2,7 +2,7 @@
 
 ## Build without a signing key
 
-Use JDK 21 and set `ANDROID_HOME` to an SDK containing Platform 36 and Build Tools 35.0.0. From the repository root, run the [debug checks](../TESTS.md) and then run the same release check as [CI](../.github/workflows/android.yml).
+Use JDK 21, Python 3.9+ and set `ANDROID_HOME` to an SDK containing Platform 36 and Build Tools 35.0.0. From the repository root, run the [debug checks](../TESTS.md) and then run the same release check as [CI](../.github/workflows/android.yml).
 
 ```sh
 ./gradlew -PtouchGrassUnsigned :app:assembleRelease
@@ -11,7 +11,11 @@ scripts/check-release.sh
 
 The presence of `-PtouchGrassUnsigned` skips the project's local release signing configuration. R8 and resource shrinking remain enabled. The output is `app/build/outputs/apk/release/app-release-unsigned.apk`. Android requires a signature to install an APK. CI retains test and lint reports and never publishes an APK.
 
-The script checks the packaged app’s identity, launcher, minimum Android version, NFC actions, widget, accessibility service, restart actions, the AndroidX receiver permission on older Android versions, backup rule references and ZIP alignment. It rejects debuggable builds, Internet access, wake lock permission and full package visibility. These checks establish what is packaged. A device test still needs to confirm NFC dispatch, blocking, persistence and recovery.
+The script checks the packaged app’s identity, launcher, minimum Android version, NFC actions, widget, accessibility service, restart actions, the AndroidX receiver permission on older Android versions, backup rule references and ZIP alignment. It rejects debuggable builds, Internet access, wake lock permission and full package visibility. The [NFC resource check](../scripts/check_nfc_filter.py) follows the compiled metadata reference through resource shrinking and verifies each supported technology has an independent filter. These checks establish what is packaged. A device test still needs to confirm NFC dispatch, blocking, persistence and recovery.
+
+## Compare two builds
+
+For the same committed revision, make a fresh source archive with `git archive`, extract it into an empty directory, and repeat the unsigned build there with the same SDK, JDK and Gradle wrapper. Run the packaging checks on each output. Compare unsigned APKs with `cmp` and record both SHA-256 values. When they differ, compare ZIP entries, resources and DEX content before attributing the change to a signer. Repeating on one host cannot establish reproducibility across hosts. See the [beta 36 rehearsal and distribution constraints](research-review.md#distribution).
 
 ## Prepare an update
 

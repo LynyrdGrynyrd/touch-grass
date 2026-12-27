@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">之前的设置不可用</string>
+    <string name="storage_stats_title">之前的进度不可用</string>
+    <string name="storage_config_body">Touch Grass 无法读取之前的设置，因此原有的屏蔽规则可能已停用。原始数据仍保留在此手机上。新的更改会单独保存。你可以在“设置”中导入备份。</string>
+    <string name="storage_stats_body">Touch Grass 无法读取之前的活动记录和草地生长进度。原始数据仍保留在此手机上。新进度会单独保存。如果你有草地代码，请在“发现日志”中输入。</string>
+    <string name="storage_keep">保留两份数据</string>
+    <string name="storage_review">查看替换详情</string>
+    <string name="storage_replace_config_title">要替换之前的设置吗？</string>
+    <string name="storage_replace_stats_title">要替换之前的进度吗？</string>
+    <string name="storage_replace_config_body">仅保留当前的模式、计划和贴纸，即使这些列表为空。无法读取的设置将被永久删除。草地和活动记录不受影响。</string>
+    <string name="storage_replace_stats_body">仅保留当前的活动记录和草地生长进度，即使还没有数据。无法读取的历史记录将被永久删除。模式和贴纸不受影响。</string>
+    <string name="storage_replace">替换原始数据</string>
+    <string name="storage_replace_failed">Touch Grass 无法替换原始数据。两份数据仍受保护。释放存储空间后，你可以重试。</string>
+</resources>

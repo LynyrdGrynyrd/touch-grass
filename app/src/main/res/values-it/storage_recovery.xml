@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">Impostazioni precedenti non disponibili</string>
+    <string name="storage_stats_title">Progressi precedenti non disponibili</string>
+    <string name="storage_config_body">Touch Grass non ha potuto leggere le impostazioni precedenti. I blocchi precedenti potrebbero essere disattivati. L’originale resta su questo telefono. Le modifiche vengono salvate separatamente. Puoi importare un backup nelle Impostazioni.</string>
+    <string name="storage_stats_body">Touch Grass non ha potuto leggere le attività precedenti e i progressi del prato. L’originale resta su questo telefono. I nuovi progressi vengono salvati separatamente. Se hai un codice per il prato, usalo nel Diario delle scoperte.</string>
+    <string name="storage_keep">Conserva entrambe le copie</string>
+    <string name="storage_review">Rivedi la sostituzione</string>
+    <string name="storage_replace_config_title">Sostituire le impostazioni precedenti?</string>
+    <string name="storage_replace_stats_title">Sostituire i progressi precedenti?</string>
+    <string name="storage_replace_config_body">Resteranno solo le modalità, i programmi e gli adesivi attuali, anche se gli elenchi sono vuoti. Le impostazioni illeggibili verranno eliminate definitivamente. Il prato e le attività resteranno invariati.</string>
+    <string name="storage_replace_stats_body">Resteranno solo le attività e i progressi attuali del prato, anche se non ci sono dati. La cronologia illeggibile verrà eliminata definitivamente. Le modalità e gli adesivi resteranno invariati.</string>
+    <string name="storage_replace">Sostituisci l’originale</string>
+    <string name="storage_replace_failed">Touch Grass non ha potuto sostituire l’originale. Entrambe le copie sono ancora protette. Libera spazio e riprova.</string>
+</resources>

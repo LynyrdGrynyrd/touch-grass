@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">Eerdere instellingen niet beschikbaar</string>
+    <string name="storage_stats_title">Eerdere voortgang niet beschikbaar</string>
+    <string name="storage_config_body">Touch Grass kon je oude instellingen niet lezen. Je eerdere blokkeringen staan mogelijk uit. Het origineel blijft op deze telefoon. Wijzigingen worden apart opgeslagen. Je kunt via Instellingen een back-up importeren.</string>
+    <string name="storage_stats_body">Touch Grass kon je eerdere activiteit en de voortgang van je weide niet lezen. Het origineel blijft op deze telefoon. Nieuwe voortgang wordt apart opgeslagen. Heb je een code voor je weide? Voer die in het Ontdekkingsdagboek in.</string>
+    <string name="storage_keep">Beide bewaren</string>
+    <string name="storage_review">Vervanging bekijken</string>
+    <string name="storage_replace_config_title">Oude instellingen vervangen?</string>
+    <string name="storage_replace_stats_title">Eerdere voortgang vervangen?</string>
+    <string name="storage_replace_config_body">Alleen je huidige modi, schema’s en stickers blijven behouden, ook als de lijsten leeg zijn. De onleesbare instellingen worden definitief verwijderd. Je weide en activiteit blijven ongewijzigd.</string>
+    <string name="storage_replace_stats_body">Alleen je huidige activiteit en de voortgang van je weide blijven behouden, ook als er nog geen gegevens zijn. De onleesbare geschiedenis wordt definitief verwijderd. Je modi en stickers blijven ongewijzigd.</string>
+    <string name="storage_replace">Origineel vervangen</string>
+    <string name="storage_replace_failed">Touch Grass kon het origineel niet vervangen. Beide kopieën zijn nog beschermd. Maak ruimte vrij en probeer het opnieuw.</string>
+</resources>

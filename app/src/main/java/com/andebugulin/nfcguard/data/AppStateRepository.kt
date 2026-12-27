@@ -5,8 +5,8 @@ import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.sync.StateSyncer
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +24,10 @@ import kotlinx.serialization.json.Json
  */
 class AppStateRepository private constructor(private val appContext: Context) {
 
-    private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val storage = RecoverablePreference(
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), APP_STATE_KEY
+    )
+    internal val needsRecovery = storage.needsRecovery
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -67,8 +69,8 @@ class AppStateRepository private constructor(private val appContext: Context) {
             }
         }
         val next = if (candidate.puckStartedAt == starts) candidate else candidate.copy(puckStartedAt = starts)
+        storage.write(json.encodeToString(next))
         _state.value = next
-        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(next)) }
         StateSyncer.sync(appContext, oldState = previous, newState = next)
         return next
     }
@@ -103,13 +105,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * regressing affected users to "any tag unlocks" behavior.
      */
     private fun readAndMigrateFromPrefs(): AppState {
-        val raw = prefs.getString(APP_STATE_KEY, null) ?: return AppState()
-        val decoded = try {
-            json.decodeFromString<AppState>(raw)
-        } catch (e: Exception) {
-            AppLogger.log("REPO", "Failed to decode app_state, falling back to empty: ${e.javaClass.simpleName}")
-            return AppState()
-        }
+        val decoded = storage.read { json.decodeFromString<AppState>(it) } ?: return AppState()
 
         @Suppress("DEPRECATION")
         val legacyCount = decoded.modes.count { it.nfcTagId != null }
@@ -121,9 +117,13 @@ class AppStateRepository private constructor(private val appContext: Context) {
                 else m.copy(nfcTagId = null, nfcTagIds = m.effectiveNfcTagIds)
             }
         )
-        prefs.edit { putString(APP_STATE_KEY, json.encodeToString(migrated)) }
+        storage.write(json.encodeToString(migrated))
         AppLogger.log("REPO", "Migrated $legacyCount mode(s) from legacy nfcTagId field")
         return migrated
+    }
+
+    internal suspend fun replaceUnreadableOriginal(): Boolean = withContext(Dispatchers.IO) {
+        writeMutex.withLock { storage.replaceOriginal(json.encodeToString(current)) }
     }
 
     companion object {

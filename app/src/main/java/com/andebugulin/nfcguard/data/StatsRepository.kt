@@ -4,8 +4,8 @@ import com.andebugulin.nfcguard.StatsLog
 import com.andebugulin.nfcguard.StatsLogic
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,8 +24,10 @@ import java.time.LocalDate
  */
 class StatsRepository private constructor(appContext: Context) {
 
-    private val prefs: SharedPreferences =
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val storage = RecoverablePreference(
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), LOG_KEY
+    )
+    internal val needsRecovery = storage.needsRecovery
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -55,19 +57,16 @@ class StatsRepository private constructor(appContext: Context) {
         val previous = _log.value
         val next = transform(previous)
         if (next != previous) {
+            storage.write(json.encodeToString(next))
             _log.value = next
-            prefs.edit { putString(LOG_KEY, json.encodeToString(next)) }
         }
     }
 
-    private fun read(): StatsLog {
-        val raw = prefs.getString(LOG_KEY, null) ?: return StatsLog()
-        return try {
-            json.decodeFromString<StatsLog>(raw)
-        } catch (e: Exception) {
-            AppLogger.log("STATS", "Failed to decode stats, starting fresh: ${e.message}")
-            StatsLog()
-        }
+    private fun read(): StatsLog =
+        storage.read { json.decodeFromString<StatsLog>(it) } ?: StatsLog()
+
+    internal suspend fun replaceUnreadableOriginal(): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) { storage.replaceOriginal(json.encodeToString(_log.value)) }
     }
 
     companion object {

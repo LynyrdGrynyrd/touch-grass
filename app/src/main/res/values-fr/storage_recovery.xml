@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">Anciens paramètres indisponibles</string>
+    <string name="storage_stats_title">Progression précédente indisponible</string>
+    <string name="storage_config_body">Touch Grass n’a pas pu lire vos anciens paramètres. Vos blocages précédents sont peut-être désactivés. L’original reste sur ce téléphone. Les modifications sont enregistrées séparément. Vous pouvez importer une sauvegarde dans les paramètres.</string>
+    <string name="storage_stats_body">Touch Grass n’a pas pu lire votre activité passée ni la progression de votre prairie. L’original reste sur ce téléphone. La nouvelle progression est enregistrée séparément. Si vous avez un code de prairie, utilisez-le dans le Carnet de découvertes.</string>
+    <string name="storage_keep">Garder les deux copies</string>
+    <string name="storage_review">Examiner le remplacement</string>
+    <string name="storage_replace_config_title">Remplacer les anciens paramètres ?</string>
+    <string name="storage_replace_stats_title">Remplacer la progression précédente ?</string>
+    <string name="storage_replace_config_body">Seuls vos modes, plannings et autocollants actuels seront conservés, même si les listes sont vides. Les paramètres illisibles seront définitivement supprimés. Votre prairie et votre activité resteront inchangées.</string>
+    <string name="storage_replace_stats_body">Seules votre activité et la progression actuelle de votre prairie seront conservées, même en l’absence de données. L’historique illisible sera définitivement supprimé. Vos modes et autocollants resteront inchangés.</string>
+    <string name="storage_replace">Remplacer l’original</string>
+    <string name="storage_replace_failed">Touch Grass n’a pas pu remplacer l’original. Les deux copies restent protégées. Libérez de l’espace et réessayez.</string>
+</resources>

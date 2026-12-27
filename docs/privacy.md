@@ -25,3 +25,9 @@ Report privacy issues through the Touch Grass repository; please do not attach s
 The optional Return to Home setting and session summary choice stay on the phone. The finish card uses the recorded start time and, when available, differences between daily attempt totals captured in memory. It lists no apps. If the baseline is missing after a restart, the count is omitted. Leaving the app clears the card. The sticker practice step after replacement never records a session or saves an additional sticker.
 
 Discovery journal uses the existing completion count. Local time adds morning dew and evening fireflies without location access. Move your meadow is manual and optional. The code represents a number with check digits to catch typing errors. Anyone who sees it can read the count. It carries no identity, activity dates, app lists, reminders, device or sticker information. A code can be reused. It is not proof of activity. Confirming a transfer keeps the higher count. It never combines statistics. The existing configuration backup still excludes progress.
+
+## Unreadable local data
+
+If Touch Grass cannot read your saved focus settings or activity history, it keeps the unreadable value on this phone. Earlier rules may be unavailable. New edits, imports and progress use a separate working copy in the same backup-excluded preferences. Only current, readable settings can be exported. The app does not include the unreadable values in diagnostics.
+
+Choose **Keep both** to continue. You can import a saved configuration in Settings or use an existing meadow code in the Discovery journal. Neither action deletes the protected originals. A fresh launch offers the choice again. **Review replacement** followed by **Replace original** permanently discards the earlier values for the selected category, even if the current copy is empty. Settings and activity history are reviewed separately. Clearing app data or uninstalling removes all local copies.

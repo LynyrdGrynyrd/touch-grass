@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">休憩中です</string>
+    <string name="resume_conflict_body">%2$s を再開するには、%1$s を終了してください。休憩が終わるまで残り時間は減りません。</string>
+    <string name="block_return_explain">このアプリがブロックされた理由は？</string>
+    <string name="block_return_visit">短時間だけ利用する方法を確認</string>
+    <string name="block_return_close">説明を閉じる</string>
+    <string name="meadow_revisit">この発見をもう一度見る</string>
+    <string name="meadow_memory">%1$d 回目のセッション</string>
+    <string name="meadow_revisit_night">夜の様子を見る</string>
+    <string name="meadow_revisit_day">昼の様子を見る</string>
+</resources>

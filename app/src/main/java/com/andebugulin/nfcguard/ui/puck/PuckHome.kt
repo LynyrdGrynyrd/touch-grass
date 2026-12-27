@@ -58,7 +58,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class TimerSummary(val name: String, val minutesLeft: Int)
+internal data class TimerSummary(val name: String, val minutesLeft: Int, val hasLinkedSticker: Boolean = false)
 
 internal data class Readiness(val permissions: Boolean, val monitoring: Boolean, val idle: Boolean = true)
 
@@ -80,6 +80,7 @@ internal fun PuckHome(
     finish: SessionFinish? = null,
     onDone: () -> Unit = {},
     onSetup: () -> Unit,
+    onTryTimer: () -> Unit,
     onModes: () -> Unit,
     onStats: () -> Unit,
     onSettings: () -> Unit,
@@ -96,7 +97,8 @@ internal fun PuckHome(
     val tagId = mode?.effectiveNfcTagIds?.singleOrNull()
     val sticker = state.nfcTags.find { it.id == tagId }?.name
     val nfc = rememberNfcAvailability()
-    val timed = if (nfc == NfcAvailability.UNAVAILABLE && mode == null)
+    // A timed session can outlive a change in the NFC setting.
+    val timed = if (mode == null)
         state.modes.find { it.id == state.activeModes.singleOrNull() } else null
     val endsAt = state.timedModeDeactivations[timed?.id]
     val now by visibleClock(listOfNotNull(started, endsAt))
@@ -106,9 +108,10 @@ internal fun PuckHome(
         needsReview = mode == null && state.modes.any { it.tapToToggle },
         elapsedMinutes = started?.takeIf { it <= now }?.let { (now - it) / 60_000L },
         readiness = rememberReadiness(state), nfc = nfc,
-        offerTimer = FirstTimer.available(state),
+        onTryTimer = onTryTimer.takeIf { FirstTimer.available(state) },
         timer = if (timed != null && endsAt != null) TimerSummary(timed.name,
-            remainingMinutes(endsAt, now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) else null,
+            remainingMinutes(endsAt, now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            hasLinkedSticker = timed.effectiveNfcTagIds.any { it != "ANY" }) else null,
         log = log, today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate(),
         recentBlock = { if (state.activeModes.isNotEmpty()) com.andebugulin.nfcguard.ui.home.RecentBlock(state) },
         finish = finish, onDone = onDone,
@@ -129,7 +132,7 @@ internal fun PuckDashboard(
     today: LocalDate,
     sticker: String? = null,
     recentBlock: @Composable () -> Unit = {},
-    offerTimer: Boolean = false,
+    onTryTimer: (() -> Unit)? = null,
     timer: TimerSummary? = null,
     finish: SessionFinish? = null,
     onDone: () -> Unit = {},
@@ -145,9 +148,9 @@ internal fun PuckDashboard(
         Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.systemBars),
         contentAlignment = Alignment.TopCenter
     ) {
-        // A fresh recap replaces the tap banner. Start it at the top even if
-        // Home was scrolled down, then retain the reader's place on rotation.
-        val scroll = key(finish?.id) { rememberScrollState() }
+        // Reveal the status after a timer starts or a session ends, even if
+        // Home was scrolled down. Retain the reader's place on rotation.
+        val scroll = key(finish?.id, timer != null) { rememberScrollState() }
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -167,7 +170,7 @@ internal fun PuckDashboard(
             }
             if (finish != null) FinishCard(finish, onDone)
             else PuckStatus(mode, isOn, nfc, enforcing = readiness.monitoring, timer = timer,
-                welcome = offerTimer && nfc == NfcAvailability.UNAVAILABLE,
+                welcome = onTryTimer != null && nfc == NfcAvailability.UNAVAILABLE,
                 elapsedMinutes = elapsedMinutes, needsReview = needsReview, otherActive = otherModes.isNotEmpty(),
                 completedSessions = log.completedPuckSessions, sticker = sticker,
                 checking = mode != null && !isOn && !(if (otherModes.isEmpty()) readiness.idle else readiness.monitoring))
@@ -186,7 +189,7 @@ internal fun PuckDashboard(
                     }
                 }
             }
-            if (otherModes.isNotEmpty()) {
+            if (otherModes.isNotEmpty() && (timer == null || timer.hasLinkedSticker)) {
                 Surface(onClick = onControls, modifier = Modifier.fillMaxWidth(),
                     color = Panel, shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
@@ -205,10 +208,22 @@ internal fun PuckDashboard(
                     }
                 }
             }
-            if (mode == null && !needsReview && nfc != NfcAvailability.UNAVAILABLE) {
-                PuckButton(stringResource(R.string.tg_setup_puck), onSetup, modifier = Modifier.testTag("tg_setup"))
-            } else if (offerTimer && nfc == NfcAvailability.UNAVAILABLE) {
-                PuckButton(stringResource(R.string.first_timer_link), onSetup, modifier = Modifier.testTag("timer:open"))
+            if (timer == null && mode == null && !needsReview) {
+                val canPair = nfc != NfcAvailability.UNAVAILABLE
+                if (canPair) {
+                    PuckButton(stringResource(R.string.tg_setup_puck), onSetup, modifier = Modifier.testTag("tg_setup"))
+                }
+                if (onTryTimer != null) {
+                    val label = stringResource(R.string.first_timer_link)
+                    val button = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("timer:open")
+                    if (canPair) {
+                        OutlinedButton(onClick = onTryTimer, modifier = button, shape = RoundedCornerShape(18.dp)) {
+                            Icon(Icons.Default.Timer, null, Modifier.size(19.dp), tint = Lime)
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, color = Lime, fontWeight = FontWeight.SemiBold)
+                        }
+                    } else PuckButton(label, onTryTimer, button)
+                }
             }
             if (mode != null || otherModes.isNotEmpty() || log.days.isNotEmpty()) {
                 TodaySummary(log, today, onStats)
@@ -258,7 +273,7 @@ internal fun PuckStatus(
     val active = (isOn || timer != null) && enforcing
     val accent = when {
         active || welcome -> Lime
-        isOn || checking || needsReview || nfc != NfcAvailability.READY -> Amber
+        isOn || timer != null || checking || needsReview || nfc != NfcAvailability.READY -> Amber
         else -> Fog
     }
     val title = when {
@@ -327,7 +342,7 @@ internal fun PuckStatus(
                     }
                     Text(instruction, color = Fog, fontSize = 17.sp, lineHeight = 23.sp)
                 }
-                if (nfc == NfcAvailability.OFF) {
+                if (nfc == NfcAvailability.OFF && (timer == null || timer.hasLinkedSticker)) {
                     Spacer(Modifier.height(14.dp))
                     PuckButton(stringResource(R.string.tg_nfc_settings), { context.openNfcSettings() })
                 }

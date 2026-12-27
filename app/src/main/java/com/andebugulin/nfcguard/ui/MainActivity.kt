@@ -3,55 +3,64 @@ package com.andebugulin.nfcguard.ui
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
 import android.content.Intent
-import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
+import android.content.IntentFilter
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.activity.viewModels
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.service.watchFocusDeadlines
+import com.andebugulin.nfcguard.ui.components.GuardianDialog
+import com.andebugulin.nfcguard.ui.components.GuardianType
 import com.andebugulin.nfcguard.ui.home.HomeScreen
 import com.andebugulin.nfcguard.ui.home.LocalMeadowPreferences
-import com.andebugulin.nfcguard.ui.puck.LocalTapOptions
-import com.andebugulin.nfcguard.ui.puck.TapOptions
-import com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason
-import com.andebugulin.nfcguard.ui.puck.LocalMeadowMotion
-import com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences
+import com.andebugulin.nfcguard.ui.home.RecentBlock
+import com.andebugulin.nfcguard.ui.home.RecoveryFlow
 import com.andebugulin.nfcguard.ui.home.SettingsDialog
 import com.andebugulin.nfcguard.ui.info.InfoScreen
 import com.andebugulin.nfcguard.ui.modes.ModesScreen
 import com.andebugulin.nfcguard.ui.modes.UnlockDurationDialog
 import com.andebugulin.nfcguard.ui.modes.UnlockModeInfo
 import com.andebugulin.nfcguard.ui.nfc.NfcTagsScreen
-import com.andebugulin.nfcguard.ui.nfc.TapCheckScreen
 import com.andebugulin.nfcguard.ui.nfc.StickerTrialScreen
+import com.andebugulin.nfcguard.ui.nfc.TapCheckScreen
 import com.andebugulin.nfcguard.ui.nfc.TapResponsesScreen
-import com.andebugulin.nfcguard.ui.puck.NfcAvailability
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowMotion
+import com.andebugulin.nfcguard.ui.puck.LocalMeadowSeason
 import com.andebugulin.nfcguard.ui.puck.LocalTagReader
+import com.andebugulin.nfcguard.ui.puck.LocalTapOptions
+import com.andebugulin.nfcguard.ui.puck.LocalTimerSetup
+import com.andebugulin.nfcguard.ui.puck.NfcAvailability
 import com.andebugulin.nfcguard.ui.puck.TapFeedbackHost
-import com.andebugulin.nfcguard.ui.home.RecoveryFlow
+import com.andebugulin.nfcguard.ui.puck.TapOptions
+import com.andebugulin.nfcguard.ui.puck.rememberMeadowPreferences
 import com.andebugulin.nfcguard.ui.puck.rememberNfcAvailability
 import com.andebugulin.nfcguard.ui.schedules.SchedulesScreen
 import com.andebugulin.nfcguard.ui.stats.StatsScreen
@@ -254,6 +263,7 @@ internal fun MainNavigation(
     var route by rememberSaveable { mutableStateOf(listOf(Screen.HOME)) }
     val screenState = rememberSaveableStateHolder()
     val currentScreen = route.last()
+    var timerSetup by rememberSaveable { mutableStateOf(false) }
     val registrationScan = remember { mutableStateOf<String?>(null) }
     fun discardPracticeReads() {
         viewModel.scans.discard()?.let(viewModel.practice::ignoreRead)
@@ -289,6 +299,10 @@ internal fun MainNavigation(
     val completed by viewModel.taps.finish.collectAsState()
     val clearHome = !setupPending && currentScreen == Screen.HOME && !settingsOpen && !recoveryOpen &&
         pendingUnlock == null && !nfcRegistrationMode.value
+    StorageRecoveryPrompt(enabled = clearHome)
+    if (pendingUnlock == null && !recoveryOpen && !settingsOpen) {
+        ResumeConflictNotice(viewModel, appState)
+    }
     val showEnd = clearHome && appState.activeModes.isEmpty() && LocalTapOptions.current?.recap != false
     LaunchedEffect(completed, showEnd) {
         if (!showEnd && completed != null) viewModel.taps.closeFinish()
@@ -343,7 +357,7 @@ internal fun MainNavigation(
                 challengeSeconds = challengeSeconds
             )
         } else {
-            CompositionLocalProvider(LocalTagReader provides tagReaderStatus) {
+            val destination: @Composable () -> Unit = {
                 screenState.SaveableStateProvider(currentScreen.name) {
                     when (currentScreen) {
                         Screen.HOME -> {
@@ -352,7 +366,14 @@ internal fun MainNavigation(
                                 log = log,
                                 finish = completed.takeIf { showEnd },
                                 onDone = viewModel.taps::dismiss,
-                                onSetup = { navigate(Screen.PUCK_SETUP) },
+                                onSetup = {
+                                    timerSetup = false
+                                    navigate(Screen.PUCK_SETUP)
+                                },
+                                onTryTimer = {
+                                    timerSetup = true
+                                    navigate(Screen.PUCK_SETUP)
+                                },
                                 onModes = { navigate(Screen.MODES) },
                                 onStats = { navigate(Screen.STATS) },
                                 onSettings = { settingsOpen = true },
@@ -447,6 +468,19 @@ internal fun MainNavigation(
                     }
                 }
             }
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    CompositionLocalProvider(
+                        LocalTagReader provides tagReaderStatus,
+                        LocalTimerSetup provides timerSetup,
+                        content = destination
+                    )
+                }
+                // Keep the restored destination (and any unsaved edits) under the explanation.
+                if (currentScreen != Screen.HOME && currentScreen != Screen.CONTROLS &&
+                    !nfcRegistrationMode.value && appState.activeModes.isNotEmpty()
+                ) RecentBlock(appState, shortcut = true)
+            }
             if (settingsOpen) SettingsDialog(viewModel, appState, initialPermissions = true) {
                 settingsOpen = false
             }
@@ -455,5 +489,28 @@ internal fun MainNavigation(
                 allowHome = clearHome && LocalTapOptions.current?.returnHome == true,
                 showingFinish = showEnd && completed != null) { settingsOpen = true }
         }
+    }
+}
+
+@Composable
+private fun ResumeConflictNotice(viewModel: GuardianViewModel, state: AppState) {
+    val conflict by viewModel.resumeConflict.collectAsState()
+    val request = conflict ?: return
+    val mode = state.modes.find { it.id == request.modeId }
+    val others = state.modes.filter { it.id in state.activeModes && it.blockMode != mode?.blockMode }
+    val now by visibleClock(listOf(request.deadline))
+    if (mode == null || others.isEmpty() || now >= request.deadline ||
+        state.timedModeReactivations[request.modeId] != request.deadline) {
+        LaunchedEffect(request) { viewModel.dismissResumeConflict() }
+        return
+    }
+    GuardianDialog(
+        title = stringResource(R.string.resume_conflict_title),
+        confirmLabel = stringResource(R.string.tg_done),
+        onConfirm = viewModel::dismissResumeConflict
+    ) {
+        Text(stringResource(R.string.resume_conflict_body, others.joinToString { it.name }, mode.name),
+            style = GuardianType.Body, color = GuardianTheme.TextPrimary,
+            modifier = Modifier.verticalScroll(rememberScrollState()))
     }
 }

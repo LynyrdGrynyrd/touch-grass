@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Break still active</string>
+    <string name="resume_conflict_body">End %1$s to resume %2$s. Your remaining time is safe until the break ends.</string>
+    <string name="block_return_explain">Why was that blocked?</string>
+    <string name="block_return_visit">Review a short visit</string>
+    <string name="block_return_close">Close explanation</string>
+    <string name="meadow_revisit">Revisit this discovery</string>
+    <string name="meadow_memory">Session %1$d</string>
+    <string name="meadow_revisit_night">See it at night</string>
+    <string name="meadow_revisit_day">See it by day</string>
+</resources>

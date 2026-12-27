@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Pauze nog actief</string>
+    <string name="resume_conflict_body">Beëindig %1$s om %2$s te hervatten. Je resterende tijd blijft behouden tot het einde van de pauze.</string>
+    <string name="block_return_explain">Waarom is deze app geblokkeerd?</string>
+    <string name="block_return_visit">Opties voor een kort bezoek bekijken</string>
+    <string name="block_return_close">Uitleg sluiten</string>
+    <string name="meadow_revisit">Deze ontdekking opnieuw bekijken</string>
+    <string name="meadow_memory">Sessie %1$d</string>
+    <string name="meadow_revisit_night">Bij nacht bekijken</string>
+    <string name="meadow_revisit_day">Overdag bekijken</string>
+</resources>

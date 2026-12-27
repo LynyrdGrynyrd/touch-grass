@@ -470,6 +470,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         viewModelScope, appState, BlockerService.enforcement, BlockerService.idle,
         hasAccess = { Permissions.allEssentialGranted(context) },
         now = android.os.SystemClock::elapsedRealtime, stats = { statsLog.value },
+        noticeDuration = context::noticeDurationMillis,
         completed = stats::recordPuckCompletion
     )
 
@@ -586,11 +587,25 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         _pendingUnlock.value = null
     }
 
-    /** User requested an early end to a temporary unlock. */
+    internal data class ResumeConflict(val modeId: String, val deadline: Long)
+    private val _resumeConflict = MutableStateFlow<ResumeConflict?>(null)
+    internal val resumeConflict = _resumeConflict.asStateFlow()
+
+    internal fun dismissResumeConflict() {
+        _resumeConflict.value = null
+    }
+
+    /** A failed early request leaves the original break and its remaining focus time intact.
+     * At the actual deadline the normal expiry rules still clear an incompatible resume. */
     fun reactivateMode(modeId: String) {
         viewModelScope.launch {
-            repo.update { current ->
-                NfcUnlockLogic.applyReactivation(current, modeId, System.currentTimeMillis()).newState
+            _resumeConflict.value = repo.updateWith { current ->
+                val now = System.currentTimeMillis()
+                val deadline = current.timedModeReactivations[modeId]
+                val result = NfcUnlockLogic.applyReactivation(current, modeId, now)
+                if (deadline != null && deadline > now && result is NfcUnlockLogic.ReactivationResult.Conflict) {
+                    current to ResumeConflict(modeId, deadline)
+                } else result.newState to null
             }
         }
     }

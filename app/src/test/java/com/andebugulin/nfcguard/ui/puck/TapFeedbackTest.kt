@@ -27,6 +27,51 @@ class TapFeedbackTest {
     private fun TestScope.feedback(access: Boolean = true) =
         TapFeedback(backgroundScope, state, report, idle, { access }, { currentTime }) { completions++ }
 
+    @Test fun `a foreground permission change retires obsolete notices without replaying success`() = runTest {
+        var granted = false
+        val feedback = TapFeedback(backgroundScope, state, report, idle, { granted }, { currentTime }) {}
+        report.value = on.expectedRules()
+        feedback.toggled(study, true, false)
+        runCurrent()
+        val needsAccess = requireNotNull(feedback.notice.value)
+        assertEquals(TapStage.NEEDS_ACCESS, needsAccess.stage)
+        granted = true
+        feedback.recheckAccess(needsAccess)
+        assertNull(feedback.notice.value)
+        feedback.toggled(study, true, false)
+        runCurrent()
+        val started = requireNotNull(feedback.notice.value)
+        assertEquals(TapStage.STARTED, started.stage)
+        feedback.recheckAccess(needsAccess)
+        assertEquals(started, feedback.notice.value)
+        granted = false
+        feedback.recheckAccess(started)
+        assertNull(feedback.notice.value)
+        assertFalse(feedback.takePulse(started, true))
+    }
+
+    @Test fun `extended controls stay available and never force an early launcher exit`() = runTest {
+        var access = false
+        val feedback = TapFeedback(backgroundScope, state, report, idle, { access }, { currentTime },
+            noticeDuration = { base, controls -> if (controls) 10_000L else base.toLong() }) {}
+        feedback.toggled(study, true, false)
+        advanceTimeBy(9_999)
+        assertEquals(TapStage.NEEDS_ACCESS, feedback.notice.value?.stage)
+        advanceTimeBy(2)
+        assertNull(feedback.notice.value)
+        access = true
+        report.value = on.expectedRules()
+        feedback.toggled(study, true, false)
+        runCurrent()
+        val item = requireNotNull(feedback.notice.value)
+        assertTrue(feedback.takePulse(item, true))
+        advanceTimeBy(1_400)
+        assertFalse(feedback.mayReturnHome(item))
+        state.value = off
+        runCurrent()
+        assertNull(feedback.notice.value)
+    }
+
     @Test fun `only the exact service report acknowledges the tap and it pulses once`() = runTest {
         val feedback = feedback()
         feedback.toggled(study, starting = true, previouslyEnforced = false)

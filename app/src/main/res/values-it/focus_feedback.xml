@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Pausa ancora attiva</string>
+    <string name="resume_conflict_body">Termina %1$s per riprendere %2$s. Il tempo residuo resta invariato fino alla fine della pausa.</string>
+    <string name="block_return_explain">Perché l’app è stata bloccata?</string>
+    <string name="block_return_visit">Vedi le opzioni per una breve visita</string>
+    <string name="block_return_close">Chiudi la spiegazione</string>
+    <string name="meadow_revisit">Rivedi questa scoperta</string>
+    <string name="meadow_memory">Sessione %1$d</string>
+    <string name="meadow_revisit_night">Mostra di notte</string>
+    <string name="meadow_revisit_day">Mostra di giorno</string>
+</resources>

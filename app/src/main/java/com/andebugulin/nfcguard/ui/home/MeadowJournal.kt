@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.ui.GrassPalette.Amber
@@ -117,7 +119,7 @@ internal fun MeadowJournal(
                     when (page) {
                         JournalPage.JOURNAL -> {
                             LandscapeCard(count, preferences)
-                            Discoveries(count)
+                            Discoveries(count, preferences)
                             TextButton({ page = JournalPage.TRANSFER }, modifier = Modifier.fillMaxWidth()
                                 .heightIn(min = 52.dp).testTag("meadow:transfer")) {
                                 Icon(Icons.Default.Phonelink, null, tint = Lime)
@@ -189,7 +191,11 @@ private fun LandscapeCard(count: Int, preferences: MeadowPreferences) {
 }
 
 @Composable
-private fun Discoveries(count: Int) {
+private fun Discoveries(count: Int, preferences: MeadowPreferences) {
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    if (selected in 1..count) {
+        DiscoveryPreview(selected, preferences) { selected = 0 }
+    }
     if (count == 0) {
         Text(stringResource(R.string.meadow_empty), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
         return
@@ -207,19 +213,24 @@ private fun Discoveries(count: Int) {
                     MeadowMilestone.SKY -> Icons.Default.AutoAwesome
                 }
                 Discovery(stage.sessions, icon,
-                    if (stage == MeadowMilestone.BLOOM) R.string.tap_completed else stage.discovery)
+                    if (stage == MeadowMilestone.BLOOM) R.string.tap_completed else stage.discovery) {
+                    selected = stage.sessions
+                }
             }
             if (count >= MeadowDetails.FIRST_HARE) {
-                Discovery(MeadowDetails.FIRST_HARE, Icons.Default.CrueltyFree, R.string.meadow_hare)
+                Discovery(MeadowDetails.FIRST_HARE, Icons.Default.CrueltyFree, R.string.meadow_hare) {
+                    selected = MeadowDetails.FIRST_HARE
+                }
             }
-            Discovery(1, Icons.Default.Spa, R.string.meadow_first)
+            Discovery(1, Icons.Default.Spa, R.string.meadow_first) { selected = 1 }
         }
     }
 }
 
 @Composable
-private fun Discovery(session: Int, icon: ImageVector, title: Int) {
-    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+private fun Discovery(session: Int, icon: ImageVector, @StringRes title: Int, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("meadow:discovery:$session")
+        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.meadow_revisit), onClick = onOpen),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(40.dp).background(Moss, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
@@ -228,6 +239,39 @@ private fun Discovery(session: Int, icon: ImageVector, title: Int) {
         Text(stringResource(title), color = Cream, fontWeight = FontWeight.SemiBold,
             fontSize = 16.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
         Text(stringResource(R.string.meadow_number, session), color = Fog, fontSize = 14.sp)
+        Icon(Icons.Default.Visibility, contentDescription = null, tint = Lime, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Revisit an earned scene without recording another session or changing Home. */
+@Composable
+private fun DiscoveryPreview(session: Int, preferences: MeadowPreferences, onClose: () -> Unit) {
+    var daylight by rememberSaveable(session) { mutableStateOf(true) }
+    val title = when (session) {
+        1 -> R.string.meadow_first
+        MeadowDetails.FIRST_HARE -> R.string.meadow_hare
+        else -> MeadowMilestone.latest(session)?.label(daylight) ?: return
+    }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Panel) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp)
+                .testTag("meadow:preview:$session"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.meadow_memory, session), color = Lime,
+                    modifier = Modifier.padding(horizontal = 18.dp))
+                Text(stringResource(title), fontSize = 22.sp, lineHeight = 28.sp, color = Cream,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp)
+                        .semantics { heading(); liveRegion = LiveRegionMode.Polite })
+                PuckLandscape(daylight, session, preferences.effectiveSeason, preferences.motion,
+                    playOnEntry = true, describeScene = true)
+                TextButton({ daylight = !daylight }, Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("meadow:light")) {
+                    Text(stringResource(if (daylight) R.string.meadow_revisit_night
+                        else R.string.meadow_revisit_day), color = Lime)
+                }
+                PuckButton(stringResource(R.string.tg_done), onClose,
+                    Modifier.padding(horizontal = 16.dp).testTag("meadow:close_preview"))
+            }
+        }
     }
 }
 

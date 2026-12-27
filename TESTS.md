@@ -1,15 +1,16 @@
 # Testing
 
+Start with the [beta qualification checklist](docs/beta-qualification.md) for everyday checks, dedicated test phone scenarios, measurements and reasons to pause a rollout.
+
 The [Android checks workflow](.github/workflows/android.yml) runs the following checks on pull requests, pushes to main and manual dispatch. Open the workflow run to download the test and lint reports. The instrumentation APK is compiled here. Run it separately on a test device.
 
 ```sh
-bash scripts/test-device-preflight.sh
-./gradlew --continue :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest
+bash scripts/verify.sh full
 ./gradlew -PtouchGrassUnsigned :app:assembleRelease
 scripts/check-release.sh
 ```
 
-Set `ANDROID_HOME` to the Android SDK directory before running the packaging check. See the [release checklist](docs/release.md) for signing and in-place updates.
+Set `ANDROID_HOME` to the Android SDK directory before running these checks. Use `bash scripts/verify.sh quick` for the domain suite alone. See the [release checklist](docs/release.md) for signing and in-place updates.
 
 ## Android emulator rehearsal
 
@@ -21,7 +22,7 @@ Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 
 
 - From NFC tags, replace a spare sticker, a shared unlock sticker with different limits, and a dedicated puck. Check mismatches, unreadable IDs, duplicate reads and cancellation. Verify the old mapping before saving. A running or paused linked mode requires the challenge. Start a schedule mid-review and check that the stale change is rejected. Finish with a separate, deliberate tap after lifting away.
 - Inspect the week preview before and after skipping one overnight start and undoing it. Reboot before a skipped start. Check the next week, a timezone change, the repeated hour and a different schedule using the same mode. A manual start should still work.
-- Use a fresh installation without an NFC reader, pick a nonessential app, and try the five-minute timer. Check missing permissions, expiry, early recovery, 200% type and TalkBack. With a paired sticker, finish setup while another rule still applies and verify the guide names that rule.
+- Try the five-minute timer on fresh installations with NFC enabled, disabled and unavailable. Pick a nonessential app. Check missing permissions, expiry, early recovery, 200% type and TalkBack. With a paired sticker, finish setup while another rule still applies and verify the guide names that rule.
 - Preview 12, 13, 25, 50, 100 and 365 sessions by day and night. Check motion off, Battery Saver, the widget and a relaunch. Previewing or missing days must leave progress intact. Rehearse a milestone on test data and verify the discovery appears exactly once.
 - Compare the same tasks using the [read-only rendering and whole-phone battery observations](docs/device-observation.md). Use dedicated devices. The emulator also samples the cost of drawing the winter night scene to a software bitmap. Its results cannot establish frame rate or battery consumption on real phones.
 

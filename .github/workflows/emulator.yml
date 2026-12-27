@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - .github/workflows/emulator.yml
+      - .github/android-ci.init.gradle.kts
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle.properties
+      - gradle/**
+      - gradlew
+      - gradlew.bat
       - scripts/build-emulator-upgrade.sh
       - scripts/emulator_upgrade.py
       - scripts/test_emulator_upgrade.py
@@ -12,6 +19,7 @@ on:
       - app/build.gradle.kts
       - domain/build.gradle.kts
       - app/src/androidTest/**
+      - app/src/testShared/**
   workflow_dispatch:
 
 permissions:

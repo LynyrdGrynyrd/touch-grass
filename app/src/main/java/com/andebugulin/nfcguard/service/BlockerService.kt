@@ -251,8 +251,6 @@ class BlockerService : Service() {
 
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "guardian_channel"
-        /** Most app names the notification lists before switching to a count. */
-        private const val NOTIFICATION_APP_LIMIT = 7
         /** Gap after which seeing the same blocked app again is a new attempt. */
         private const val ATTEMPT_GAP_MS = 5_000L
         private val mutableRunning = MutableStateFlow(false)
@@ -503,8 +501,8 @@ class BlockerService : Service() {
 
         if (activeModeIds.isNotEmpty() || timedModeReactivations.isNotEmpty()) {
             val details = buildString {
-                blockedAppsSummary()?.let { append(it).append("\n\n") }
                 if (activeModeIds.isNotEmpty()) {
+                    notificationAppSummary(blockedApps, blockMode)?.let { append(it).append("\n\n") }
                     activeModeIds.forEach { modeId ->
                         val name = resolvedNames[modeId]?.uppercase() ?: modeId.take(8)
                         val isManual = manuallyActivatedModeIds.contains(modeId)
@@ -546,29 +544,6 @@ class BlockerService : Service() {
             .setOngoing(true)
             .setContentIntent(pendingIntent)
             .build()
-    }
-
-    /**
-     * One line saying what is blocked right now, or null when nothing is.
-     * Names are listed up to [NOTIFICATION_APP_LIMIT]; past that the line
-     * gives the count and points at the app, where the full list lives.
-     */
-    private fun blockedAppsSummary(): String? {
-        if (activeModeIds.isEmpty()) return null
-        val names = blockedApps.map { InstalledApps.label(this, it) }.sortedBy { it.lowercase() }
-        val listed = names.size <= NOTIFICATION_APP_LIMIT
-        return when (blockMode) {
-            BlockMode.BLOCK_SELECTED -> when {
-                names.isEmpty() -> null
-                listed -> getString(R.string.notif_blocking_list, names.joinToString(", "))
-                else -> resources.getQuantityString(R.plurals.notif_blocking_count, names.size, names.size)
-            }
-            BlockMode.ALLOW_SELECTED -> when {
-                names.isEmpty() -> getString(R.string.notif_blocking_all)
-                listed -> getString(R.string.notif_only_allowed_list, names.joinToString(", "))
-                else -> resources.getQuantityString(R.plurals.notif_only_allowed_count, names.size, names.size)
-            }
-        }
     }
 
     private fun formatNotificationTime(epochMillis: Long): String {
@@ -641,4 +616,22 @@ class BlockerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+}
+
+private const val NOTIFICATION_APP_LIMIT = 7
+
+/** Avoid package manager work on the main thread when the notification only shows a count. */
+internal fun Context.notificationAppSummary(
+    apps: Set<String>,
+    mode: BlockMode,
+    label: (String) -> String = { InstalledApps.label(this, it) }
+): String? {
+    val allow = mode == BlockMode.ALLOW_SELECTED
+    if (apps.isEmpty()) return if (allow) getString(R.string.notif_blocking_all) else null
+    if (apps.size > NOTIFICATION_APP_LIMIT) {
+        val count = if (allow) R.plurals.notif_only_allowed_count else R.plurals.notif_blocking_count
+        return resources.getQuantityString(count, apps.size, apps.size)
+    }
+    val names = apps.map(label).sortedBy { it.lowercase() }.joinToString(", ")
+    return getString(if (allow) R.string.notif_only_allowed_list else R.string.notif_blocking_list, names)
 }

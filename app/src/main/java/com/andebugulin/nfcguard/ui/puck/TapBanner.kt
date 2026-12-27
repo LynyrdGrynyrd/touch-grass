@@ -59,6 +59,7 @@ internal fun BoxScope.TapFeedbackHost(
     // Claim once in a focused window. Losing focus cancels this job and the
     // single-use pulse prevents an old start from sending the user home again.
     LaunchedEffect(item, foreground, allowHome) {
+        if (foreground) taps.recheckAccess(item)
         if (!taps.takePulse(item, foreground)) return@LaunchedEffect
         view.pulse(item.stage)
         if (!allowHome || item.stage != TapStage.STARTED) return@LaunchedEffect

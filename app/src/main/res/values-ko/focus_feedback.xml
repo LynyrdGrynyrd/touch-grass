@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">아직 휴식 중이에요</string>
+    <string name="resume_conflict_body">%2$s 모드를 다시 시작하려면 %1$s 모드를 종료하세요. 휴식이 끝날 때까지 남은 시간은 줄어들지 않아요.</string>
+    <string name="block_return_explain">이 앱이 왜 차단됐나요?</string>
+    <string name="block_return_visit">잠깐 사용하는 방법 확인</string>
+    <string name="block_return_close">설명 닫기</string>
+    <string name="meadow_revisit">이 발견 다시 보기</string>
+    <string name="meadow_memory">%1$d번째 세션</string>
+    <string name="meadow_revisit_night">밤 풍경 보기</string>
+    <string name="meadow_revisit_day">낮 풍경 보기</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Toque no novo adesivo agora</string>
+    <string name="sticker_choose_spot">Experimente um local perto da escrivaninha ou da porta do quarto. Teste o adesivo ali antes de colá-lo.</string>
+    <string name="first_timer_nfc">Com o NFC ativado, qualquer adesivo pode abrir as opções de desbloqueio. Uma pausa com duração definida suspende a contagem regressiva.</string>
+</resources>

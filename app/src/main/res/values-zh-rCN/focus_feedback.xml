@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">仍在休息</string>
+    <string name="resume_conflict_body">请先结束 %1$s，再恢复 %2$s。休息结束前，剩余时间不会减少。</string>
+    <string name="block_return_explain">为什么此应用被屏蔽了？</string>
+    <string name="block_return_visit">查看如何短暂使用此应用</string>
+    <string name="block_return_close">关闭说明</string>
+    <string name="meadow_revisit">重温这次发现</string>
+    <string name="meadow_memory">第 %1$d 次专注</string>
+    <string name="meadow_revisit_night">查看夜景</string>
+    <string name="meadow_revisit_day">查看白天的景色</string>
+</resources>

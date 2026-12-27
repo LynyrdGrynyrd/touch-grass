@@ -78,14 +78,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             prefs.getInt("safe_regime_challenge_seconds", CHALLENGE_DEFAULT_SECONDS)
                 .coerceAtLeast(CHALLENGE_MIN_SECONDS)
 
-        ensureServiceRunning()
-    }
-
-    private fun ensureServiceRunning() {
-        val currentState = repo.current
-        if (StateSyncer.needsMonitoring(currentState) && !BlockerService.isRunning()) {
-            StateSyncer.sync(context, currentState)
-        }
+        StateSyncer.restartIfMissing(context)
     }
 
     fun setSafeRegimeEnabled(enabled: Boolean) {
@@ -102,14 +95,6 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         val prefs = context.getSharedPreferences("guardian_prefs", Context.MODE_PRIVATE)
         prefs.edit { putInt("safe_regime_challenge_seconds", coerced) }
     }
-
-    /**
-     * Apply [transform] to the persisted state atomically. The repo
-     * fires the standard side effects (service restart, schedule alarms,
-     * widget refresh) via StateSyncer; no per-method dispatch needed.
-     */
-    private suspend fun mutate(transform: (AppState) -> AppState): AppState =
-        repo.update(transform)
 
     private suspend fun mutateConfig(transform: (AppState) -> AppState): Boolean {
         val accepted = repo.updateWith { previous ->
@@ -214,7 +199,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteMode(id: String) {
         viewModelScope.launch {
-            mutate { state ->
+            repo.update { state ->
                 state.copy(
                     modes = state.modes.filter { it.id != id },
                     activeModes = state.activeModes - id,
@@ -245,7 +230,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 val mode = repo.current.modes.find { it.id == modeId }
                 AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${timedUntilMillis != null})")
                 viewModelScope.launch {
-                    mutate { current ->
+                    repo.update { current ->
                         val latest = ModeActivationLogic.applyModeActivation(current, modeId, timedUntilMillis)
                         if (latest is ModeActivationLogic.ActivateModeResult.Activated) latest.newState else current
                     }
@@ -259,19 +244,19 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         val modeName = repo.current.modes.find { it.id == modeId }?.name ?: "unknown"
         AppLogger.log("MODE", "Deactivating: '$modeName' (id=$modeId)")
         viewModelScope.launch {
-            mutate { ModeActivationLogic.applyModeDeactivation(it, modeId).newState }
+            repo.update { ModeActivationLogic.applyModeDeactivation(it, modeId).newState }
         }
     }
 
     fun markScheduleDeactivated(scheduleId: String) {
         viewModelScope.launch {
-            mutate { it.copy(deactivatedSchedules = it.deactivatedSchedules + scheduleId) }
+            repo.update { it.copy(deactivatedSchedules = it.deactivatedSchedules + scheduleId) }
         }
     }
 
     fun clearScheduleDeactivation(scheduleId: String) {
         viewModelScope.launch {
-            mutate { it.copy(deactivatedSchedules = it.deactivatedSchedules - scheduleId) }
+            repo.update { it.copy(deactivatedSchedules = it.deactivatedSchedules - scheduleId) }
         }
     }
 
@@ -326,7 +311,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteSchedule(id: String) {
         viewModelScope.launch {
-            mutate { it.copy(schedules = it.schedules.filter { s -> s.id != id },
+            repo.update { it.copy(schedules = it.schedules.filter { s -> s.id != id },
                 skippedScheduleStarts = it.skippedScheduleStarts - id) }
         }
     }
@@ -338,14 +323,14 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch {
             val newTag = NfcTag(id = tagId, name = name)
-            mutate { it.copy(nfcTags = it.nfcTags + newTag) }
+            repo.update { it.copy(nfcTags = it.nfcTags + newTag) }
         }
         return true
     }
 
     fun updateNfcTag(tagId: String, name: String) {
         viewModelScope.launch {
-            mutate { state ->
+            repo.update { state ->
                 state.copy(
                     nfcTags = state.nfcTags.map { tag ->
                         if (tag.id == tagId) tag.copy(name = name) else tag
@@ -461,7 +446,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
     )
 
     fun deleteNfcTag(tagId: String) {
-        viewModelScope.launch { mutate { it.withoutTag(tagId) } }
+        viewModelScope.launch { repo.update { it.withoutTag(tagId) } }
     }
 
     /** Only apply the reviewed choice, even if a schedule changed during the challenge. */
@@ -485,6 +470,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         viewModelScope, appState, BlockerService.enforcement, BlockerService.idle,
         hasAccess = { Permissions.allEssentialGranted(context) },
         now = android.os.SystemClock::elapsedRealtime, stats = { statsLog.value },
+        noticeDuration = context::noticeDurationMillis,
         completed = stats::recordPuckCompletion
     )
 
@@ -601,11 +587,25 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         _pendingUnlock.value = null
     }
 
-    /** User requested an early end to a temporary unlock. */
+    internal data class ResumeConflict(val modeId: String, val deadline: Long)
+    private val _resumeConflict = MutableStateFlow<ResumeConflict?>(null)
+    internal val resumeConflict = _resumeConflict.asStateFlow()
+
+    internal fun dismissResumeConflict() {
+        _resumeConflict.value = null
+    }
+
+    /** A failed early request leaves the original break and its remaining focus time intact.
+     * At the actual deadline the normal expiry rules still clear an incompatible resume. */
     fun reactivateMode(modeId: String) {
         viewModelScope.launch {
-            mutate { current ->
-                NfcUnlockLogic.applyReactivation(current, modeId, System.currentTimeMillis()).newState
+            _resumeConflict.value = repo.updateWith { current ->
+                val now = System.currentTimeMillis()
+                val deadline = current.timedModeReactivations[modeId]
+                val result = NfcUnlockLogic.applyReactivation(current, modeId, now)
+                if (deadline != null && deadline > now && result is NfcUnlockLogic.ReactivationResult.Conflict) {
+                    current to ResumeConflict(modeId, deadline)
+                } else result.newState to null
             }
         }
     }
@@ -693,7 +693,7 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
                 val schedule = repo.current.schedules.find { it.id == scheduleId }
                 AppLogger.log("SCHEDULE", "Manually activating schedule '${schedule?.name}' with ${schedule?.linkedModeIds?.size} modes")
                 viewModelScope.launch {
-                    mutate { current ->
+                    repo.update { current ->
                         val latest = ModeActivationLogic.applyManualScheduleActivation(current, scheduleId, System.currentTimeMillis())
                         if (latest is ModeActivationLogic.ManualScheduleActivationResult.Activated) latest.newState else current
                     }

@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard
 
+import com.andebugulin.nfcguard.ScheduleClock.startMinuteOfDay
+import java.time.LocalDate
 import java.util.TimeZone
 
 /**
@@ -10,6 +12,19 @@ import java.util.TimeZone
  * everything here is `(state, args) -> state`.
  */
 object ScheduleTransitions {
+
+    private data class DatedOccurrence(val date: LocalDate, val startsAt: Long)
+
+    // An overnight window belongs to the date it started. Resolve the same instant
+    // as AlarmManager, including the later offset in a repeated hour.
+    private fun datedOccurrence(
+        schedule: Schedule, day: Int, minuteOfDay: Int, now: Long, zone: TimeZone
+    ): DatedOccurrence? {
+        val slot = ScheduleClock.occurrenceAt(schedule, day, minuteOfDay)?.slot ?: return null
+        val today = ScheduleClock.localDate(now, zone)
+        val date = if (slot.day == day) today else today.minusDays(1)
+        return DatedOccurrence(date, ScheduleClock.onDate(date, slot.startMinuteOfDay, zone))
+    }
 
     // ─── Schedule activation ────────────────────────────────────────────────
 
@@ -68,18 +83,16 @@ object ScheduleTransitions {
         val skipped = state.skippedScheduleStarts[scheduleId].orEmpty()
         if (skipped.isNotEmpty() || alarmWeekday != null) {
             val moment = ScheduleClock.momentOf(now, timeZone)
-            val slot = ScheduleClock.occurrenceAt(schedule, moment.day, moment.minuteOfDay)?.slot
-            val today = ScheduleClock.localDate(now, timeZone)
-            val date = if (slot != null && slot.day != moment.day) today.minusDays(1) else today
-            if ((startDay ?: date.toEpochDay()) in skipped) return ScheduleActivationResult.Skipped(state)
+            val current = datedOccurrence(schedule, moment.day, moment.minuteOfDay, now, timeZone)
+            val date = startDay ?: current?.date?.toEpochDay() ?: moment.epochDay
+            if (date != null && date in skipped) return ScheduleActivationResult.Skipped(state)
             // In-flight alarms can outlive an edit, a completed window, a time-zone
             // change or an NFC unlock. Only the actual occurrence may start once.
             if (alarmWeekday != null) {
-                if (slot == null || slot.day != alarmWeekday || (startDay != null && date.toEpochDay() != startDay))
-                    return ScheduleActivationResult.Skipped(state)
-                val start = ScheduleClock.onDate(date, slot.startHour * 60 + slot.startMinute, timeZone)
-                if (start > now || (state.scheduleLastStartedAt[scheduleId] ?: Long.MIN_VALUE) >= start)
-                    return ScheduleActivationResult.Skipped(state)
+                if (current == null || current.date.dayOfWeek.value != alarmWeekday ||
+                    date != current.date.toEpochDay() || current.startsAt > now ||
+                    (state.scheduleLastStartedAt[scheduleId] ?: Long.MIN_VALUE) >= current.startsAt
+                ) return ScheduleActivationResult.Skipped(state)
             }
         }
 
@@ -138,21 +151,12 @@ object ScheduleTransitions {
         timeZone: TimeZone = TimeZone.getDefault()
     ): List<String> = state.schedules.filter { schedule ->
         if (schedule.id in state.activeSchedules) return@filter false
-        val occurrence = ScheduleClock.occurrenceAt(schedule, day, minuteOfDay)
-            ?: return@filter false
-
-        val today = ScheduleClock.localDate(now, timeZone)
-        val date = if (occurrence.slot.day == day) today else today.minusDays(1)
-        if (date.toEpochDay() in state.skippedScheduleStarts[schedule.id].orEmpty()) return@filter false
-
-        // Resolve the same instant as AlarmManager. Subtracting wall-clock minutes
-        // can replay an unlocked overnight schedule when the clocks move back.
-        val slot = occurrence.slot
-        val start = ScheduleClock.onDate(date, slot.startHour * 60 + slot.startMinute, timeZone)
-        if (now < start) return@filter false
+        val current = datedOccurrence(schedule, day, minuteOfDay, now, timeZone) ?: return@filter false
+        if (current.date.toEpochDay() in state.skippedScheduleStarts[schedule.id].orEmpty()) return@filter false
+        if (now < current.startsAt) return@filter false
         val lastStarted = state.scheduleLastStartedAt[schedule.id]
             ?: return@filter schedule.id !in state.deactivatedSchedules
-        lastStarted < start
+        lastStarted < current.startsAt
     }.map { it.id }
 
     /**
@@ -160,8 +164,8 @@ object ScheduleTransitions {
      * fired but did not. Apply
      * [applyScheduleDeactivation] to each result.
      *
-     * A schedule counts as missed when it has an end time, is not running
-     * now, and one of its end times has passed since it last turned on.
+     * An old session can still be active inside the next weekly window.
+     * End that session before checking whether the new start is due or skipped.
      * Measuring from the last start keeps a schedule switched on by hand
      * outside its hours running until its next end, exactly as the end alarm
      * would. Without a start on record nothing is assumed.
@@ -177,8 +181,9 @@ object ScheduleTransitions {
         val paused = schedule.id in state.deactivatedSchedules &&
             schedule.linkedModeIds.any { it in state.timedModeReactivations }
         if (schedule.id !in state.activeSchedules && !paused) return@filter false
-        if (ScheduleClock.isRunning(schedule, day, minuteOfDay)) return@filter false
         val lastStarted = state.scheduleLastStartedAt[schedule.id] ?: return@filter false
+        val current = datedOccurrence(schedule, day, minuteOfDay, now, timeZone)
+        if (current != null && lastStarted >= current.startsAt) return@filter false
         schedule.timeSlot.dayTimes.any { slot ->
             ScheduleClock.nextTrigger(slot, end = true, nowMillis = lastStarted, timeZone = timeZone) <= now
         }
@@ -219,6 +224,14 @@ object ScheduleTransitions {
         val schedule = state.schedules.find { it.id == scheduleId }
             ?: return ScheduleDeactivationResult.ScheduleNotFound(state)
 
+        // A queued end may belong to a weekday that was removed from this schedule.
+        if (startDay != null) {
+            val weekday = LocalDate.ofEpochDay(startDay).dayOfWeek.value
+            if (!schedule.hasEndTime || schedule.timeSlot.getTimeForDay(weekday) == null) {
+                return ScheduleDeactivationResult.Applied(state, emptySet(), emptySet())
+            }
+        }
+
         val owned = schedule.linkedModeIds.filter { ScheduleClock.endApplies(state, scheduleId, it, startDay) }
         val (keep, deactivate) = owned.partition {
             it in state.timedModeDeactivations ||
@@ -257,6 +270,14 @@ object ScheduleTransitions {
         ) : TimedDeactivationResult()
     }
 
+    /** Only active schedules that lose their last active linked mode end with this stop. */
+    internal fun schedulesEndingWith(state: AppState, modeId: String): Set<String> =
+        state.schedules.filter { schedule ->
+            schedule.id in state.activeSchedules &&
+                modeId in schedule.linkedModeIds &&
+                schedule.linkedModeIds.none { it != modeId && it in state.activeModes }
+        }.mapTo(mutableSetOf()) { it.id }
+
     /**
      * Deactivate a mode whose user-set timer expired. Cascades to
      * schedules: any active schedule that linked this mode AND whose
@@ -271,16 +292,7 @@ object ScheduleTransitions {
             return TimedDeactivationResult.AlreadyInactive(state)
         }
 
-        val schedulesToDeactivate = state.schedules
-            .filter { schedule ->
-                schedule.linkedModeIds.contains(modeId) &&
-                    state.activeSchedules.contains(schedule.id) &&
-                    schedule.linkedModeIds.all { linkedId ->
-                        linkedId == modeId || !state.activeModes.contains(linkedId)
-                    }
-            }
-            .map { it.id }
-            .toSet()
+        val schedulesToDeactivate = schedulesEndingWith(state, modeId)
 
         val newState = state.copy(
             activeModes = state.activeModes - modeId,

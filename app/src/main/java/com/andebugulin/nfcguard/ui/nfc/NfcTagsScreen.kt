@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andebugulin.nfcguard.AppState
-import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.NfcTag
 import com.andebugulin.nfcguard.NfcToggleLogic
 import com.andebugulin.nfcguard.PuckEligibility
@@ -47,7 +46,7 @@ import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.DialogKind
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
 import com.andebugulin.nfcguard.ui.components.SelectableOption
-import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.puck.NfcAvailability
 import com.andebugulin.nfcguard.ui.puck.PuckButton
 import com.andebugulin.nfcguard.ui.puck.PuckLandscape
@@ -255,25 +254,14 @@ private fun NfcNotice(nfc: NfcAvailability) {
 }
 
 @Composable
-fun NfcTagCard(
-    tag: NfcTag,
-    modes: List<Mode>,
-    activeModes: Set<String>,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onLinkModes: () -> Unit
-) = TagCard(tag, AppState(modes = modes, activeModes = activeModes, nfcTags = listOf(tag)),
-    onEdit, onDelete, onLinkModes)
-
-@Composable
 private fun TagCard(
     tag: NfcTag,
     state: AppState,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onLinkModes: () -> Unit,
-    nfc: NfcAvailability = NfcAvailability.READY,
-    onReplace: ((String) -> Unit)? = null
+    nfc: NfcAvailability,
+    onReplace: ((String) -> Unit)?
 ) {
     val linked = state.modes.filter { tag.id in it.effectiveNfcTagIds }
     // A dedicated puck consumes the tap before wildcard rules get a chance to unlock.

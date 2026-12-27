@@ -53,7 +53,7 @@ import com.andebugulin.nfcguard.ui.GrassPalette.Night
 import com.andebugulin.nfcguard.ui.GrassPalette.Panel
 import com.andebugulin.nfcguard.ui.TestTags
 import com.andebugulin.nfcguard.ui.components.InfoDisclosure
-import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.onboarding.PermissionsPage
 import com.andebugulin.nfcguard.ui.rememberPermissionRefresh
 

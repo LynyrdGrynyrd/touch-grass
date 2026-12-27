@@ -41,6 +41,24 @@ class MeadowJournalTest {
     @Before fun freshState() = resetAppStateRepository()
     @After fun discardState() = resetAppStateRepository()
 
+    @Test fun discoveriesReplayEarnedScenesWithoutChangingProgress() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = MeadowPreferences(app)
+        val stats = StatsRepository.getInstance(app)
+        stats.restoreMeadowProgress(365)
+        val before = stats.log.value
+        compose.setContent { MinimalistTheme { MeadowJournal(365, preferences) {} } }
+        for (n in listOf(13, 25, 50, 365)) {
+            compose.onNodeWithTag("meadow:discovery:$n").performScrollTo().performClick()
+            compose.onNodeWithTag("meadow:preview:$n").assertExists()
+            compose.onNodeWithTag("meadow:light").performScrollTo().performClick()
+            compose.onNodeWithText(app.getString(R.string.meadow_revisit_day)).assertExists()
+            compose.onNodeWithTag("meadow:close_preview").performScrollTo().performClick()
+            compose.onNodeWithTag("meadow:preview:$n").assertDoesNotExist()
+        }
+        assertEquals(before, stats.log.value)
+    }
+
     @Test fun countCodesRejectOverflowsTyposAndMissingZeros() {
         for (count in listOf(1, 7, 12, 50, 365, 9999, 10000, Int.MAX_VALUE)) {
             val code = MeadowCode.encode(count)

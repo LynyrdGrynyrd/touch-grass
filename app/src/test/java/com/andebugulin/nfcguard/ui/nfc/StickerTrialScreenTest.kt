@@ -68,6 +68,7 @@ class StickerTrialScreenTest {
         repeat(10) { trial.arm(2_000L * it); trial.read("private-id", 2_000L * it + 20) }
         show()
         compose.onNodeWithText("10 of 10 matched").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("before you stick it down", substring = true).assertExists()
         button("compare").performClick()
         compose.runOnIdle {
             repeat(10) {
@@ -78,6 +79,7 @@ class StickerTrialScreenTest {
         }
         compose.onNodeWithText("9 of 10 matched").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Fewer reads matched", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("before you stick it down", substring = true).assertDoesNotExist()
         compose.onNodeWithText("private-id", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("trial:compare").assertDoesNotExist()
         button("finish").performClick()

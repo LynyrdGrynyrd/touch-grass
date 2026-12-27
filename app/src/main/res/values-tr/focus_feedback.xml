@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Mola devam ediyor</string>
+    <string name="resume_conflict_body">%2$s moduna devam etmek için %1$s modunu sonlandır. Mola bitene kadar kalan süren korunur.</string>
+    <string name="block_return_explain">Uygulama neden engellendi?</string>
+    <string name="block_return_visit">Kısa ziyaret seçeneklerini incele</string>
+    <string name="block_return_close">Açıklamayı kapat</string>
+    <string name="meadow_revisit">Bu keşfi tekrar gör</string>
+    <string name="meadow_memory">%1$d. oturum</string>
+    <string name="meadow_revisit_night">Gece görünümü</string>
+    <string name="meadow_revisit_day">Gündüz görünümü</string>
+</resources>

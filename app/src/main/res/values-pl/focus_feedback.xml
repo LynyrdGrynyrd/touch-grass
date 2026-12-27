@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Przerwa nadal trwa</string>
+    <string name="resume_conflict_body">Zakończ %1$s, aby wznowić %2$s. Do końca przerwy pozostały czas nie będzie się skracał.</string>
+    <string name="block_return_explain">Dlaczego ta aplikacja została zablokowana?</string>
+    <string name="block_return_visit">Sprawdź, jak na chwilę otworzyć aplikację</string>
+    <string name="block_return_close">Zamknij wyjaśnienie</string>
+    <string name="meadow_revisit">Zobacz to odkrycie ponownie</string>
+    <string name="meadow_memory">Sesja %1$d</string>
+    <string name="meadow_revisit_night">Zobacz nocą</string>
+    <string name="meadow_revisit_day">Zobacz za dnia</string>
+</resources>

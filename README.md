@@ -21,7 +21,7 @@ This is an independent modified version of [nfcGuard](https://github.com/Andebug
 
 ## After a tap
 
-In **All controls → Settings & Permissions → After a tap**, turn on **Return to Home** to go back to the Android launcher shortly after a confirmed start from Touch Grass Home. It starts off. Touch the screen to stay. Setup, errors and TalkBack touch exploration keep the app visible. An accepted start means the service confirmed the active rules. Always check the target app when setting up a phone.
+In **All controls → Settings & Permissions → After a tap**, turn on **Return to Home** to go back to the Android launcher shortly after a confirmed start from Touch Grass Home. It starts off. Touch the screen to stay. Setup, errors, TalkBack touch exploration and an extended Android action timeout keep the app visible. An accepted start means the service confirmed the active rules. Always check the target app when setting up a phone.
 
 **Session summary** brings the confirmed stop into view even if you scrolled down Home. It shows elapsed time and, when available, blocked attempts after your last mode ends by puck. No app names appear in the totals. A restart can leave the attempt count unavailable. Turn summaries off to keep just the brief tap message.
 
@@ -33,7 +33,7 @@ Leaving the app dismisses the summary. If confirmation arrives while the app is 
 
 ## Take your meadow with you
 
-Open **Meadow style → Discovery journal**. A white hare makes its first visit at five completed sessions. Look for a little hop on the summary if motion is enabled. The hare visits again without repeating the greeting. Visit in the morning for dew and at dusk for fireflies.
+Open **Meadow style → Discovery journal** and tap a discovery to revisit it by day or night. Switching the light leaves your session count and Home screen unchanged. A white hare makes its first visit at five completed sessions. Look for a little hop on the summary if motion is enabled. The hare visits again without repeating the greeting. Visit in the morning for dew and at dusk for fireflies.
 
 Choose **Move your meadow** on both phones. Enter the old phone’s code on the new phone, including any leading zeros. Pasted spaces and local decimal digits are fine. Check the preview and confirm. If this phone is already as far along, choose **Done** to return to the journal or **Edit code** to make a correction. The code represents only a session count with check digits. The larger count wins. Configuration, sticker pairings, reminders and history stay separate.
 
@@ -55,7 +55,7 @@ This preview steps through sample session counts, seasons and lighting. In the a
 Open **All controls → NFC tags → Replace sticker** on the old sticker’s card. You only need the new sticker. Leave the old one in the list, including during recovery.
 
 1. Review the name, linked modes and break limits. Complete the recovery check if a linked mode is active or paused. Focus stays in its current state.
-2. Tap an unused sticker, lift away for a full second and tap it again. If the IDs differ, start over with one sticker. You can cancel without changing the pairing.
+2. Tap an unused sticker, lift away for a full second and wait for **Tap the new sticker now** before tapping again. If the IDs differ, start over with one sticker. You can cancel without changing the pairing.
 3. Choose **Use new sticker**. After **Done**, wait a full second away from the sticker before the next tap. The old sticker loses its dedicated links. Modes that accept any sticker still do so.
 
 ![Review a sticker, verify two matching reads and confirm the replacement](assets/touch-grass-swap.png)
@@ -94,7 +94,7 @@ In **Schedules → Week ahead**, look for overnight windows, open-ended blocks a
 
 ## Try your first focus session
 
-On a fresh setup without an NFC reader, choose **Try five minutes without a sticker**. Pick one nonessential app, check permissions and exact alarm access, and review the timer before starting. The regular Quick focus mode remains available afterward. The trial earns no puck session.
+On a fresh setup, with or without an NFC reader, choose **Try five minutes without a sticker**. Pick one nonessential app, check permissions and exact alarm access, and review the timer before starting. With NFC enabled, any sticker can open the unlock options. A timed break pauses the countdown. The regular Quick focus mode remains available afterward. The trial earns no puck session.
 
 For the sticker experience, use Android 8 or later, a phone with NFC, and a tag with a stable ID. Test the bare sticker before mounting it. Metal and magnets can interfere with scanning.
 
@@ -117,7 +117,7 @@ For the sticker experience, use Android 8 or later, a phone with NFC, and a tag 
 
 If you lose your sticker, choose **Can’t find your puck?** under the active puck or **All controls → Recover access**. Review the modes that will turn off and the challenge duration. Leave the tag list unchecked to keep every sticker. Cancelling the challenge keeps the original choices.
 
-When Accessibility sends you Home, a lock closes over your meadow. The **App blocked** card disappears after a few seconds. Open Touch Grass to see the reason. **App paused** means a short visit may be available through Gentle focus. The card accepts no taps. Android’s text message is the fallback if the card cannot be shown. Turning off **Animate the meadow** leaves a still lock.
+When Accessibility sends you Home, a lock closes over your meadow. The **App blocked** card disappears after a few seconds. Open Touch Grass to see the reason. If you return to Stats or Modes, choose **Why was that blocked?** or **Review a short visit** without losing your place. **App paused** means a short visit may be available through Gentle focus. The card accepts no taps. Android’s text message is the fallback if the card cannot be shown. Turning off **Animate the meadow** leaves a still lock.
 
 When the full blocking screen appears, it lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
 
@@ -175,19 +175,24 @@ In **All controls → Settings & Permissions → Export config**, save a JSON or
 - **Merge** adds new items and updates items with matching IDs.
 - **Replace** overwrites your modes, tags and schedules and clears the current session. Backups do not include running timers or statistics.
 
+If Touch Grass cannot read earlier settings or progress, **Keep both** preserves the original on your phone and saves new changes separately. Review [local recovery](docs/privacy.md#unreadable-local-data) before replacing either original.
+
 ## Status and limitations
 
-Experimental beta candidate 35 (`1.3.4-touchgrass.9`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
+Experimental beta candidate 36 (`1.3.4-touchgrass.10`). Android 8 and 16 run clean-install checks. The [Android 14 emulator rehearsal](docs/device-upgrade.md) checks an in-place update and measures cold starts and rule evaluation with synthetic data. The GitHub job also exercises an active sticker swap and session 50 across app process restarts. The [Android checks workflow](.github/workflows/android.yml) runs JVM tests, Android Lint, both debug builds and [unsigned release checks](docs/release.md) on pull requests and pushes to main. Physical NFC dispatch, enforcement, updates and widgets still need [device verification](TESTS.md#instrumented-suite-real-device). There is no public signed release.
 
 See [setup and build history](TOUCH-GRASS.md) and [privacy details](docs/privacy.md).
 
 ## Build from source
 
-Use Android Studio or a full JDK 17 or 21 with Android SDK Platform 36, Build Tools 35.0.0 and Platform Tools. Set `ANDROID_HOME` to your SDK directory or set `sdk.dir` in an untracked `local.properties` file.
+Use Android Studio or a full JDK 17 or 21 with Android SDK Platform 36, Build Tools 35.0.0 and Platform Tools. Set `ANDROID_HOME` to your SDK directory for full verification. Gradle can also read `sdk.dir` from an untracked `local.properties` file.
 
 ```sh
-./gradlew :domain:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+bash scripts/verify.sh quick   # Kotlin domain tests
+bash scripts/verify.sh full    # Host tests, lint, both debug APKs and the Internet permission check
 ```
+
+Full verification uses Python 3.9+ and runs the same host checks as [Android CI](.github/workflows/android.yml). Neither command installs anything on a device. Append Gradle options as needed, for example `bash scripts/verify.sh quick --offline --max-workers=4` with cached dependencies. The [unsigned release check](docs/release.md) runs separately.
 
 On a dedicated test phone with USB debugging enabled, install with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. See [TESTS.md](TESTS.md) for the test harness and device tests. The minimum Android API is 26 (Android 8). A physical phone and tag are needed to test real NFC taps.
 

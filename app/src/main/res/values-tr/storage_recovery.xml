@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">Önceki ayarlara erişilemiyor</string>
+    <string name="storage_stats_title">Önceki ilerlemeye erişilemiyor</string>
+    <string name="storage_config_body">Touch Grass önceki ayarlarını okuyamadı. Önceki engellemeler devre dışı olabilir. Asıl kopya bu telefonda kalır. Değişiklikler ayrı kaydedilir. Ayarlar’dan bir yedek içe aktarabilirsin.</string>
+    <string name="storage_stats_body">Touch Grass önceki etkinliklerini ve çayırının gelişimini okuyamadı. Asıl kopya bu telefonda kalır. Yeni ilerleme ayrı kaydedilir. Çayırının kodu varsa bu kodu Keşif günlüğüne gir.</string>
+    <string name="storage_keep">İkisini de sakla</string>
+    <string name="storage_review">Değişikliği incele</string>
+    <string name="storage_replace_config_title">Önceki ayarlar değiştirilsin mi?</string>
+    <string name="storage_replace_stats_title">Önceki ilerleme değiştirilsin mi?</string>
+    <string name="storage_replace_config_body">Listeler boş olsa bile yalnızca mevcut modlar, programlar ve etiketler kalır. Okunamayan ayarlar kalıcı olarak silinir. Çayırın ve etkinliklerin değişmez.</string>
+    <string name="storage_replace_stats_body">Henüz veri olmasa bile yalnızca mevcut etkinliklerin ve çayırının gelişim kayıtları kalır. Okunamayan geçmiş kalıcı olarak silinir. Modların ve etiketlerin değişmez.</string>
+    <string name="storage_replace">Asıl kopyayı değiştir</string>
+    <string name="storage_replace_failed">Touch Grass asıl kopyayı değiştiremedi. Her iki kopya da hâlâ korunuyor. Yer açtıktan sonra tekrar deneyebilirsin.</string>
+</resources>

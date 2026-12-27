@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Tap the new sticker now</string>
+    <string name="sticker_choose_spot">Try a spot by your desk or bedroom door. Test the sticker there before you stick it down.</string>
+    <string name="first_timer_nfc">With NFC on, any sticker can open unlock options. Taking a timed break pauses the countdown.</string>
+</resources>

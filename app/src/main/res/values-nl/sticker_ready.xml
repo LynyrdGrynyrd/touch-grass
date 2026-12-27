@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Tik nu op de nieuwe sticker</string>
+    <string name="sticker_choose_spot">Probeer een plek bij je bureau of slaapkamerdeur. Test de sticker daar voordat je hem vastplakt.</string>
+    <string name="first_timer_nfc">Als NFC aanstaat, kun je met elke sticker de ontgrendelopties openen. Tijdens een pauze met een vaste duur staat de afteltimer stil.</string>
+</resources>

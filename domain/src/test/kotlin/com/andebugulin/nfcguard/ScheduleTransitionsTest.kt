@@ -202,6 +202,34 @@ class ScheduleTransitionsTest {
     // ─── applyTimedModeDeactivation ────────────────────────────────────────
 
     @Test
+    fun `manual stop and timer expiry end only the schedules losing their last active mode`() {
+        val state = AppState(
+            modes = listOf(mode("a"), mode("b"), mode("c")),
+            activeModes = setOf("a", "b"),
+            schedules = listOf(
+                dailySchedule("last", listOf("a", "c")),
+                dailySchedule("shared", listOf("a", "b")),
+                dailySchedule("unrelated", listOf("c")),
+                dailySchedule("inactive", listOf("a"))
+            ),
+            activeSchedules = setOf("last", "shared", "unrelated"),
+            timedModeReactivations = mapOf("a" to 2_000L),
+            pausedModeRemainingMs = mapOf("a" to 100L)
+        )
+        val manual = ModeActivationLogic.applyModeDeactivation(state, "a").newState
+        val expired = ScheduleTransitions.applyTimedModeDeactivation(state, "a").newState
+
+        assertEquals(setOf("last"), manual.deactivatedSchedules)
+        assertEquals(setOf("shared", "unrelated"), manual.activeSchedules)
+        assertEquals(manual.deactivatedSchedules, expired.deactivatedSchedules)
+        assertEquals(manual.activeSchedules, expired.activeSchedules)
+        assertTrue(manual.timedModeReactivations.isEmpty())
+        assertTrue(manual.pausedModeRemainingMs.isEmpty())
+        assertEquals(state.timedModeReactivations, expired.timedModeReactivations)
+        assertEquals(state.pausedModeRemainingMs, expired.pausedModeRemainingMs)
+    }
+
+    @Test
     fun applyTimedModeDeactivation_alreadyInactive_returnsSentinel() {
         val m = mode("m1")
         val state = AppState(modes = listOf(m)) // m1 not in activeModes

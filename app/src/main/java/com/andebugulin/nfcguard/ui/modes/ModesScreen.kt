@@ -49,6 +49,7 @@ import com.andebugulin.nfcguard.ui.remainingMinutes
 import com.andebugulin.nfcguard.ui.visibleClock
 import com.andebugulin.nfcguard.ui.GuardianViewModel
 import com.andebugulin.nfcguard.ui.TestTags
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.components.AdaptiveRow
 import com.andebugulin.nfcguard.ui.components.ScreenHeader
 import com.andebugulin.nfcguard.ui.formatDuration
@@ -576,13 +577,4 @@ fun ModeCard(
         }
     }
     if (preview) BlockedAppsDialog(BlockDecider.ruleFor(listOf(mode)), previewMode = mode.name) { preview = false }
-}
-
-/** Keep translated action labels intact. The original English resources are in capitals. */
-@Composable
-internal fun actionLabel(@androidx.annotation.StringRes id: Int): String {
-    val label = stringResource(id)
-    return if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "en") {
-        label.lowercase().replaceFirstChar { it.titlecase() }
-    } else label
 }

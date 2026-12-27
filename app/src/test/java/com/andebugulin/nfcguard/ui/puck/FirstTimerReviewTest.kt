@@ -54,7 +54,17 @@ class FirstTimerReviewTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test @Config(qualifiers = "w320dp-h540dp")
-    fun noNfcSetupPersistsOnlyAnExplicitlyReviewedTimerAtDoubleFontSize() {
+    fun noNfcSetupPersistsOnlyAnExplicitlyReviewedTimerAtDoubleFontSize() =
+        runFirstTimer(NfcAvailability.UNAVAILABLE)
+
+    @Test fun readyReaderLetsPeopleChooseATimerInsteadOfPairing() =
+        runFirstTimer(NfcAvailability.READY)
+
+    @Test fun disabledReaderKeepsTimerChoiceWhenNfcTurnsOn() =
+        runFirstTimer(NfcAvailability.OFF)
+
+    private fun runFirstTimer(initial: NfcAvailability) {
+        val reader = mutableStateOf(initial)
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_SEEN_ONBOARDING, true).putBoolean(KEY_SETUP_COMPLETE, true).commit()
@@ -84,10 +94,15 @@ class FirstTimerReviewTest {
             val restore = StateRestorationTester(compose)
             restore.setContent {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
-                    MinimalistTheme { MainNavigation(vm, registering, NfcAvailability.UNAVAILABLE) }
+                    MinimalistTheme { MainNavigation(vm, registering, reader.value) }
                 }
             }
-            compose.onNodeWithText("Start with a timer").assertExists()
+            if (initial == NfcAvailability.UNAVAILABLE) {
+                compose.onNodeWithText("Start with a timer").assertExists()
+                compose.onNodeWithTag("tg_setup").assertDoesNotExist()
+            } else {
+                compose.onNodeWithTag("tg_setup").assertExists()
+            }
             compose.onNodeWithTag("timer:open").performScrollTo().assertIsDisplayed().performClick()
             compose.waitUntil(5000) {
                 compose.onAllNodes(hasTestTag("trial:picker")).fetchSemanticsNodes().isNotEmpty()
@@ -96,14 +111,26 @@ class FirstTimerReviewTest {
             compose.onNodeWithTag("tg_app_$pkg").assertIsDisplayed().performClick()
             compose.onNodeWithText("Review timer").assertIsDisplayed().performClick()
             compose.onNodeWithText("Pause Chatter for five minutes").assertExists()
+            val nfcNote = compose.onNodeWithText("any sticker can open unlock options", substring = true)
+            if (initial == NfcAvailability.UNAVAILABLE) nfcNote.assertDoesNotExist() else nfcNote.assertExists()
+            compose.runOnIdle {
+                assertEquals(false, registering.value)
+                if (initial == NfcAvailability.OFF) reader.value = NfcAvailability.READY
+            }
             restore.emulateSavedInstanceStateRestore()
             compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("timer:start")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Quick focus stays in Modes", substring = true).assertExists()
             compose.runOnIdle {
                 assertTrue(vm.appState.value.modes.isEmpty())
                 assertEquals(false, registering.value)
             }
             compose.onNodeWithTag("timer:start").performScrollTo().performClick()
             compose.onNodeWithTag("timer:open").assertDoesNotExist()
+            compose.onNodeWithTag("tg_setup").assertDoesNotExist()
+            if (initial == NfcAvailability.READY) {
+                compose.runOnIdle { reader.value = NfcAvailability.OFF }
+                compose.onNodeWithText("Open NFC settings").assertDoesNotExist()
+            }
             compose.onNodeWithText("Recover access").performScrollTo().performClick()
             compose.runOnIdle {
                 val state = vm.appState.value
@@ -125,7 +152,7 @@ class FirstTimerReviewTest {
             MinimalistTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
-                        FirstTimerReview("News", permissions.value, alarms.value, false, false, 180,
+                        FirstTimerReview("News", permissions.value, alarms.value, false, false, 180, NfcAvailability.UNAVAILABLE,
                             { actions.add("permissions") }, { actions.add("start") })
                     }
                 }
@@ -142,20 +169,36 @@ class FirstTimerReviewTest {
         assertEquals(listOf("permissions", "start"), actions)
     }
 
+    @Test fun timedModesWithLinkedStickersKeepTheirNfcSettingsShortcut() {
+        compose.setContent {
+            MinimalistTheme {
+                PuckStatus(null, false, NfcAvailability.OFF, enforcing = true,
+                    timer = TimerSummary("Bedtime", 8, hasLinkedSticker = true))
+            }
+        }
+        compose.onNodeWithText("Bedtime · 8 minutes left").assertExists()
+        compose.onNodeWithText("Open NFC settings").assertExists()
+    }
+
     @Test fun noCountdownOrSuccessUntilEnforcementMatches() {
         val confirmed = mutableStateOf(false)
         val minutes = mutableStateOf(1)
+        val reader = mutableStateOf(NfcAvailability.READY)
         compose.setContent {
             MinimalistTheme {
-                PuckStatus(null, false, NfcAvailability.UNAVAILABLE, enforcing = confirmed.value,
+                PuckStatus(null, false, reader.value, enforcing = confirmed.value,
                     timer = TimerSummary("Quick focus", minutes.value))
             }
         }
         compose.onNodeWithText("Focus requested").assertExists()
         compose.onNodeWithText("Quick focus · 1 minute left").assertDoesNotExist()
         compose.runOnIdle { confirmed.value = true }
-        compose.onNodeWithText("Focus is on").assertExists()
-        compose.onNodeWithText("Quick focus · 1 minute left").assertExists()
+        for (status in NfcAvailability.entries) {
+            compose.runOnIdle { reader.value = status }
+            compose.onNodeWithText("Focus is on").assertExists()
+            compose.onNodeWithText("Quick focus · 1 minute left").assertExists()
+            compose.onNodeWithText("Open NFC settings").assertDoesNotExist()
+        }
         compose.runOnIdle { minutes.value = 0 }
         compose.onNodeWithText("The timer is up.", substring = true).assertExists()
     }

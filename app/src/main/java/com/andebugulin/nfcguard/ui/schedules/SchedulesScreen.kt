@@ -54,7 +54,7 @@ import com.andebugulin.nfcguard.ui.components.DialogKind
 import com.andebugulin.nfcguard.ui.components.GuardianDialog
 import com.andebugulin.nfcguard.ui.components.ScreenHeader
 import com.andebugulin.nfcguard.ui.components.SelectableOption
-import com.andebugulin.nfcguard.ui.modes.actionLabel
+import com.andebugulin.nfcguard.ui.actionLabel
 import com.andebugulin.nfcguard.ui.puck.PuckButton
 import com.andebugulin.nfcguard.ui.puck.PuckLandscape
 import com.andebugulin.nfcguard.ui.rememberPermissionRefresh

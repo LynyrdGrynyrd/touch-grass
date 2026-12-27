@@ -60,6 +60,7 @@ internal class TapFeedback(
     private val now: () -> Long,
     private val stats: () -> com.andebugulin.nfcguard.StatsLog = { com.andebugulin.nfcguard.StatsLog() },
     private val wallTime: () -> Long = System::currentTimeMillis,
+    private val noticeDuration: (Int, Boolean) -> Long = { base, _ -> base.toLong() },
     private val completed: () -> Unit
 ) {
     private val current = MutableStateFlow<TapNotice?>(null)
@@ -97,6 +98,17 @@ internal class TapFeedback(
         current.value = null
     }
 
+    /** Permission settings can change in split screen without an onStop or a new service report. */
+    fun recheckAccess(message: TapNotice) {
+        if (message != current.value) return
+        val obsolete = when (message.stage) {
+            TapStage.NEEDS_ACCESS -> hasAccess()
+            TapStage.STARTED, TapStage.ENDED -> pulseTarget?.empty == false && !hasAccess()
+            else -> false
+        }
+        if (obsolete) dismiss()
+    }
+
     fun unreadable() = explain(TapStage.UNREADABLE, "")
 
     fun unavailable() = explain(TapStage.UNAVAILABLE, "")
@@ -116,7 +128,7 @@ internal class TapFeedback(
         val info = TapNotice(serial, stage, name, atMillis = now())
         current.value = info
         scope.launch {
-            delay(4_000)
+            delay(noticeDuration(4_000, false))
             current.compareAndSet(info, null)
         }
     }
@@ -207,7 +219,9 @@ internal class TapFeedback(
             show(stage)
             // Withdraw a message early if the user changes the rules or the
             // service loses confirmation while the message is visible.
-            withTimeoutOrNull(if (stage == TapStage.NEEDS_ACCESS || stage == TapStage.UNCONFIRMED) 5_000L else 2_800L) {
+            val review = stage == TapStage.NEEDS_ACCESS
+            val base = if (review || stage == TapStage.UNCONFIRMED) 5_000 else 2_800
+            withTimeoutOrNull(noticeDuration(base, review)) {
                 combine(state, enforcement, idle) { actual, report, stopped ->
                     !target.isCurrent(actual) || when (stage) {
                         TapStage.STARTED, TapStage.ENDED -> !target.matches(report, stopped)
@@ -226,6 +240,8 @@ internal class TapFeedback(
     /** Recheck at dispatch. A revocation, second tap or interrupted service cancels the exit. */
     fun mayReturnHome(message: TapNotice): Boolean {
         val target = pulseTarget ?: return false
+        // A requested extension takes priority over the optional automatic exit.
+        if (noticeDuration(1_400, true) > 1_400L) return false
         return message == current.value && message.id > stayThrough && message.id == lastPulse && message.stage == TapStage.STARTED &&
             now() - message.atMillis in 1_200L..2_500L && target.isCurrent(state.value) &&
             target.matches(enforcement.value, idle.value) && hasAccess()

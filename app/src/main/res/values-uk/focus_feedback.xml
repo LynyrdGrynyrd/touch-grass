@@ -1,0 +1,11 @@
+<resources>
+    <string name="resume_conflict_title">Перерва триває</string>
+    <string name="resume_conflict_body">Завершіть %1$s, щоб відновити %2$s. Залишок часу збережеться до кінця перерви.</string>
+    <string name="block_return_explain">Чому застосунок заблоковано?</string>
+    <string name="block_return_visit">Як отримати короткий доступ</string>
+    <string name="block_return_close">Закрити пояснення</string>
+    <string name="meadow_revisit">Переглянути це відкриття ще раз</string>
+    <string name="meadow_memory">Сеанс %1$d</string>
+    <string name="meadow_revisit_night">Переглянути вночі</string>
+    <string name="meadow_revisit_day">Переглянути вдень</string>
+</resources>

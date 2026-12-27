@@ -22,8 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.TextStyle
-import com.andebugulin.nfcguard.ui.components.FitText
 
 @Composable
 fun ModeNameDialog(
@@ -116,18 +114,8 @@ fun ActivationOptionsDialog(
     onActivate: (timedUntilMillis: Long?) -> Unit
 ) {
     var selectedOption by remember { mutableIntStateOf(0) } // 0 = until schedule/tag, 1 = timed
-    var timedHours by remember { mutableStateOf("0") }
-    var timedMinutes by remember { mutableStateOf("30") }
-
-    // Compute normalized total minutes from hours + minutes input
-    val totalMinutes = run {
-        val h = timedHours.toLongOrNull() ?: 0L
-        val m = timedMinutes.toLongOrNull() ?: 0L
-        h * 60 + m
-    }
-    // Display normalized for user clarity (e.g. 0h 130m → "2H 10M")
-    val normalizedH = totalMinutes / 60
-    val normalizedM = totalMinutes % 60
+    var duration by remember { mutableStateOf(DurationInput(30L)) }
+    val totalMinutes = duration.totalMinutes
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -214,103 +202,13 @@ fun ActivationOptionsDialog(
                         if (selectedOption == 1) {
                             Spacer(Modifier.height(12.dp))
 
-                            // Quick presets
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(
-                                    Triple("0", "15", "15M"),
-                                    Triple("0", "30", "30M"),
-                                    Triple("1", "0", "1H"),
-                                    Triple("2", "0", "2H")
-                                ).forEach { (h, m, label) ->
-                                    val isSelected = timedHours == h && timedMinutes == m
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isSelected) Color.Black else Color(0xFFEEEEEE),
-                                        onClick = { timedHours = h; timedMinutes = m }
-                                    ) {
-                                        Text(
-                                            label,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) Color.White else Color.Black,
-                                            letterSpacing = 1.sp,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
-                            // Hours + Minutes inputs
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = timedHours,
-                                    onValueChange = { newValue ->
-                                        if (newValue.all { it.isDigit() } && newValue.length <= 3) {
-                                            timedHours = newValue
-                                        }
-                                    },
-                                    placeholder = { Text("0", fontSize = 11.sp) },
-                                    label = { FitText(stringResource(R.string.modes_hours), style = TextStyle(fontSize = 8.sp, letterSpacing = 1.sp), maxLines = 1) },
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.White,
-                                        unfocusedContainerColor = Color(0xFFF0F0F0),
-                                        focusedIndicatorColor = Color.Black,
-                                        unfocusedIndicatorColor = GuardianTheme.OnLightSurfaceBorder,
-                                        cursorColor = Color.Black,
-                                        focusedTextColor = Color.Black,
-                                        unfocusedTextColor = Color.Black,
-                                        focusedLabelColor = GuardianTheme.OnLightSurfaceSecondaryText,
-                                        unfocusedLabelColor = GuardianTheme.TextSecondary
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.width(72.dp),
-                                    singleLine = true
-                                )
-                                Text(
-                                    ":",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GuardianTheme.OnLightSurfaceSecondaryText
-                                )
-                                OutlinedTextField(
-                                    value = timedMinutes,
-                                    onValueChange = { newValue ->
-                                        if (newValue.all { it.isDigit() } && newValue.length <= 3) {
-                                            timedMinutes = newValue
-                                        }
-                                    },
-                                    placeholder = { Text("30", fontSize = 11.sp) },
-                                    label = { FitText(stringResource(R.string.modes_minutes), style = TextStyle(fontSize = 8.sp, letterSpacing = 1.sp), maxLines = 1) },
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = Color.White,
-                                        unfocusedContainerColor = Color(0xFFF0F0F0),
-                                        focusedIndicatorColor = Color.Black,
-                                        unfocusedIndicatorColor = GuardianTheme.OnLightSurfaceBorder,
-                                        cursorColor = Color.Black,
-                                        focusedTextColor = Color.Black,
-                                        unfocusedTextColor = Color.Black,
-                                        focusedLabelColor = GuardianTheme.OnLightSurfaceSecondaryText,
-                                        unfocusedLabelColor = GuardianTheme.TextSecondary
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.width(80.dp),
-                                    singleLine = true
-                                )
-                            }
+                            DurationFields(DurationPurpose.ACTIVATION, duration) { duration = it }
 
                             // Show normalized result if minutes overflow
-                            if (totalMinutes > 0 && ((timedMinutes.toLongOrNull() ?: 0) >= 60)) {
+                            if (totalMinutes > 0 && duration.minutePart >= 60) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    stringResource(R.string.modes_equals_duration, formatDuration(totalMinutes.toLong())),
+                                    stringResource(R.string.modes_equals_duration, formatDuration(totalMinutes)),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = GuardianTheme.OnLightSurfaceSecondaryText,
@@ -374,18 +272,9 @@ fun UnlockDurationDialog(
     var selectedOption by remember(effectiveLimit) { mutableIntStateOf(initialOption) }
 
     val defaultMins = if (effectiveLimit != null) minOf(5L, effectiveLimit) else 5L
-    var timedHours by remember { mutableStateOf((defaultMins / 60).toString()) }
-    var timedMinutes by remember { mutableStateOf((defaultMins % 60).toString()) }
-
-    val totalMinutes = run {
-        val h = timedHours.toLongOrNull() ?: 0L
-        val m = timedMinutes.toLongOrNull() ?: 0L
-        h * 60 + m
-    }
-
-    val cappedMinutes = if (effectiveLimit != null) totalMinutes.coerceAtMost(effectiveLimit) else totalMinutes
-    val normalizedH = cappedMinutes / 60
-    val normalizedM = cappedMinutes % 60
+    var duration by remember { mutableStateOf(DurationInput(defaultMins)) }
+    val totalMinutes = duration.totalMinutes
+    val cappedMinutes = duration.cappedAt(effectiveLimit)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -561,83 +450,14 @@ fun UnlockDurationDialog(
                         if (selectedOption == 1) {
                             Spacer(Modifier.height(12.dp))
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(
-                                    Triple("0", "5", "5M"),
-                                    Triple("0", "15", "15M"),
-                                    Triple("0", "30", "30M"),
-                                    Triple("1", "0", "1H")
-                                ).forEach { (h, m, label) ->
-                                    val presetMins = h.toLong() * 60 + m.toLong()
-                                    if (effectiveLimit == null || presetMins <= effectiveLimit) {
-                                        val isPresetSelected = timedHours == h && timedMinutes == m
-                                        Surface(
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = if (isPresetSelected) Color.Black else Color(0xFFEEEEEE),
-                                            onClick = { timedHours = h; timedMinutes = m }
-                                        ) {
-                                            Text(
-                                                label,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isPresetSelected) Color.White else Color.Black,
-                                                letterSpacing = 1.sp,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = timedHours,
-                                    onValueChange = { timedHours = it.filter { c -> c.isDigit() }.take(2) },
-                                    label = { FitText(stringResource(R.string.modes_hours), style = TextStyle(fontSize = 9.sp, letterSpacing = 1.sp), maxLines = 1) },
-                                    modifier = Modifier.weight(1f).testTag(TestTags.Unlock.HOURS),
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color.Black,
-                                        unfocusedBorderColor = GuardianTheme.OnLightSurfaceBorder,
-                                        focusedTextColor = Color.Black,
-                                        unfocusedTextColor = Color.Black,
-                                        focusedLabelColor = Color.Black,
-                                        cursorColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                OutlinedTextField(
-                                    value = timedMinutes,
-                                    onValueChange = { timedMinutes = it.filter { c -> c.isDigit() }.take(3) },
-                                    label = { FitText(stringResource(R.string.modes_minutes), style = TextStyle(fontSize = 9.sp, letterSpacing = 1.sp), maxLines = 1) },
-                                    modifier = Modifier.weight(1f).testTag(TestTags.Unlock.MINUTES),
-                                    singleLine = true,
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = Color.Black,
-                                        unfocusedBorderColor = GuardianTheme.OnLightSurfaceBorder,
-                                        focusedTextColor = Color.Black,
-                                        unfocusedTextColor = Color.Black,
-                                        focusedLabelColor = Color.Black,
-                                        cursorColor = Color.Black
-                                    ),
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                            }
+                            DurationFields(DurationPurpose.UNLOCK, duration, effectiveLimit) { duration = it }
 
                             if (cappedMinutes > 0) {
                                 val capped = effectiveLimit != null && totalMinutes > effectiveLimit
                                 Text(
                                     stringResource(
                                         if (capped) R.string.modes_will_reenable_in_capped else R.string.modes_will_reenable_in,
-                                        formatDuration(cappedMinutes.toLong())
+                                        formatDuration(cappedMinutes)
                                     ),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,

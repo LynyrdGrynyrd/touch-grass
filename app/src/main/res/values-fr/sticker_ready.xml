@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Touchez le nouvel autocollant maintenant</string>
+    <string name="sticker_choose_spot">Essayez un endroit près de votre bureau ou de la porte de votre chambre. Testez l’autocollant à cet endroit avant de le coller.</string>
+    <string name="first_timer_nfc">Si le NFC est activé, n’importe quel autocollant peut ouvrir les options de déblocage. Le compte à rebours est suspendu pendant une pause à durée déterminée.</string>
+</resources>

@@ -305,6 +305,32 @@ class GuardianViewModelTest {
 
     // ─── NFC unlock ───────────────────────────────────────────────────────
 
+    @Test fun `an incompatible early resume keeps the break and its original remaining time`() {
+        vm.importConfig(ConfigManager.ExportData(2, listOf(
+            mode("work", tagIds = listOf("t1")), mode("study", blockMode = BlockMode.ALLOW_SELECTED)
+        ), emptyList(), listOf(tag("t1"))))
+        vm.activateMode("work", System.currentTimeMillis() + 3_600_000L)
+        vm.handleNfcTag("t1")
+        val deadline = System.currentTimeMillis() + 300_000L
+        vm.confirmUnlock(deadline)
+        val remaining = vm.appState.value.pausedModeRemainingMs.getValue("work")
+        assertEquals(ActivationResult.SUCCESS, vm.activateMode("study"))
+        val before = vm.appState.value
+        vm.reactivateMode("work")
+        assertEquals(before, vm.appState.value)
+        assertEquals(GuardianViewModel.ResumeConflict("work", deadline), vm.resumeConflict.value)
+        vm.dismissResumeConflict()
+        vm.deactivateMode("study")
+        val now = System.currentTimeMillis()
+        vm.reactivateMode("work")
+        val resumed = vm.appState.value
+        assertNull(vm.resumeConflict.value)
+        assertEquals(setOf("work"), resumed.activeModes)
+        assertTrue(resumed.timedModeDeactivations.getValue("work") in
+            (now + remaining)..(System.currentTimeMillis() + remaining))
+        assertTrue(resumed.timedModeReactivations.isEmpty())
+    }
+
     @Test fun `scanning an unknown tag raises no pending unlock`() {
         vm.handleNfcTag("unknown-tag")
         assertNull(vm.pendingUnlock.value)

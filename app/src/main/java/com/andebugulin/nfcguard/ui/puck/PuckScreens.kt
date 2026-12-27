@@ -82,6 +82,9 @@ internal fun loadTrialApps(context: Context): List<AppInfo> {
         .sortedBy { it.appName.lowercase() }
 }
 
+/** Explicit choice from Home. Standalone setup still falls back to the reader capability. */
+internal val LocalTimerSetup = staticCompositionLocalOf<Boolean?> { null }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PuckSetup(
@@ -97,7 +100,8 @@ fun PuckSetup(
     val context = LocalContext.current
     val nfc = rememberNfcAvailability()
     // Keep this route stable when Android settings or a rotation change the reader.
-    val timerOnly = rememberSaveable { nfc == NfcAvailability.UNAVAILABLE }
+    val requestedTimer = LocalTimerSetup.current
+    val timerOnly = rememberSaveable { requestedTimer ?: (nfc == NfcAvailability.UNAVAILABLE) }
     var step by rememberSaveable { mutableIntStateOf(1) }
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -247,7 +251,7 @@ fun PuckSetup(
                         Text(stringResource(R.string.tg_loading_apps), color = Fog)
                     } else {
                         FirstTimerReview(app?.appName, rememberReadiness(state).permissions, alarmReady,
-                            saving, timerFailed, seconds, onPermissions = { onReviewPermissions?.invoke() }) {
+                            saving, timerFailed, seconds, nfc, onPermissions = { onReviewPermissions?.invoke() }) {
                             if (app != null && !saving) {
                                 saving = true
                                 viewModel.startFirstTimer(app.packageName) { started ->
@@ -296,6 +300,12 @@ fun PuckSetup(
                         onOpenApp = { app != null && context.openSelectedApp(app.packageName) },
                         onReviewPermissions = onReviewPermissions, onRecover = onRecover
                     )
+                    if (onPractice != null && nfc == NfcAvailability.READY && readiness.permissions &&
+                        readiness.idle && pairedMode?.tapToToggle == true && state.activeModes.isEmpty() &&
+                        log.completedPuckSessions > completedBefore) {
+                        Text(stringResource(R.string.sticker_choose_spot), color = Fog, lineHeight = 22.sp)
+                        com.andebugulin.nfcguard.ui.nfc.TapCheckLink(onPractice)
+                    }
                 }
             }
         }

@@ -23,6 +23,17 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`. For automated instrum
 
 Android requires updates to use the same package ID and signing key. For ongoing self-built updates, use your own stable signing key and keep it backed up outside the repository. An APK you sign yourself will not update a differently signed test APK in place. Export configuration first if you need to uninstall a test build before switching signers. Do not reuse an upstream or another party’s signing key.
 
+## Code wiring review
+
+[Interactive wiring diagram](docs/knots.html) · [Before and after](docs/knots-comparison.png) · `ad51fc7` → `dfae09f`
+
+- **Fixed 1–3.** Centralized monitoring recovery, shared alarm scheduling and cancellation, and unified the last-linked-mode rule for manual stops and timer expiry.
+- **Fixed 4–7.** Shared duration fields and localized action labels, removed the redundant state-update wrapper, and removed `NfcTagCard` and `EmptyState` after approval and a second caller check.
+- **Rolled back or skipped.** None. Other public APIs, stored data and upgrade compatibility stayed in place.
+- **Next run.** Start with any rollbacks. With none pending, verify reboot recovery, delayed alarms, overlapping schedules and a capped NFC break on a phone. Device tests were built but not run.
+
+Each change passed the JVM and script suites and the debug build. The final run covered 731 JVM tests, 40 Python tests and two shell checks.
+
 ## Historical build notes
 
 The notes below describe earlier personal test APKs. Their signing and in-place update instructions apply only to those builds.

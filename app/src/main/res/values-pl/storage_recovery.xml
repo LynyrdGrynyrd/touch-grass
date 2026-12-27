@@ -1,0 +1,14 @@
+<resources>
+    <string name="storage_config_title">Poprzednie ustawienia są niedostępne</string>
+    <string name="storage_stats_title">Poprzednie postępy są niedostępne</string>
+    <string name="storage_config_body">Aplikacja Touch Grass nie mogła odczytać poprzednich ustawień. Wcześniejsze blokady mogą być wyłączone. Oryginał pozostaje na tym telefonie. Zmiany są zapisywane osobno. W Ustawieniach możesz zaimportować kopię zapasową.</string>
+    <string name="storage_stats_body">Aplikacja Touch Grass nie mogła odczytać wcześniejszej aktywności ani postępów w rozwoju łąki. Oryginał pozostaje na tym telefonie. Nowe postępy są zapisywane osobno. Jeśli masz kod łąki, wpisz go w Dzienniku odkryć.</string>
+    <string name="storage_keep">Zachowaj obie kopie</string>
+    <string name="storage_review">Sprawdź przed zastąpieniem</string>
+    <string name="storage_replace_config_title">Zastąpić poprzednie ustawienia?</string>
+    <string name="storage_replace_stats_title">Zastąpić poprzednie postępy?</string>
+    <string name="storage_replace_config_body">Pozostaną tylko obecne tryby, harmonogramy i naklejki, nawet jeśli listy są puste. Nieczytelne ustawienia zostaną trwale usunięte. Łąka i aktywność pozostaną bez zmian.</string>
+    <string name="storage_replace_stats_body">Pozostaną tylko bieżąca aktywność i obecne postępy w rozwoju łąki, nawet jeśli nie ma jeszcze danych. Nieczytelna historia zostanie trwale usunięta. Tryby i naklejki pozostaną bez zmian.</string>
+    <string name="storage_replace">Zastąp oryginał</string>
+    <string name="storage_replace_failed">Aplikacja Touch Grass nie mogła zastąpić oryginału. Obie kopie są nadal chronione. Zwolnij miejsce i spróbuj ponownie.</string>
+</resources>

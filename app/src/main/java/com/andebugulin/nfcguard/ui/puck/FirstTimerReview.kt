@@ -62,6 +62,7 @@ internal fun FirstTimerReview(
     saving: Boolean,
     failed: Boolean,
     challengeSeconds: Int,
+    nfc: NfcAvailability,
     onPermissions: () -> Unit,
     onStart: () -> Unit
 ) {
@@ -83,6 +84,9 @@ internal fun FirstTimerReview(
                 fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp)
             Text(stringResource(R.string.first_timer_how), color = Fog, lineHeight = 22.sp)
         }
+    }
+    if (nfc != NfcAvailability.UNAVAILABLE) {
+        Text(stringResource(R.string.first_timer_nfc), color = Fog, fontSize = 15.sp, lineHeight = 21.sp)
     }
     Text(stringResource(R.string.first_timer_recovery, challengeSeconds), color = Fog,
         fontSize = 15.sp, lineHeight = 21.sp)

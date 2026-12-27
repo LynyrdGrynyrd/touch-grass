@@ -164,4 +164,52 @@ class SchedulePlanTest {
             timedModeReactivations = mapOf("work" to at("2026-10-06T07:30")))
         assertTrue(end(paused).timedModeReactivations.isEmpty())
     }
+
+    @Test fun aMissedEndIsRecoveredEvenInsideTheNextSkippedWindow() {
+        val desk = bed.copy(timeSlot = TimeSlot(listOf(DayTime(1, 9, 0, 17, 0), DayTime(2, 9, 0, 17, 0))))
+        val active = ScheduleTransitions.applyScheduleActivation(state.copy(schedules = listOf(desk)),
+            desk.id, at("2026-10-05T09:00"), monday, utc, 1).newState
+        val skipped = SchedulePlan.changeNextStart(active, desk, at("2026-10-06T09:00"), true, now, utc)!!
+
+        for (hour in listOf(8, 10)) {
+            val restart = at("2026-10-06T00:00") + hour * 3_600_000L
+            val ends = ScheduleTransitions.missedScheduleEnds(skipped, 2, hour * 60, restart, utc)
+            assertEquals(listOf(desk.id), ends)
+            val stopped = ScheduleTransitions.applyScheduleDeactivation(skipped, ends.single()).newState
+            assertTrue(stopped.activeModes.isEmpty())
+            assertTrue(ScheduleTransitions.missedScheduleStarts(stopped, 2, hour * 60, restart, utc).isEmpty())
+        }
+
+        // Without the skip, the previous end and today's start must each apply once.
+        val restart = at("2026-10-06T10:00")
+        val ends = ScheduleTransitions.missedScheduleEnds(active, 2, 600, restart, utc)
+        val stopped = ScheduleTransitions.applyScheduleDeactivation(active, ends.single()).newState
+        val starts = ScheduleTransitions.missedScheduleStarts(stopped, 2, 600, restart, utc)
+        val resumed = ScheduleTransitions.applyScheduleActivation(stopped, starts.single(), restart, timeZone = utc).newState
+        assertEquals(setOf("work"), resumed.activeModes)
+        assertTrue(ScheduleTransitions.missedScheduleEnds(resumed, 2, 600, restart, utc).isEmpty())
+        assertTrue(ScheduleTransitions.missedScheduleStarts(resumed, 2, 600, restart, utc).isEmpty())
+    }
+
+    @Test fun aSkippedOvernightWindowCannotCarryAnEarlierNightPastItsEnd() {
+        val active = ScheduleTransitions.applyScheduleActivation(state, bed.id, start, monday, utc, 1).newState
+        val skipped = SchedulePlan.changeNextStart(active, bed, at("2026-10-06T21:00"), true, start, utc)!!
+        val morning = at("2026-10-07T06:00")
+        val ends = ScheduleTransitions.missedScheduleEnds(skipped, 3, 360, morning, utc)
+        val stopped = ScheduleTransitions.applyScheduleDeactivation(skipped, ends.single()).newState
+        assertTrue(stopped.activeModes.isEmpty())
+        assertTrue(ScheduleTransitions.missedScheduleStarts(stopped, 3, 360, morning, utc).isEmpty())
+        val manual = ModeActivationLogic.applyManualScheduleActivation(skipped, bed.id, morning - 60_000).newState
+        assertTrue(ScheduleTransitions.missedScheduleEnds(manual, 3, 360, morning, utc).isEmpty())
+    }
+
+    @Test fun aRemovedWeekdayOrDisabledEndCannotEndANewManualSession() {
+        val manual = ModeActivationLogic.applyModeActivation(state, "work", null).newState
+        val tuesdayOnly = bed.copy(timeSlot = TimeSlot(bed.timeSlot.dayTimes.drop(1)))
+        for (edited in listOf(tuesdayOnly, bed.copy(hasEndTime = false))) {
+            val current = manual.copy(schedules = listOf(edited))
+            assertEquals(current, ScheduleTransitions.applyScheduleDeactivation(current, bed.id, monday).newState)
+        }
+        assertTrue(ScheduleTransitions.applyScheduleDeactivation(manual, bed.id, monday).newState.activeModes.isEmpty())
+    }
 }

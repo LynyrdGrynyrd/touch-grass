@@ -2,15 +2,14 @@ package com.andebugulin.nfcguard.service
 
 import android.content.Context
 import android.graphics.PixelFormat
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.annotation.MainThread
 import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ui.noticeDurationMillis
 import kotlin.math.roundToInt
 
 /** One temporary confirmation per accepted HOME, independent of the blocking window. */
@@ -50,12 +49,9 @@ internal class BlockFeedback(
                     toast = Toast.makeText(context, "$title. $hint", Toast.LENGTH_LONG).also { it.show() }
                 }
             }
-            val timeout = if (Build.VERSION.SDK_INT >= 29) {
-                context.getSystemService(AccessibilityManager::class.java)
-                    .getRecommendedTimeoutMillis(DURATION_MS, AccessibilityManager.FLAG_CONTENT_TEXT)
-            } else DURATION_MS
+            val timeout = context.noticeDurationMillis(DURATION_MS, actionable = false)
             if (splash != null) main.postDelayed(fade, timeout - FADE_MS)
-            main.postDelayed(hide, timeout.toLong())
+            main.postDelayed(hide, timeout)
         }
     }
 

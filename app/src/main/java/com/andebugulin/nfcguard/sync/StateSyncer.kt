@@ -18,8 +18,8 @@ import android.content.Context
  *   1. (Re)start [BlockerService] computed from `state.activeModes`,
  *      `blockMode`, blocked-apps union, and active-mode metadata; or
  *      stop the service when there's truly nothing left to do.
- *   2. Reschedule all schedule start/end alarms via
- *      [ScheduleAlarmReceiver.scheduleAllUpcomingAlarms].
+ *   2. Cancel retired weekdays and re-arm current schedule alarms via
+ *      [ScheduleAlarmReceiver.syncScheduleAlarms].
  *   3. Diff per-mode `timedModeDeactivations` and `timedModeReactivations`
  *      against the previous state and schedule/cancel alarms via
  *      [TimedAlarms] for each map entry that changed.
@@ -40,6 +40,25 @@ object StateSyncer {
         state.schedules.isNotEmpty() || state.timedModeReactivations.isNotEmpty() ||
             state.modes.any { it.id in state.activeModes }
 
+    /** Boot and accessibility reconnect can both follow loss of every pending alarm. */
+    internal fun restoreMonitoring(context: Context) {
+        ScheduleAlarmReceiver.catchUpMissedTransitions(context)
+        val state = AppStateRepository.getInstance(context).current
+        sync(context, state)
+        ScheduleAlarmReceiver.scheduleWatchdog(context)
+    }
+
+    /** True when we requested a restart. Android may still refuse to start the service. */
+    internal fun restartIfMissing(context: Context): Boolean {
+        if (BlockerService.isRunning()) return false
+        val state = AppStateRepository.getInstance(context).current
+        if (!needsMonitoring(state)) return false
+
+        AppLogger.log("SYNC", "Requesting service restart with ${state.activeModes.size} active modes")
+        sync(context, state)
+        return true
+    }
+
     /**
      * Apply side effects when no prior state is meaningful (boot,
      * watchdog, service restart). Re-schedules every per-mode alarm
@@ -57,34 +76,9 @@ object StateSyncer {
      */
     fun sync(context: Context, oldState: AppState, newState: AppState) {
         applyBlockerServiceFor(context, newState)
-        ScheduleAlarmReceiver.scheduleAllUpcomingAlarms(context)
-        syncTimedAlarms(context, oldState, newState)
+        ScheduleAlarmReceiver.syncScheduleAlarms(context, oldState, newState)
+        TimedAlarms.sync(context, oldState, newState)
         GuardianWidget.notifyAllWidgets(context)
-    }
-
-    private fun syncTimedAlarms(context: Context, old: AppState, new: AppState) {
-        // Deactivations: schedule changed/new, cancel removed.
-        new.timedModeDeactivations.forEach { (modeId, deadline) ->
-            if (old.timedModeDeactivations[modeId] != deadline) {
-                TimedAlarms.scheduleDeactivation(context, modeId, deadline)
-            }
-        }
-        old.timedModeDeactivations.keys.forEach { modeId ->
-            if (modeId !in new.timedModeDeactivations) {
-                TimedAlarms.cancelDeactivation(context, modeId)
-            }
-        }
-        // Reactivations: same pattern.
-        new.timedModeReactivations.forEach { (modeId, deadline) ->
-            if (old.timedModeReactivations[modeId] != deadline) {
-                TimedAlarms.scheduleReactivation(context, modeId, deadline)
-            }
-        }
-        old.timedModeReactivations.keys.forEach { modeId ->
-            if (modeId !in new.timedModeReactivations) {
-                TimedAlarms.cancelReactivation(context, modeId)
-            }
-        }
     }
 
     /** Returning from Android settings can restore a grant without a config change. */

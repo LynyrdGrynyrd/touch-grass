@@ -112,3 +112,6 @@ keystore.properties
 signing.properties
 *.hprof
 touch-grass-local-signing/
+
+# Local phone pilot exports
+touch-grass-pilot-*.json

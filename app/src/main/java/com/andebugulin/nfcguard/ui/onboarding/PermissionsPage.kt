@@ -158,7 +158,7 @@ fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false
                 context.launch(autostart ?: Permissions.appDetailsIntent(context))
             }
         }
-        if (Build.VERSION.SDK_INT >= 33 && (!overlay || (accessibilityRequired && !accessibility))) {
+        if (Build.VERSION.SDK_INT >= 33 && (!usage || !overlay || (accessibilityRequired && !accessibility))) {
             RestrictedSettingsHelp(onOpenAppInfo = {
                 context.launch(Permissions.appDetailsIntent(context))
             })
@@ -186,6 +186,7 @@ fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false
         // GRANTED. A heading that says so is the honest alternative to a row
         // that looks permanently un-granted.
         SectionDivider(stringResource(R.string.onb_system_settings), Modifier.padding(top = 12.dp))
+        BackgroundHelp()
         if (autostart != null && autostartGranted == null) {
             AutostartRow(null) { context.launch(autostart) }
         }
@@ -224,6 +225,50 @@ fun PermissionsPage(modifier: Modifier = Modifier, showProgress: Boolean = false
             )
         }
     }
+}
+
+@Composable
+private fun BackgroundHelp() {
+    val context = LocalContext.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val status = stringResource(if (expanded) R.string.tg_details_shown else R.string.tg_details_hidden)
+    TextButton(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { stateDescription = status },
+        colors = ButtonDefaults.textButtonColors(contentColor = GrassPalette.Lime)
+    ) { Text(stringResource(R.string.bg_help_title)) }
+    if (!expanded) return
+
+    val advice = backgroundAdvice(Build.MANUFACTURER)
+    Text(stringResource(advice), color = GrassPalette.Cream, style = GuardianType.Body)
+    Text(stringResource(R.string.bg_help_recheck), color = GrassPalette.Fog, style = GuardianType.Body)
+    TextButton(
+        onClick = { context.openBackgroundSettings(Build.MANUFACTURER) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = GrassPalette.Lime)
+    ) {
+        Text(stringResource(if (advice == R.string.bg_help_samsung)
+            R.string.bg_help_sleep else R.string.bg_help_info))
+    }
+}
+
+internal fun backgroundAdvice(manufacturer: String): Int = when (manufacturer.trim().lowercase()) {
+    "samsung" -> R.string.bg_help_samsung
+    "xiaomi", "redmi", "poco" -> R.string.bg_help_xiaomi
+    "oneplus", "oppo", "realme" -> R.string.bg_help_oneplus
+    "huawei", "honor" -> R.string.bg_help_huawei
+    "vivo", "iqoo" -> R.string.bg_help_vivo
+    else -> R.string.bg_help_android
+}
+
+internal fun Context.openBackgroundSettings(manufacturer: String) {
+    // https://developer.samsung.com/mobile/app-management.html
+    if (backgroundAdvice(manufacturer) == R.string.bg_help_samsung) {
+        val list = Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
+            .setPackage("com.samsung.android.lool").putExtra("activity_type", 2)
+        if (launch(list)) return
+    }
+    launch(Permissions.appDetailsIntent(this))
 }
 
 @Composable

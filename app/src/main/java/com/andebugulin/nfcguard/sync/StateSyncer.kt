@@ -48,6 +48,13 @@ object StateSyncer {
         ScheduleAlarmReceiver.scheduleWatchdog(context)
     }
 
+    /** Replace delayed alarms on a grant. Only a real overdue transition needs a service update. */
+    internal fun refreshAlarms(context: Context) {
+        ScheduleAlarmReceiver.catchUpMissedTransitions(context)
+        syncAlarms(context, AppState(), AppStateRepository.getInstance(context).current)
+        ScheduleAlarmReceiver.scheduleWatchdog(context)
+    }
+
     /** True when we requested a restart. Android may still refuse to start the service. */
     internal fun restartIfMissing(context: Context): Boolean {
         if (BlockerService.isRunning()) return false
@@ -76,9 +83,13 @@ object StateSyncer {
      */
     fun sync(context: Context, oldState: AppState, newState: AppState) {
         applyBlockerServiceFor(context, newState)
+        syncAlarms(context, oldState, newState)
+        GuardianWidget.notifyAllWidgets(context)
+    }
+
+    private fun syncAlarms(context: Context, oldState: AppState, newState: AppState) {
         ScheduleAlarmReceiver.syncScheduleAlarms(context, oldState, newState)
         TimedAlarms.sync(context, oldState, newState)
-        GuardianWidget.notifyAllWidgets(context)
     }
 
     /** Returning from Android settings can restore a grant without a config change. */

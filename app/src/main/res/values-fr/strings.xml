@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Aucun événement enregistré pour l\'instant.\nUtilisez l\'appli normalement, le journal se remplira tout seul.</string>
     <string name="info_not_working">ÇA NE MARCHE PAS ?</string>
     <string name="info_open_source">OPEN SOURCE</string>
-    <string name="info_opening_a_blocked_app_sends">Ouvrir une appli bloquée vous renvoie directement à l\'accueil et la ferme en arrière-plan. La méthode la plus fiable - elle se comporte pareil partout, y compris sur Samsung et Pixel, où la superposition peut clignoter ou être ignorée.</string>
+    <string name="info_opening_a_blocked_app_sends">Si vous ouvrez une application bloquée, vous revenez à l’écran d’accueil. L’application peut rester dans les applications récentes et continuer à fonctionner en arrière-plan.</string>
     <string name="info_picked_automatically_settings_shows_which">Choisie automatiquement. Les paramètres indiquent laquelle est active.</string>
     <string name="info_report_a_problem">SIGNALER UN PROBLÈME</string>
     <string name="info_star_on_github">ÉTOILE SUR GITHUB</string>

@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAlarmManager
 
 /**
  * Receivers are thin adapters: read extras, call a pure transform through the
@@ -64,6 +65,52 @@ class ReceiversTest {
         var last: Intent? = null
         while (true) last = shadowOf(app).nextStartedService ?: break
         return last
+    }
+
+    @Test fun `exact alarm grant replaces delayed alarms without restarting an unchanged block`() {
+        val manager = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val grant = Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
+        val later = System.currentTimeMillis() + 600_000L
+        val state = AppState(
+            modes = listOf(mode(id = "m1"), mode(id = "paused")),
+            activeModes = setOf("m1"),
+            timedModeDeactivations = mapOf("m1" to later),
+            timedModeReactivations = mapOf("paused" to later),
+            schedules = listOf(schedule(day = LocalDate.now().plusDays(2).dayOfWeek.value))
+        )
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        seed(state)
+        shadowOf(app).clearStartedServices()
+        val delayed = manager.scheduledAlarms.toList()
+        assertEquals(5, delayed.size)
+        assertTrue(delayed.none { it.windowLengthMs == 0L })
+        BootReceiver().onReceive(app, grant)
+        assertEquals(delayed, manager.scheduledAlarms.toList())
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        repeat(2) { BootReceiver().onReceive(app, grant) }
+        assertEquals(5, manager.scheduledAlarms.size) // start, end, stop, resume, watchdog
+        assertTrue(manager.scheduledAlarms.all { it.windowLengthMs == 0L })
+        assertEquals(state, AppStateRepository.getInstance(app).current)
+        assertEquals(null, lastStartedService())
+    }
+
+    @Test fun `exact alarm grant catches up overdue timers before rearming`() {
+        seed(AppState(modes = listOf(mode(id = "m1")), activeModes = setOf("m1"),
+            timedModeDeactivations = mapOf("m1" to 1L)))
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        BootReceiver().onReceive(app, Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
+        val after = AppStateRepository.getInstance(app).current
+        assertTrue(after.activeModes.isEmpty())
+        assertTrue(after.timedModeDeactivations.isEmpty())
+        assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+    }
+
+    @Test fun `exact alarm grant with no sessions schedules nothing`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        BootReceiver().onReceive(app, Intent(AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
+        assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+        assertEquals(null, lastStartedService())
     }
 
     // ─── timed mode alarms ────────────────────────────────────────────────

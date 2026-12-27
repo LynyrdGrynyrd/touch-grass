@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Nog geen gebeurtenissen gelogd.\nGebruik de app gewoon, het logboek vult zich vanzelf.</string>
     <string name="info_not_working">WERKT HET NIET?</string>
     <string name="info_open_source">OPEN SOURCE</string>
-    <string name="info_opening_a_blocked_app_sends">Als je een geblokkeerde app opent, ga je direct naar het startscherm en wordt de app op de achtergrond gestopt. De betrouwbaarste methode - werkt overal hetzelfde, ook op Samsung en Pixel, waar de overlay kan flikkeren of weggeveegd kan worden.</string>
+    <string name="info_opening_a_blocked_app_sends">Als je een geblokkeerde app opent, ga je terug naar het startscherm. De app kan in het overzicht van recente apps blijven staan en op de achtergrond actief blijven.</string>
     <string name="info_picked_automatically_settings_shows_which">Wordt automatisch gekozen. Instellingen tonen welke actief is.</string>
     <string name="info_report_a_problem">PROBLEEM MELDEN</string>
     <string name="info_star_on_github">STER OP GITHUB</string>

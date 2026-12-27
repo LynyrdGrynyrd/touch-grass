@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">Noch keine Ereignisse protokolliert.\nNutze die App wie gewohnt, das Protokoll füllt sich automatisch.</string>
     <string name="info_not_working">FUNKTIONIERT NICHT?</string>
     <string name="info_open_source">OPEN SOURCE</string>
-    <string name="info_opening_a_blocked_app_sends">Wenn du eine gesperrte App öffnest, landest du direkt auf dem Startbildschirm und die App wird im Hintergrund beendet. Die zuverlässigste Methode - sie verhält sich überall gleich, auch auf Samsung und Pixel, wo das Overlay flackern oder weggewischt werden kann.</string>
+    <string name="info_opening_a_blocked_app_sends">Wenn du eine blockierte App öffnest, gelangst du zum Startbildschirm. Die App kann in der Übersicht bleiben und im Hintergrund weiterlaufen.</string>
     <string name="info_picked_automatically_settings_shows_which">Wird automatisch gewählt. Die Einstellungen zeigen, welche aktiv ist.</string>
     <string name="info_report_a_problem">PROBLEM MELDEN</string>
     <string name="info_star_on_github">STERN AUF GITHUB</string>

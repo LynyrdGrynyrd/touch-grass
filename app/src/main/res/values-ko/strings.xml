@@ -78,7 +78,7 @@
     <string name="info_no_events_logged_yet_use">아직 기록된 이벤트가 없습니다.\n평소처럼 앱을 사용하면 기록이 자동으로 쌓입니다.</string>
     <string name="info_not_working">작동하지 않나요?</string>
     <string name="info_open_source">오픈소스</string>
-    <string name="info_opening_a_blocked_app_sends">차단된 앱을 열면 곧바로 홈 화면으로 돌아가고 앱은 백그라운드에서 종료됩니다. 가장 확실한 방법입니다 - 오버레이가 깜박이거나 닫힐 수 있는 Samsung과 Pixel을 포함해 어디서나 똑같이 작동합니다.</string>
+    <string name="info_opening_a_blocked_app_sends">차단된 앱을 열면 홈 화면으로 돌아갑니다. 앱은 최근 앱 목록에 남아 백그라운드에서 계속 실행될 수 있습니다.</string>
     <string name="info_picked_automatically_settings_shows_which">자동으로 선택됩니다. 어떤 방식이 켜져 있는지는 설정에서 볼 수 있습니다.</string>
     <string name="info_report_a_problem">문제 신고</string>
     <string name="info_star_on_github">GITHUB에서 별표</string>

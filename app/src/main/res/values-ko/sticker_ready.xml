@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">지금 새 스티커에 휴대폰을 대세요</string>
+    <string name="sticker_choose_spot">책상이나 침실 문 근처에 놓아 보세요. 스티커를 붙이기 전에 그 자리에서 잘 읽히는지 확인하세요.</string>
+    <string name="first_timer_nfc">NFC가 켜져 있으면 어떤 스티커로든 차단 해제 옵션을 열 수 있어요. 시간을 정해 휴식하면 그동안 남은 시간이 줄어들지 않아요.</string>
+</resources>

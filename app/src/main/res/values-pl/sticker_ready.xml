@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Teraz dotknij nowej naklejki</string>
+    <string name="sticker_choose_spot">Wypróbuj miejsce przy biurku lub drzwiach sypialni. Zanim przykleisz naklejkę, sprawdź, czy tam działa.</string>
+    <string name="first_timer_nfc">Gdy NFC jest włączone, każda naklejka może otworzyć opcje odblokowania. Na czas przerwy o ustalonej długości odliczanie zostaje wstrzymane.</string>
+</resources>

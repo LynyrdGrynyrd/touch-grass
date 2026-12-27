@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">今すぐ新しいステッカーにタッチ</string>
+    <string name="sticker_choose_spot">机や寝室のドアの近くで試してみましょう。ステッカーを貼る前に、その場所で読み取れるか確認してください。</string>
+    <string name="first_timer_nfc">NFC がオンなら、どのステッカーでもブロック解除の選択肢を表示できます。時間を指定して休憩すると、その間はカウントダウンが一時停止します。</string>
+</resources>

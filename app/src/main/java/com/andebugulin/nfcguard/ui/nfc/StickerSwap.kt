@@ -15,7 +15,15 @@ internal class StickerSwap(val plan: StickerReplacement) {
     var hint by mutableStateOf<Hint?>(null)
         private set
     private var candidate: String? = null
-    private var lastRead: Long? = null
+    private var lastRead by mutableStateOf<Long?>(null)
+    val readyAt: Long get() = lastRead?.let { it + TapPractice.LIFT_MS } ?: 0L
+    // Keep mismatch and unreadable warnings until another scan. Only a lift can resolve an echo.
+    val awaitingLift: Boolean get() = when (step) {
+        Step.LIFT -> true
+        Step.SCAN -> hint == Hint.TOO_SOON
+        Step.TESTING -> hint == null || hint == Hint.TOO_SOON
+        else -> false
+    }
     var receivedScan = false
         private set
     private var challengePassed = false
@@ -37,10 +45,11 @@ internal class StickerSwap(val plan: StickerReplacement) {
         receivedScan = true
         val previous = lastRead
         if (previous != null && now < previous) return
+        val tooSoon = now < readyAt
         lastRead = now
         if (step == Step.TESTING) {
             hint = when {
-                previous != null && now - previous < TapPractice.LIFT_MS -> Hint.TOO_SOON
+                tooSoon -> Hint.TOO_SOON
                 id.isBlank() -> Hint.UNREADABLE
                 id == plan.sticker.id -> Hint.ORIGINAL
                 id != candidate -> Hint.DIFFERENT
@@ -64,7 +73,7 @@ internal class StickerSwap(val plan: StickerReplacement) {
                 retry()
                 hint = issue
             }
-            previous != null && now - previous < TapPractice.LIFT_MS -> hint = Hint.TOO_SOON
+            tooSoon -> hint = Hint.TOO_SOON
             candidate == null -> {
                 candidate = id
                 hint = null

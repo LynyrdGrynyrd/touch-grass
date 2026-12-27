@@ -1,6 +1,8 @@
 package com.andebugulin.nfcguard.ui.nfc
 
+import android.os.SystemClock
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,6 +29,33 @@ class ReplaceStickerScreenTest {
         Mode("m$i", name, listOf("social"), nfcTagIds = listOf(old.id), tagUnlockLimits = mapOf(old.id to 10L))
     }
     private val plan = StickerReplacement.review(AppState(modes = modes, nfcTags = listOf(old)), old.id)!!
+
+    @Test fun cueNeedsAQuietSecondAndALiveReaderAndCannotConfirmASticker() {
+        val swap = StickerSwap(plan)
+        val reader = mutableStateOf(NfcAvailability.READY)
+        // Mount in the lift step with the Compose clock paused (as after rotation).
+        compose.mainClock.autoAdvance = false
+        swap.read("04001122", SystemClock.elapsedRealtime())
+        assertEquals(StickerSwap.Step.LIFT, swap.step)
+        compose.setContent {
+            MinimalistTheme {
+                ReplaceStickerScreen(swap, reader.value, 90, {}, { error("Unexpected save") }, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithText("Lift the phone away", substring = true).assertExists()
+        compose.onNodeWithText("Tap the new sticker now").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(1100)
+        compose.onNodeWithText("Tap the new sticker now").assertExists()
+        compose.onNodeWithText("Lift the phone away", substring = true).assertExists()
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle {
+            assertEquals(StickerSwap.Step.LIFT, swap.step)
+            reader.value = NfcAvailability.OFF
+        }
+        compose.onNodeWithText("Tap the new sticker now").assertDoesNotExist()
+        compose.onNodeWithTag("replace:apply").assertDoesNotExist()
+    }
 
     @Test fun verifyRetryAndCancelStayReachableAtDoubleFontSizeWithoutDisclosingIds() {
         val swap = StickerSwap(plan)
@@ -108,7 +137,7 @@ class ReplaceStickerScreenTest {
             .assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithTag("replace:apply").assertDoesNotExist()
         compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()
-        compose.runOnIdle { swap.read(next, android.os.SystemClock.elapsedRealtime() + 5000) }
+        compose.runOnIdle { swap.read(next, SystemClock.elapsedRealtime() + 5000) }
         compose.onNodeWithText("recognized", substring = true).assertExists()
         compose.onNodeWithText(next, substring = true).assertDoesNotExist()
         compose.onNodeWithTag("replace:done").performScrollTo().assertIsDisplayed()

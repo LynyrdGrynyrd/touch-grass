@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Jetzt den neuen Sticker antippen</string>
+    <string name="sticker_choose_spot">Probiere einen Platz am Schreibtisch oder an der Schlafzimmertür aus. Teste den Sticker dort, bevor du ihn festklebst.</string>
+    <string name="first_timer_nfc">Bei aktiviertem NFC kannst du mit jedem Sticker die Optionen zum Entsperren öffnen. Während einer Pause mit fester Dauer hält der Countdown an.</string>
+</resources>

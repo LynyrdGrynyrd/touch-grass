@@ -9,6 +9,28 @@ class StickerSwapTest {
         tapToToggle = true)), nfcTags = listOf(NfcTag("aa", "Desk"), NfcTag("bb", "Hall")))
     private fun swap(state: AppState = this.state) = StickerSwap(StickerReplacement.review(state, "aa")!!)
 
+    @Test fun oneQuietSecondGatesBothVerificationAndTheOptionalTest() {
+        val swap = swap()
+        swap.read("cc", 100)
+        assertEquals(1100L, swap.readyAt)
+        swap.read("cc", 1099)
+        swap.read("cc", 1098) // A late callback must not bring the cue forward.
+        assertEquals(2099L, swap.readyAt)
+        assertEquals(StickerSwap.Step.LIFT, swap.step)
+        assertEquals(StickerSwap.Hint.TOO_SOON, swap.hint)
+        swap.read("cc", 2099)
+        assertTrue(swap.startSaving())
+        assertNotNull(swap.update(state))
+        swap.finish(true)
+        swap.beginTest(3000)
+        assertEquals(4000L, swap.readyAt)
+        swap.read("cc", 3999)
+        assertEquals(4999L, swap.readyAt)
+        assertEquals(StickerSwap.Step.TESTING, swap.step)
+        swap.read("cc", 4999)
+        assertEquals(StickerSwap.Step.TESTED, swap.step)
+    }
+
     @Test fun noWriteForEchoesOrMixedIdsAndNoSecondCommit() {
         val trial = swap()
         trial.read("22", 0)

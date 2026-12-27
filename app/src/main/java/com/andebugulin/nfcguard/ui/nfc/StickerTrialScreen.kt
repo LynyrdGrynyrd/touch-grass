@@ -1,6 +1,5 @@
 package com.andebugulin.nfcguard.ui.nfc
 
-import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,7 +46,6 @@ import com.andebugulin.nfcguard.ui.components.ScreenHeader
 import com.andebugulin.nfcguard.ui.puck.NfcAvailability
 import com.andebugulin.nfcguard.ui.puck.PuckButton
 import com.andebugulin.nfcguard.ui.puck.openNfcSettings
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun StickerTrialLink(onClick: () -> Unit) {
@@ -130,15 +128,7 @@ internal fun StickerTrialScreen(trial: StickerTrial, nfc: NfcAvailability, onBac
 
 @Composable
 private fun ArmButton(trial: StickerTrial) {
-    // One wakeup when the sticker has been quiet, no polling while the user is away.
-    val readyAt = trial.readyAt
-    var ready by remember(readyAt) { mutableStateOf(SystemClock.elapsedRealtime() >= readyAt) }
-    LaunchedEffect(readyAt) {
-        if (!ready) {
-            delay((readyAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-            ready = true
-        }
-    }
+    val ready = rememberLiftReady(trial.readyAt)
     PuckButton(if (ready) stringResource(R.string.trial_sticker_prepare, trial.attempts.size + 1)
         else stringResource(R.string.trial_sticker_lift), { trial.arm() },
         modifier = Modifier.testTag("trial:arm"), enabled = ready)
@@ -284,6 +274,9 @@ private fun TrialResults(trial: StickerTrial, onBack: () -> Unit) {
     }
     RoundOverview(trial.placement, attempts)
     if (trial.previous.isEmpty()) {
+        if (advice == R.string.trial_sticker_pass && trial.placement == StickerPlacement.LOOSE) {
+            Detail(R.string.sticker_choose_spot)
+        }
         PuckButton(stringResource(if (trial.placement == StickerPlacement.LOOSE)
             R.string.trial_sticker_compare_mounted else R.string.trial_sticker_compare_loose),
             trial::compare, Modifier.testTag("trial:compare"))

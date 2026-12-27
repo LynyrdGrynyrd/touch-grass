@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Şimdi telefonu yeni etikete dokundur</string>
+    <string name="sticker_choose_spot">Çalışma masanın veya yatak odası kapısının yakınında bir yer dene. Etiketi yapıştırmadan önce orada çalıştığını kontrol et.</string>
+    <string name="first_timer_nfc">NFC açıkken herhangi bir etiketle kilit açma seçeneklerine ulaşabilirsin. Süreli bir mola verdiğinde geri sayım mola boyunca durur.</string>
+</resources>

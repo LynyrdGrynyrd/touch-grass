@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">Toca la nueva pegatina ahora</string>
+    <string name="sticker_choose_spot">Prueba un sitio junto a tu escritorio o la puerta de tu habitación. Comprueba que la pegatina funcione allí antes de pegarla.</string>
+    <string name="first_timer_nfc">Con NFC activado, cualquier pegatina puede abrir las opciones de desbloqueo. Si haces una pausa de duración fija, la cuenta atrás se detiene durante la pausa.</string>
+</resources>

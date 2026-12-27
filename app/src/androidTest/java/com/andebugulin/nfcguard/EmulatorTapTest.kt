@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.andebugulin.nfcguard.ui.TestTags
+import com.andebugulin.nfcguard.ui.nfc.TapPractice
 import com.andebugulin.nfcguard.ui.puck.MeadowSeason
 import com.andebugulin.nfcguard.ui.puck.drawMeadowFrame
 import kotlinx.serialization.json.Json
@@ -117,7 +118,14 @@ class EmulatorTapTest {
                     activity.recreate()
                     harness.useTestReader(activity)
                 }
-                SystemClock.sleep(1_100)
+                // Wait for both the real reader interval and its visible cue after recreation.
+                val start = SystemClock.elapsedRealtime()
+                val ready = context.getString(R.string.sticker_tap_now)
+                compose.waitUntil(10_000) {
+                    SystemClock.elapsedRealtime() - start >= TapPractice.LIFT_MS &&
+                        compose.onAllNodes(hasText(ready)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("replace:apply").assertDoesNotExist()
                 activity.onActivity { it.deliverTagId(bytes) }
                 compose.waitForIdle()
                 check(harness.state == before)

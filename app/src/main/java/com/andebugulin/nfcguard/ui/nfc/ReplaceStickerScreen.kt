@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.ui.nfc
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -60,6 +62,16 @@ internal fun ReplaceStickerScreen(
     val scanning = step == Step.SCAN || step == Step.LIFT || testing
     val offline = scanning && nfc != NfcAvailability.READY
     val hint = swap?.hint
+    val ready = if (swap != null && swap.awaitingLift && !offline) {
+        val view = LocalView.current
+        val deadline = swap.readyAt
+        rememberLiftReady(deadline) {
+            if (swap.step == step && swap.readyAt == deadline &&
+                view.isHapticFeedbackEnabled && view.hasWindowFocus() && view.isShown) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    } else false
     val name = swap?.plan?.sticker?.name.orEmpty()
     val wait = if (duration % 60 == 0) stringResource(R.string.tg_minutes, duration / 60)
         else stringResource(R.string.replace_seconds, duration)
@@ -93,6 +105,7 @@ internal fun ReplaceStickerScreen(
                     stale -> R.string.replace_stale
                     step == Step.DONE -> R.string.replace_done_note
                     step == Step.TESTED -> R.string.replace_test_passed_note
+                    ready -> if (testing) R.string.replace_test_note else R.string.replace_second_note
                     testing && offline -> R.string.replace_test_offline
                     testing && hint == Hint.TOO_SOON -> R.string.replace_early
                     testing -> R.string.replace_test_note
@@ -111,11 +124,14 @@ internal fun ReplaceStickerScreen(
                         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(if (step == Step.DONE || step == Step.TESTED) stringResource(title, name) else stringResource(title),
-                                color = if (hint != null || stale || offline) Amber else Cream,
+                                color = if (!ready && (hint != null || stale || offline)) Amber else Cream,
                                 fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold,
                                 modifier = Modifier.semantics { heading() })
                             if (detail != null) Text(if (step == Step.PROTECTED) stringResource(detail, wait)
                                 else stringResource(detail), color = Fog, fontSize = 16.sp, lineHeight = 22.sp)
+                            // A quiet reader alone cannot tell us the sticker was lifted.
+                            if (ready) Text(stringResource(R.string.sticker_tap_now), color = Lime,
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
                         }
                     }
                 }

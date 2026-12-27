@@ -1,0 +1,5 @@
+<resources>
+    <string name="sticker_tap_now">现在轻触新贴纸</string>
+    <string name="sticker_choose_spot">试试书桌旁或卧室门边的位置。贴上贴纸前，先在该处测试能否正常读取。</string>
+    <string name="first_timer_nfc">开启 NFC 后，用任意贴纸都可以打开解锁选项。选择定时休息后，倒计时会暂停，直到休息结束。</string>
+</resources>

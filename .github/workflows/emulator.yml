@@ -31,11 +31,15 @@ concurrency:
 
 jobs:
   upgrade:
-    name: Android API ${{ matrix.api }}
+    name: Android API ${{ matrix.api }}${{ matrix.suffix }}
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 26, 36]
+        include:
+          - { api: 34, baseline: 31, suffix: "" }
+          - { api: 34, baseline: 36, suffix: "-from-36" }
+          - { api: 26, suffix: "" }
+          - { api: 36, suffix: "" }
     env:
       API: ${{ matrix.api }}
     runs-on: ubuntu-latest
@@ -63,6 +67,8 @@ jobs:
         run: ./gradlew --init-script .github/android-ci.init.gradle.kts :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Build both debug pairs from source
         if: matrix.api == 34
+        env:
+          TG_BASELINE: ${{ matrix.baseline }}
         run: bash scripts/build-emulator-upgrade.sh "$RUNNER_TEMP/tg-baseline"
       - name: Check the installed app on a clean emulator
         run: |
@@ -109,7 +115,7 @@ jobs:
           cat "$RUNNER_TEMP/upgrade.json"
       - uses: actions/upload-artifact@v4
         with:
-          name: emulator-api-${{ matrix.api }}-${{ github.sha }}
+          name: emulator-api-${{ matrix.api }}${{ matrix.suffix }}-${{ github.sha }}
           path: ${{ runner.temp }}/upgrade.json
           if-no-files-found: error
           retention-days: 7

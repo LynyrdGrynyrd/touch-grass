@@ -5,22 +5,22 @@ The [emulator workflow](../.github/workflows/emulator.yml) runs alongside the ma
 | Android image | What runs |
 | --- | --- |
 | 8.0 (API 26) and 16 (API 36) | Fresh debug install, synthetic configuration, one cold launch, persistence, Tap check and a sticker replacement round trip. |
-| 14 (API 34) | In-place update, five cold launches on each version, Tap check, replacement round trip and a separate test of the 50th focus session. |
+| 14 (API 34) | Separate in-place updates from beta 31 and beta 36, five cold launches on each version, Tap check, replacement round trip and a separate test of the 50th focus session. |
 
 ## Run locally
 
-Use a **new, disposable Android Virtual Device** with no account, personal data or previous installation. Boot and unlock it on the primary user. CI uses Android 14 (API 34), Google APIs, x86_64. Set `ANDROID_HOME` to an SDK with platform-tools, build-tools 35.0.0 and platform 36. Use JDK 21, Python 3.9+ and a Git checkout containing `93dbc3d`. Run from the repository root and substitute your emulator serial below.
+Use a **new, disposable Android Virtual Device** with no account, personal data or previous installation. Boot and unlock it on the primary user. CI uses Android 14 (API 34), Google APIs, x86_64. Set `ANDROID_HOME` to an SDK with platform-tools, build-tools 35.0.0 and platform 36. Use JDK 21, Python 3.9+ and a Git checkout containing `93dbc3d` and `9887135`. Run from the repository root and substitute your emulator serial below.
 
 ```sh
 python3 -B scripts/test_emulator_upgrade.py
 baseline="$(mktemp -d)/baseline"
-bash scripts/build-emulator-upgrade.sh "$baseline"
+TG_BASELINE=36 bash scripts/build-emulator-upgrade.sh "$baseline"
 python3 -B scripts/emulator_upgrade.py --disposable --serial emulator-5554 \
   --baseline "$baseline" > "$baseline/upgrade.json"
 cat "$baseline/upgrade.json"
 ```
 
-The first command uses simulated SDK responses and runs without a device. The builder extracts `93dbc3db060baba126690528b7e9cd2a3b19f833` and copies only `EmulatorUpgradeTest.kt` into the baseline test sources. `EmulatorTapTest.kt` runs on the candidate after the timing and update checks. It builds both app and test APK pairs with the same local debug key. No release key is needed.
+The first command uses simulated SDK responses and runs without a device. The example builds beta 36 from `9887135d79d3d66b5bd9e79e3a486b496212695e`. Repeat on a separate fresh emulator with `TG_BASELINE=31` for the original baseline at `93dbc3db060baba126690528b7e9cd2a3b19f833`. The builder defaults to 31 and copies only `EmulatorUpgradeTest.kt` into the baseline test sources. `EmulatorTapTest.kt` runs on the candidate after the timing and update checks. It builds both app and test APK pairs with the same local debug key. No release key is needed.
 
 For a clean install check, build the candidate debug pair with `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` and run `python3 -B scripts/emulator_upgrade.py --disposable --serial emulator-5554 --smoke-api 26` or use `--smoke-api 36` on the corresponding image.
 

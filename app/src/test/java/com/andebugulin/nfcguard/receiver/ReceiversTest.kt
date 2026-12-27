@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.ScheduleClock
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.BlockerService
@@ -9,9 +10,12 @@ import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.schedule
 
+import android.app.AlarmManager
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -154,6 +158,79 @@ class ReceiversTest {
         assertTrue(AppStateRepository.getInstance(app).current.activeModes.contains("m1"))
     }
 
+    // ─── calendar alarms ──────────────────────────────────────────────────
+
+    private fun manualFocus(schedule: Schedule) = AppState(
+        modes = listOf(mode()), schedules = listOf(schedule), activeModes = setOf("m1"),
+        manuallyActivatedModes = setOf("m1")
+    )
+
+    private fun sendEnd(date: LocalDate, triggerAt: Long? = null, weekdayOnly: Boolean = false) {
+        send("com.andebugulin.nfcguard.DEACTIVATE_SCHEDULE") {
+            putExtra("schedule_id", "s1")
+            putExtra("day", date.dayOfWeek.value)
+            if (!weekdayOnly) putExtra("start_day", date.toEpochDay())
+            if (triggerAt != null) putExtra("trigger_at", triggerAt)
+        }
+    }
+
+    @Test fun `removed weekday cancels both alarms and an in-flight end cannot stop manual focus`() {
+        val yesterday = LocalDate.now().minusDays(1)
+        val before = schedule(day = yesterday.dayOfWeek.value)
+        val remaining = schedule(day = yesterday.plusDays(1).dayOfWeek.value)
+        val combined = before.copy(timeSlot = before.timeSlot.copy(
+            dayTimes = before.timeSlot.dayTimes + remaining.timeSlot.dayTimes
+        ))
+        seed(manualFocus(combined))
+        val manager = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val all = manager.scheduledAlarms.size
+        val edited = manualFocus(remaining)
+        seed(edited)
+        assertEquals(all - 2, manager.scheduledAlarms.size)
+
+        sendEnd(yesterday)
+        assertEquals(edited, AppStateRepository.getInstance(app).current)
+        assertEquals(all - 2, manager.scheduledAlarms.size)
+    }
+
+    @Test fun `an edited deadline rejects the old end even when both times are past`() {
+        val yesterday = LocalDate.now().minusDays(1)
+        val edited = manualFocus(schedule(day = yesterday.dayOfWeek.value, endHour = 11))
+        val start = yesterday.atStartOfDay(ZoneId.systemDefault())
+        seed(edited)
+        sendEnd(yesterday, start.withHour(10).toInstant().toEpochMilli())
+        assertEquals(edited, AppStateRepository.getInstance(app).current)
+        sendEnd(yesterday, start.withHour(11).toInstant().toEpochMilli())
+        assertTrue(AppStateRepository.getInstance(app).current.activeModes.isEmpty())
+    }
+
+    @Test fun `disabled ends are retired and cannot re-arm themselves`() {
+        val yesterday = LocalDate.now().minusDays(1)
+        val scheduled = schedule(day = yesterday.dayOfWeek.value)
+        seed(manualFocus(scheduled))
+        val manager = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val before = manager.scheduledAlarms.size
+        val noEnd = manualFocus(scheduled.copy(hasEndTime = false))
+        seed(noEnd)
+        assertEquals(before - 1, manager.scheduledAlarms.size)
+        sendEnd(yesterday)
+        assertEquals(noEnd, AppStateRepository.getInstance(app).current)
+        assertEquals(before - 1, manager.scheduledAlarms.size)
+    }
+
+    @Test fun `weekday-only alarms honor the current overnight deadline and valid manual ends`() {
+        val today = LocalDate.now()
+        val overnight = manualFocus(schedule(day = today.dayOfWeek.value, startHour = 22, endHour = 7))
+        seed(overnight)
+        sendEnd(today, weekdayOnly = true)
+        assertEquals(overnight, AppStateRepository.getInstance(app).current)
+
+        val yesterday = today.minusDays(1)
+        seed(manualFocus(schedule(day = yesterday.dayOfWeek.value)))
+        sendEnd(yesterday, weekdayOnly = true)
+        assertTrue(AppStateRepository.getInstance(app).current.activeModes.isEmpty())
+    }
+
     // ─── watchdog ─────────────────────────────────────────────────────────
 
     @Test fun `watchdog restarts a dead service when modes are active`() {
@@ -263,7 +340,7 @@ class ReceiversTest {
     }
 
     @Test fun `a restart then a late skipped alarm leaves focus unchanged`() {
-        val date = java.time.LocalDate.now()
+        val date = LocalDate.now()
         val scheduled = schedule(day = date.dayOfWeek.value)
         val state = AppState(modes = listOf(mode()), schedules = listOf(scheduled),
             skippedScheduleStarts = mapOf(scheduled.id to setOf(date.toEpochDay())))

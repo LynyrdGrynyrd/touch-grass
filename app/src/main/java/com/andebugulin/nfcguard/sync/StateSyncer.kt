@@ -18,8 +18,8 @@ import android.content.Context
  *   1. (Re)start [BlockerService] computed from `state.activeModes`,
  *      `blockMode`, blocked-apps union, and active-mode metadata; or
  *      stop the service when there's truly nothing left to do.
- *   2. Reschedule all schedule start/end alarms via
- *      [ScheduleAlarmReceiver.scheduleAllUpcomingAlarms].
+ *   2. Cancel retired weekdays and re-arm current schedule alarms via
+ *      [ScheduleAlarmReceiver.syncScheduleAlarms].
  *   3. Diff per-mode `timedModeDeactivations` and `timedModeReactivations`
  *      against the previous state and schedule/cancel alarms via
  *      [TimedAlarms] for each map entry that changed.
@@ -76,7 +76,7 @@ object StateSyncer {
      */
     fun sync(context: Context, oldState: AppState, newState: AppState) {
         applyBlockerServiceFor(context, newState)
-        ScheduleAlarmReceiver.scheduleAllUpcomingAlarms(context)
+        ScheduleAlarmReceiver.syncScheduleAlarms(context, oldState, newState)
         TimedAlarms.sync(context, oldState, newState)
         GuardianWidget.notifyAllWidgets(context)
     }

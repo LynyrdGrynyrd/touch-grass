@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.DayTime
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.NfcUnlockLogic
@@ -33,29 +34,23 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 // Self-chain: schedule the next watchdog
                 scheduleWatchdog(context)
             }
-            ACTION_ACTIVATE_SCHEDULE -> {
+            ACTION_ACTIVATE_SCHEDULE, ACTION_DEACTIVATE_SCHEDULE -> {
                 val scheduleId = intent.getStringExtra(EXTRA_SCHEDULE_ID) ?: return
                 val day = intent.getIntExtra(EXTRA_DAY, -1)
-                if (day != -1) {
-                    val startDay = intent.getLongExtra(EXTRA_START_DAY, Long.MIN_VALUE)
-                    activateSpecificSchedule(context, scheduleId, day, startDay.takeUnless { it == Long.MIN_VALUE })
-                    scheduleAlarmForSchedule(context, scheduleId, day, isStart = true)
+                if (day !in 1..7) return
+                val alarm = CalendarAlarm(scheduleId, day, intent.action == ACTION_ACTIVATE_SCHEDULE)
+                val startDay = if (intent.hasExtra(EXTRA_START_DAY))
+                    intent.getLongExtra(EXTRA_START_DAY, Long.MIN_VALUE) else null
+                if (alarm.isStart) {
+                    activateSpecificSchedule(context, scheduleId, day, startDay)
+                } else {
+                    val triggerAt = if (intent.hasExtra(EXTRA_TRIGGER_AT))
+                        intent.getLongExtra(EXTRA_TRIGGER_AT, Long.MIN_VALUE) else null
+                    deactivateSpecificSchedule(context, alarm, startDay, triggerAt)
                 }
-            }
-            ACTION_DEACTIVATE_SCHEDULE -> {
-                val scheduleId = intent.getStringExtra(EXTRA_SCHEDULE_ID) ?: return
-                val day = intent.getIntExtra(EXTRA_DAY, -1)
-                if (day != -1) {
-                    val startDay = if (intent.hasExtra(EXTRA_START_DAY)) {
-                        intent.getLongExtra(EXTRA_START_DAY, Long.MIN_VALUE)
-                    } else {
-                        // Alarms scheduled before this update carry only the starting weekday.
-                        val today = java.time.LocalDate.now()
-                        today.toEpochDay() - Math.floorMod(today.dayOfWeek.value - day, 7)
-                    }
-                    deactivateSpecificSchedule(context, scheduleId, startDay)
-                    scheduleAlarmForSchedule(context, scheduleId, day, isStart = false)
-                }
+                // A delivery can be a no-op after an edit or a skip. Re-arm only
+                // the slot still present in the current plan.
+                alarm.slot(AppStateRepository.getInstance(context).current)?.let { alarm.schedule(context, it) }
             }
             TimedAlarms.DEACTIVATE, TimedAlarms.REACTIVATE -> {
                 if (intent.getStringExtra(TimedAlarms.MODE_ID) == null) return
@@ -101,18 +96,25 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun deactivateSpecificSchedule(context: Context, scheduleId: String, startDay: Long) {
-        AppLogger.log("ALARM", "Deactivating schedule $scheduleId")
+    private fun deactivateSpecificSchedule(
+        context: Context, alarm: CalendarAlarm, startDay: Long?, triggerAt: Long?
+    ) {
+        val scheduleId = alarm.scheduleId
         val repo = AppStateRepository.getInstance(context)
 
         try {
             val result = runBlocking {
-                repo.updateWith { state ->
-                    val r = ScheduleTransitions.applyScheduleDeactivation(state, scheduleId, startDay)
+                repo.updateWith<ScheduleTransitions.ScheduleDeactivationResult?> { state ->
+                    // Validate against the same snapshot we mutate. A user can
+                    // edit this plan after Android queues an end for delivery.
+                    val date = alarm.dueStartDay(state, startDay, triggerAt, System.currentTimeMillis())
+                        ?: return@updateWith state to null
+                    val r = ScheduleTransitions.applyScheduleDeactivation(state, scheduleId, date)
                     r.newState to r
                 }
             }
             when (result) {
+                null -> AppLogger.log("ALARM", "Ignored obsolete schedule end")
                 is ScheduleTransitions.ScheduleDeactivationResult.ScheduleNotFound -> {
                     AppLogger.log("ALARM", "ERROR: Schedule not found: $scheduleId")
                 }
@@ -129,12 +131,72 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         }
     }
 
+    /** Keep the existing PendingIntent identity across edits and upgrades. */
+    private data class CalendarAlarm(val scheduleId: String, val day: Int, val isStart: Boolean) {
+        private val requestCode get() = scheduleId.hashCode() + day + if (isStart) 0 else 10000
+
+        private fun intent(context: Context) = Intent(context, ScheduleAlarmReceiver::class.java).apply {
+            action = if (isStart) ACTION_ACTIVATE_SCHEDULE else ACTION_DEACTIVATE_SCHEDULE
+            putExtra(EXTRA_SCHEDULE_ID, scheduleId)
+            putExtra(EXTRA_DAY, day)
+        }
+
+        fun slot(state: AppState): DayTime? {
+            val schedule = state.schedules.find { it.id == scheduleId } ?: return null
+            if (!isStart && !schedule.hasEndTime) return null
+            return schedule.timeSlot.getTimeForDay(day)
+        }
+
+        /** Old alarms carry only a weekday, or a weekday and local start date. */
+        fun dueStartDay(state: AppState, startDay: Long?, triggerAt: Long?, now: Long): Long? {
+            val slot = slot(state) ?: return null
+            val zone = TimeZone.getDefault()
+            val today = ScheduleClock.localDate(now, zone)
+            val date = today.minusDays(Math.floorMod(today.dayOfWeek.value - day, 7).toLong())
+            if (startDay != null && startDay != date.toEpochDay()) return null
+
+            // Use the same overnight and DST resolution as alarm creation.
+            val beforeDay = date.atStartOfDay(zone.toZoneId()).toInstant().toEpochMilli() - 1
+            val end = ScheduleClock.nextTrigger(slot, end = true, nowMillis = beforeDay, timeZone = zone)
+            if (end > now || (triggerAt != null && triggerAt != end)) return null
+            if ((state.scheduleLastStartedAt[scheduleId] ?: Long.MIN_VALUE) >= end) return null
+            return date.toEpochDay()
+        }
+
+        fun schedule(context: Context, slot: DayTime) {
+            try {
+                val zone = TimeZone.getDefault()
+                val triggerAt = ScheduleClock.nextTrigger(slot, !isStart, System.currentTimeMillis(), zone)
+                val date = ScheduleClock.localDate(triggerAt, zone)
+                val start = if (!isStart && slot.isOvernight) date.minusDays(1) else date
+                val intent = intent(context).putExtra(EXTRA_START_DAY, start.toEpochDay())
+                    .putExtra(EXTRA_TRIGGER_AT, triggerAt)
+                val operation = PendingIntent.getBroadcast(
+                    context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                AlarmDelivery.schedule(manager, triggerAt, operation)
+            } catch (e: Exception) {
+                AppLogger.log("ALARM", "Could not schedule alarm: ${e.javaClass.simpleName}")
+            }
+        }
+
+        fun cancel(context: Context) {
+            val operation = PendingIntent.getBroadcast(
+                context, requestCode, intent(context), PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            ) ?: return
+            val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            manager.cancel(operation)
+        }
+    }
+
     companion object {
         private const val ACTION_ACTIVATE_SCHEDULE = "com.andebugulin.nfcguard.ACTIVATE_SCHEDULE"
         private const val ACTION_DEACTIVATE_SCHEDULE = "com.andebugulin.nfcguard.DEACTIVATE_SCHEDULE"
         private const val EXTRA_SCHEDULE_ID = "schedule_id"
         private const val EXTRA_DAY = "day"
         private const val EXTRA_START_DAY = "start_day"
+        private const val EXTRA_TRIGGER_AT = "trigger_at"
 
         private const val ACTION_CHECK_SCHEDULE = "com.andebugulin.nfcguard.CHECK_SCHEDULE"
         private const val WATCHDOG_INTERVAL_MS = 15L * 60 * 1000  // 15 minutes
@@ -226,130 +288,41 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun scheduleAlarmForSchedule(
-            context: Context,
-            scheduleId: String,
-            day: Int,
-            isStart: Boolean
-        ) {
-            val appState = AppStateRepository.getInstance(context).current
-
-            try {
-                val schedule = appState.schedules.find { it.id == scheduleId } ?: return
-                val dayTime = schedule.timeSlot.getTimeForDay(day) ?: return
-                // Strictly after now, so rescheduling from inside the alarm
-                // that just fired lands on next week's occurrence.
-                val triggerAt = ScheduleClock.nextTrigger(
-                    dayTime, end = !isStart, nowMillis = System.currentTimeMillis()
-                )
-
-                val intent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
-                    action = if (isStart) ACTION_ACTIVATE_SCHEDULE else ACTION_DEACTIVATE_SCHEDULE
-                    putExtra(EXTRA_SCHEDULE_ID, scheduleId)
-                    putExtra(EXTRA_DAY, day)
-                    val date = ScheduleClock.localDate(triggerAt, TimeZone.getDefault())
-                    val start = if (!isStart && dayTime.isOvernight) date.minusDays(1) else date
-                    putExtra(EXTRA_START_DAY, start.toEpochDay())
+        private fun alarms(state: AppState, includeDisabledEnds: Boolean = false): Map<CalendarAlarm, DayTime> = buildMap {
+            for (schedule in state.schedules) {
+                for (slot in schedule.timeSlot.dayTimes) {
+                    put(CalendarAlarm(schedule.id, slot.day, isStart = true), slot)
+                    if (schedule.hasEndTime || includeDisabledEnds) {
+                        put(CalendarAlarm(schedule.id, slot.day, isStart = false), slot)
+                    }
                 }
-
-                val requestCode = (scheduleId.hashCode() + day + if (isStart) 0 else 10000)
-                val pendingIntent = PendingIntent.getBroadcast(
-                    context,
-                    requestCode,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-
-                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                AlarmDelivery.schedule(alarmManager, triggerAt, pendingIntent)
-                val kind = if (isStart) "START" else "END"
-                AppLogger.log("ALARM", "Scheduled $kind for ${getDayName(day)} at ${java.util.Date(triggerAt)}")
-            } catch (e: Exception) {
-                android.util.Log.e("SCHEDULE_ALARM", "Error scheduling alarm: ${e.message}", e)
             }
+        }
+
+        private fun cancel(context: Context, alarms: Set<CalendarAlarm>) {
+            for (alarm in alarms) {
+                try {
+                    alarm.cancel(context)
+                } catch (e: Exception) {
+                    AppLogger.log("ALARM", "Could not cancel alarm: ${e.javaClass.simpleName}")
+                }
+            }
+        }
+
+        internal fun syncScheduleAlarms(context: Context, old: AppState, new: AppState) {
+            val upcoming = alarms(new)
+            if (old.schedules != new.schedules) cancel(context, alarms(old).keys - upcoming.keys)
+            // Re-arm surviving identities in place. This also restores alarms lost
+            // after a reboot or OEM process termination.
+            upcoming.forEach { (alarm, slot) -> alarm.schedule(context, slot) }
         }
 
         fun scheduleAllUpcomingAlarms(context: Context) {
-            android.util.Log.d("SCHEDULE_ALARM", "=== SCHEDULING ALL ALARMS ===")
-            android.util.Log.d("SCHEDULE_ALARM", "Current time: ${java.util.Date()}")
-
-            val appState = AppStateRepository.getInstance(context).current
-
-            try {
-                android.util.Log.d("SCHEDULE_ALARM", "Found ${appState.schedules.size} schedules")
-
-                // Cancel all existing alarms first
-                cancelAllAlarms(context, appState)
-
-                // Schedule new alarms for each schedule
-                for (schedule in appState.schedules) {
-                    android.util.Log.d("SCHEDULE_ALARM", "Scheduling alarms for: ${schedule.name}")
-
-                    for (dayTime in schedule.timeSlot.dayTimes) {
-                        // Schedule START alarm
-                        scheduleAlarmForSchedule(context, schedule.id, dayTime.day, isStart = true)
-
-                        // Schedule END alarm if hasEndTime
-                        if (schedule.hasEndTime) {
-                            scheduleAlarmForSchedule(context, schedule.id, dayTime.day, isStart = false)
-                        }
-                    }
-                }
-
-                android.util.Log.d("SCHEDULE_ALARM", "=== ALL ALARMS SCHEDULED ===")
-            } catch (e: Exception) {
-                android.util.Log.e("SCHEDULE_ALARM", "Error scheduling alarms: ${e.message}", e)
-            }
+            syncScheduleAlarms(context, AppState(), AppStateRepository.getInstance(context).current)
         }
 
         fun cancelAllAlarms(context: Context, appState: AppState) {
-            android.util.Log.d("SCHEDULE_ALARM", "Cancelling all existing alarms...")
-            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-
-            for (schedule in appState.schedules) {
-                for (dayTime in schedule.timeSlot.dayTimes) {
-                    // Cancel START alarm
-                    val startRequestCode = (schedule.id.hashCode() + dayTime.day)
-                    val startIntent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
-                        action = ACTION_ACTIVATE_SCHEDULE
-                        putExtra(EXTRA_SCHEDULE_ID, schedule.id)
-                        putExtra(EXTRA_DAY, dayTime.day)
-                    }
-                    val startPendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        startRequestCode,
-                        startIntent,
-                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    startPendingIntent?.let { alarmManager.cancel(it) }
-
-                    // Cancel END alarm
-                    val endRequestCode = (schedule.id.hashCode() + dayTime.day + 10000)
-                    val endIntent = Intent(context, ScheduleAlarmReceiver::class.java).apply {
-                        action = ACTION_DEACTIVATE_SCHEDULE
-                        putExtra(EXTRA_SCHEDULE_ID, schedule.id)
-                        putExtra(EXTRA_DAY, dayTime.day)
-                    }
-                    val endPendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        endRequestCode,
-                        endIntent,
-                        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                    )
-                    endPendingIntent?.let { alarmManager.cancel(it) }
-                }
-            }
-        }
-
-        private fun getDayName(day: Int): String = when (day) {
-            1 -> "MON"
-            2 -> "TUE"
-            3 -> "WED"
-            4 -> "THU"
-            5 -> "FRI"
-            6 -> "SAT"
-            7 -> "SUN"
-            else -> "???"
+            cancel(context, alarms(appState, includeDisabledEnds = true).keys)
         }
     }
 }

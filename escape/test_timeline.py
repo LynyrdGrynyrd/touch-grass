@@ -52,6 +52,11 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual((result["seen_ms"], result["touched_ms"]), (0, 80))
         self.assertEqual((result["touches"], result["tap_gap_max_ms"], result["taps_per_s"]), (3, 40, 27.8))
 
+    def test_release_is_counted_from_the_real_end(self):
+        timeline = run(900, 0, 0, 0, 0, *[900] * 6)
+        timeline.end = 1_200
+        self.assertEqual((timeline.released(APP, 200), timeline.released(APP, 900)), (50, None))
+
     def test_each_tap_point_is_judged_alone(self):
         taps = "\n".join(f"T {1000 + i * 40},9,500,{250 if i % 2 else 750}" for i in range(12))
         log = "\n".join(f"{APP} touch {1010 + i * 40}" for i in range(1, 12, 2))

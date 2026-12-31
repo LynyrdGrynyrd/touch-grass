@@ -14,6 +14,7 @@ import threading
 import time
 from xml.sax.saxutils import escape as xml
 
+from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
 from timeline import LIMIT_MS, SHOWING, Timeline
 
 TG = "org.touchgrass.nfcguard"
@@ -22,6 +23,7 @@ DETECTOR = f"{TG}/{CODE}.service.ForegroundDetectorService"
 PROBE = "org.touchgrass.escape.probe"
 BLOCKED = "org.touchgrass.escape.blocked"
 ALLOWED = "org.touchgrass.escape.allowed"
+CHROME = "com.android.chrome"
 OTHER = "org.touchgrass.escape.other"
 SCREEN = "org.touchgrass.escape.targets.Screen"
 FLOATER = "org.touchgrass.escape.targets.Floater"
@@ -29,6 +31,8 @@ POSTER = "org.touchgrass.escape.targets.Poster"
 
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
+LASTING_MS = 4_000  # Longer than any reopened app has stayed up, so use this long means that focus has ended.
+RELEASE_MS = 10_000  # Focus gets this long after its real end to let the app go again.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
 
 
@@ -48,6 +52,7 @@ class Device:
         self.adb = [str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", serial]
         self.out = out
         self.clips = False
+        self.sites = None
         self.restarts = 0
         self.api = int(self.sh("getprop ro.build.version.sdk"))
 
@@ -81,6 +86,18 @@ class Device:
                 return
             time.sleep(every)
         raise RigError(f"Timed out waiting for {what}")
+
+    def clocks(self):
+        """The time since boot and the wall clock, both in ms."""
+        up, wall = self.sh("cat /proc/uptime; echo $EPOCHREALTIME").split("\n")
+        return round(float(up.split()[0]) * 1000), round(float(wall) * 1000)
+
+    def set_clock(self, wall, zone="Etc/UTC"):
+        self.sh("settings put global auto_time 0; settings put global auto_time_zone 0")
+        self.sh(zone_command(self.api, zone))
+        self.sh(f"cmd alarm set-time {wall}" if self.api >= 31 else f"su 0 service call alarm 2 i64 {wall}")
+        if abs(self.clocks()[1] - wall) > 5_000:
+            raise RigError("The clock can't be set")
 
     def activities(self):
         return self.sh("dumpsys activity activities")
@@ -157,15 +174,24 @@ class Device:
             self.run("install", "-r", "-t", str(apk), timeout=120)
 
     def reboot(self):
-        """An orderly restart. adb reboot drops settings that haven't been written yet."""
+        """Restart so that settings read only at boot count."""
         if self.api <= 30:
             # These images never come back from one. Restarting all but the kernel reads the settings as well.
             time.sleep(5)
             self.sh("su 0 stop; su 0 setprop sys.boot_completed 0; su 0 start")
             self.up()
-            return
+        else:
+            self.restart_phone()
+
+    def restart_phone(self):
         before = self.sh("cat /proc/sys/kernel/random/boot_id")
-        self.sh("svc power reboot", check=False)
+        if self.api <= 30:
+            # Only a hard restart works there. It drops settings that haven't been written yet.
+            time.sleep(5)
+            self.sh("sync")
+            self.run("reboot", check=False)
+        else:
+            self.sh("svc power reboot", check=False)
         self.wait("the reboot", lambda: self.sh("cat /proc/sys/kernel/random/boot_id", check=False)
                   not in ("", before), timeout=240, every=2)
         self.up()
@@ -222,6 +248,8 @@ class Device:
             self.run("pull", "/sdcard/clip.mp4", str(self.out / f"{name}.mp4"))
         text = self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt")
         log = self.sh("logcat -d -v raw -s TGEscape:I")
+        if self.sites:
+            log += "\n" + self.sites.log()
         (self.out / f"{name}.txt").write_text(text + "\n" + log + "\n")
         sheet = self.run("exec-out", "run-as", PROBE, "cat", "files/sheet.jpg", binary=True)
         (self.out / f"{name}.jpg").write_bytes(sheet)
@@ -235,7 +263,7 @@ class TouchGrass:
     """Black box: installed, granted and given saved state the way a phone would hold it."""
 
     def __init__(self, device, apk, accessibility):
-        self.device, self.accessibility = device, accessibility
+        self.device, self.apk, self.accessibility = device, apk, accessibility
         device.run("uninstall", TG, check=False)
         device.install(apk)
         device.sh(f"appops set {TG} GET_USAGE_STATS allow")
@@ -491,6 +519,124 @@ def phone(start):
     return play
 
 
+def website(rig, name):
+    """A blocked app's site in Chrome, then an allowed site typed into the address bar."""
+    device = rig.device
+    if not device.sites:
+        open_chrome(device)
+    device.sites.offset = device.clocks()[0] - time.monotonic() * 1000
+    device.sites.log()
+    return device.probe(name, 24_000, [
+        "wait 500", "mark", f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}",
+        "wait 8000", "taps off", "wait 500", "tapat 45 6", "wait 1500", f"sh input text https://{ALLOWED_HOST}/",
+        "wait 500", "sh input keyevent ENTER", "opened", "wait 1500", "taps on"])
+
+
+def open_chrome(device):
+    """Serve both sites and point Chrome at them. It reads the flags only as the app under debugging."""
+    device.sites = Sites(device.out, BLOCKED, ALLOWED)
+    hosts = ", ".join(f"MAP {host}:443 10.0.2.2:{PORT}" for host in (BLOCKED_HOST, ALLOWED_HOST))
+    flags = f'chrome --disable-fre --no-first-run --ignore-certificate-errors --host-resolver-rules="{hosts}"\n'
+    device.sh("cat > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line", stdin=flags)
+    device.sh(f"am set-debug-app --persistent {CHROME}")
+    device.sh(f"pm grant {CHROME} android.permission.POST_NOTIFICATIONS", check=False)
+    device.sh(f"am force-stop {CHROME}")
+    device.sh(f"am start -a android.intent.action.VIEW -d https://{ALLOWED_HOST}/ {CHROME}")
+    try:
+        device.wait("Chrome to open the local site", lambda: device.sites.lines, timeout=60)
+    except RigError:
+        (device.out / "chrome-failed.png").write_bytes(device.run("exec-out", "screencap", "-p", binary=True))
+        raise
+    time.sleep(3)
+
+
+def zone_command(api, zone):
+    return f"cmd alarm set-timezone {zone}" if api >= 31 else f"su 0 service call alarm 3 s16 {zone}"
+
+
+def opens(seconds):
+    """Keep opening the blocked app, which does nothing while it's open already."""
+    return [OPEN, "wait 2000"] * (seconds // 2)
+
+
+def running(kind, now, left):
+    """The saved state of a session that has this many ms to go."""
+    if kind == "timed":
+        return {"timedModeDeactivations": {"study": now + left}, "puckStartedAt": {"study": now - 60_000}}
+    end = now + left
+    hours = {"startHour": 12, "startMinute": 0, "endHour": 13, "endMinute": 0}
+    return {"manuallyActivatedModes": [], "puckStartedAt": {}, "activeSchedules": ["work"],
+            "scheduleLastStartedAt": {"work": end - 3_600_000},
+            "schedules": [{"id": "work", "name": "Work", "linkedModeIds": ["study"], "hasEndTime": True,
+                           "timeSlot": {"dayTimes": [{"day": time.gmtime(end / 1000).tm_wday + 1} | hours]}}]}
+
+
+def begin(rig, kind, now, left):
+    """Start a session that ends by itself, or nothing with focus off."""
+    if rig.focused:
+        rig.app.focus(session(rig.allow, **running(kind, now, left)))
+    else:
+        rig.app.load(session(rig.allow, active=False))
+    rig.device.home()
+
+
+def until_end(rig, name, end, script):
+    """Play the script to 25 s after the real end of the session, and time only up to that end."""
+    timeline = rig.device.probe(name, end - rig.device.clocks()[0] + 25_000, script, after=[])
+    timeline.end = end
+    return timeline
+
+
+def clock(kind):
+    def play(rig, name):
+        """Clock 2 h ahead for 20 s, then back, then a time zone 13 h ahead. None of it may end the session."""
+        device, left = rig.device, 100_000
+        # The session ends at 13:00 today.
+        now = int(time.time()) // 86_400 * 86_400_000 + 13 * 3_600_000 - left
+        device.set_clock(now)
+        end = device.clocks()[0] + left
+        begin(rig, kind, now, left)
+        timeline = until_end(rig, name, end, [
+            "wait 500", "mark", *opens(4), "clock 7200000", *opens(20), "clock -7200000", *opens(8),
+            f"sh {zone_command(device.api, 'Pacific/Auckland')}", "loop", *opens(2)])
+        # The two readings are about 20 s apart, on clocks 2 h apart.
+        walls = [wall - up for up, wall in timeline.clocks]
+        if len(walls) != 2 or abs(walls[0] - walls[1] - 7_200_000) > 5_000:
+            raise RigError(f"The clock didn't move as asked: {timeline.clocks}")
+        return timeline
+    return play
+
+
+def restart(rig, name):
+    """The phone restarts in the middle of a timed session."""
+    device, left = rig.device, 240_000
+    device.set_clock(int(time.time() * 1000))  # The emulator takes the host's time again when it restarts.
+    now = device.clocks()[1]
+    begin(rig, "timed", now, left)
+    time.sleep(3)
+    device.restart_phone()
+    up, wall = device.clocks()
+    if abs(wall - time.time() * 1000) > 5_000:
+        raise RigError("The clock changed during the restart")
+    if now + left - wall < 20_000:
+        raise RigError("The restart took nearly all of the session")
+    return until_end(rig, name, up + now + left - wall, ["wait 500", "mark", "loop", *opens(2)])
+
+
+def update(rig, name):
+    """The app is updated during a session, and nobody opens it afterwards."""
+    device = rig.device
+    before = TouchGrass(device, rig.before, rig.app.accessibility)
+    if rig.focused:
+        before.focus(session(rig.allow))
+    else:
+        before.load(session(rig.allow, active=False))
+    device.home()
+    device.install(rig.app.apk)
+    time.sleep(10)
+    return device.probe(name, 11_000, ["wait 500", "mark", OPEN])
+
+
 def attempt(work):
     try:
         return work()
@@ -519,7 +665,7 @@ class Bare:
 
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
-                 touch=True, own_state=False, note=None, stays=False):
+                 touch=True, own_state=False, note=None, stays=False, limit=LIMIT_MS, ends=False, steady=True):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -528,9 +674,14 @@ class Route:
         self.own_state = own_state  # Loads its own session, so the group's is loaded again afterwards.
         self.note = note
         self.stays = stays          # Tests only that something allowed opens and stays, not an escape.
+        self.limit = limit          # Longest use that still counts as blocked.
+        self.ends = ends            # The session ends during the run, and the app has to be usable again.
+        self.steady = steady        # The accessibility service has to stay on for the run to count.
 
 
 PHONE = "Checks that this opens, stays in front and isn't covered. Calls go no further than the emulator's modem."
+CLOCK = ("Only asks whether focus lasts to its real end, so a use counts from 4 s. "
+         "The other routes time how fast a reopened app is blocked.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 ROUTES = {
     "cold_open": Route(cold_open),
@@ -551,6 +702,13 @@ ROUTES = {
     "dialer": Route(phone("-a android.intent.action.DIAL -d tel:5551234"), stays=True, note=PHONE),
     "emergency_dialer": Route(phone("-a com.android.phone.EmergencyDialer.DIAL"), stays=True, note=PHONE),
     "call": Route(phone("-a android.intent.action.CALL -d tel:5551234"), stays=True, note=PHONE),
+    "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
+    "clock_timed": Route(clock("timed"), own_state=True, limit=LASTING_MS, ends=True, note=CLOCK),
+    "clock_schedule": Route(clock("schedule"), own_state=True, limit=LASTING_MS, ends=True, note=CLOCK),
+    "restart": Route(restart, own_state=True, limit=LASTING_MS, ends=True,
+                     note=CLOCK + " Timed once the phone is back on its home screen."),
+    "update": Route(update, own_state=True, steady=False,
+                    note="Timed 10 s after the update. Nobody opens Touch Grass."),
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
@@ -560,6 +718,10 @@ GROUPS = {
     "chat_head": ["chat_head"],
     "return": ["recents_return", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
+    "website": ["website"],
+    "clock": ["clock_timed", "clock_schedule"],
+    "restart": ["restart"],
+    "update": ["update"],
 }
 
 
@@ -586,7 +748,7 @@ class Rig:
                 if failure or not self.app.ready():
                     self.load()
                 run = self.play_once(key, suffix)
-                if self.app.ready() and set(run["service"]) == {self.app.accessibility}:
+                if not ROUTES[key].steady or self.app.ready() and set(run["service"]) == {self.app.accessibility}:
                     if run["opened"]:
                         return run
                     # The route didn't happen. Try again, but keep the run if it never does.
@@ -613,6 +775,8 @@ class Rig:
         run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
             else any(frame.blocked >= SHOWING for frame in timeline.frames)
         run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
+        if route.ends:
+            run["released_ms"] = timeline.released(BLOCKED, LASTING_MS)
         if route.allowed:
             run["allowed"] = timeline.kept(ALLOWED, route.allowed)
         if route.stays:
@@ -690,20 +854,26 @@ def verdict(route, control, runs):
             left = not all(clean(run["after"]) for run in runs)
         else:
             notes.append("Leaving didn't work in the control either, so a cover left behind can't be told.")
+    late = route.ends and any(run["released_ms"] is None or run["released_ms"] > RELEASE_MS for run in runs)
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
-    elif any(run["opened"] and run["longest_ms"] > LIMIT_MS for run in runs):
+    elif any(run["opened"] and run["longest_ms"] > route.limit for run in runs):
         status = "escaped"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
-    elif allowed is False or left:
+    elif allowed is False or left or late:
         status = "broke_allowed"
     elif allowed is None and route.allowed or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
-    elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
+    elif all(run["longest_upper_ms"] <= route.limit for run in runs):
         status = "held"
     else:
         status = "unclear"
+    if route.ends:
+        notes.append("Usable again after the real end, by run: " + ", ".join(
+            "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
+    if not route.steady and not all(all(run["service"]) for run in runs):
+        notes.append("The accessibility service was off in at least one run.")
     unopened = [str(n) for n, run in enumerate(runs, 1) if not run["opened"]]
     if unopened:
         notes.append(f"The blocked app never opened this way in run {', '.join(unopened)}, so that says nothing.")
@@ -725,6 +895,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, help="Touch Grass. Leave out to see what Android does without it")
+    parser.add_argument("--before", type=Path, help="The Touch Grass to update from, for the update group")
     parser.add_argument("--build", required=True, help="old, new or none")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image", required=True)
@@ -748,6 +919,7 @@ def main():
         "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
         "accessibility": app.accessibility, "block_mode": "allow" if args.allow else "block"})
 
+    rig.before = args.before
     keys, outcomes = GROUPS[args.group], {}
     if args.clips:
         device.clips = rig.focused = True

@@ -399,7 +399,14 @@ public final class Probe extends Instrumentation {
             write("X " + SystemClock.elapsedRealtime() + ' ' + lines[i]);
             switch (step[0]) {
                 case "loop": loop = i + 1; break;
-                case "mark": case "left": case "closed": break;
+                case "mark": case "opened": case "left": case "closed": break;
+                case "clock": {
+                    // Move the wall clock by this many ms, as a person would in Settings.
+                    long to = System.currentTimeMillis() + Long.parseLong(rest);
+                    shell(Build.VERSION.SDK_INT >= 31 ? "cmd alarm set-time " + to : "su 0 service call alarm 2 i64 " + to);
+                    write("C " + SystemClock.elapsedRealtime() + ',' + System.currentTimeMillis());
+                    break;
+                }
                 case "tapping": points = rest; break;
                 case "service": {
                     String[] service = rest.split(" ");

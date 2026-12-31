@@ -1,0 +1,66 @@
+"""Stands in for a blocked and an allowed website. Chrome on the emulator is told to find both names
+here, so no real site is ever opened and nobody signs in anywhere."""
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ssl
+import subprocess
+import threading
+import time
+
+BLOCKED_HOST = "www.instagram.com"
+ALLOWED_HOST = "www.example.org"
+PORT = 8443
+# The same moving fills as the target apps draw, so the probe tells the sites apart the same way.
+PAGE = """<!doctype html><meta name="viewport" content="width=device-width"><title>Escape</title>
+<body style="margin:0;height:100vh;touch-action:none"><script>
+const fill = location.hostname === "%s" ? [255, 0, 255] : [0, 255, 0];
+const tell = event => fetch("/" + event, {method: "POST"});
+setInterval(() => {
+  const phase = Math.floor(performance.now() / 100) %% 12 * 4;
+  document.body.style.background = `rgb(${fill.map(channel => Math.max(channel, phase))})`;
+}, 50);
+addEventListener("touchstart", () => tell("touch"));
+tell("resume");
+</script>""" % BLOCKED_HOST
+
+
+class Sites:
+    """The server, and a log of loads and touches on the device's clock, in the target apps' format."""
+
+    def __init__(self, folder, blocked, allowed):
+        self.lines, self.offset = [], 0
+        apps = {BLOCKED_HOST: blocked, ALLOWED_HOST: allowed}
+        log = self.lines
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self, status, body=b""):
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.answer(200, PAGE.encode()) if self.path == "/" else self.answer(404)
+
+            def do_POST(self):
+                log.append((apps[self.headers["Host"].split(":")[0]], self.path[1:], time.monotonic()))
+                self.answer(200)
+
+            def log_message(self, *args):
+                pass
+
+        key = folder / "escape-site.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                        "-subj", "/CN=escape", "-keyout", key, "-out", key], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(key)
+        key.unlink()
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def log(self):
+        """Everything since the last call. Device time is the host's plus offset."""
+        lines, self.lines[:] = list(self.lines), []
+        return "\n".join(f"{app} {event} {round(at * 1000 + self.offset)}" for app, event, at in lines)

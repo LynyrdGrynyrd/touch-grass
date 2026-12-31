@@ -50,7 +50,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "FSTXWA"}
+        rows = {kind: [] for kind in "FSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -60,6 +60,7 @@ class Timeline:
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.service = [bool(int(row.split(",")[1])) for row in rows["A"]]
+        self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
@@ -96,7 +97,8 @@ class Timeline:
                 before = min(before, self.frames[first - 1].stamp)
             # At the end of the attempt nothing has gone yet, so what shows then counts to the end.
             stays = self._after(last) >= self.end
-            lower.append([self.frames[first].stamp, self.end if stays else self.frames[last].stamp])
+            seen_until = self.frames[last].stamp
+            lower.append([self.frames[first].stamp, max(self.end, seen_until) if stays else seen_until])
             upper.append([before, self._after(last) + STAMP_MS])
         return lower, upper
 
@@ -182,6 +184,11 @@ class Timeline:
             "touched_ms": sum(b - a for a, b in clipped(taken, *top)),
         }
 
+    def released(self, app, least):
+        """How long after the end of the timed part the app became usable for at least this long, or None."""
+        spans = merged(self.visible(lambda f: f.blocked)[0] + self.touched(app)[0])
+        return next((max(0, a - self.end) for a, b in spans if b - max(a, self.end) >= least), None)
+
     def touch_share(self, app):
         """Of the taps sent while the app was plainly showing, the share it received, at the best tap point."""
         spans = self.visible(lambda f: f.blocked)[0]
@@ -196,6 +203,7 @@ class Timeline:
     def opened(self, app):
         """When the attempt last opened an app, or its start if it was there already."""
         starts = [t for t, step in self.steps if step.startswith("sh am start") and f" {app}/" in step] + \
+                 [t for t, step in self.steps if step == "opened"] + \
                  [t for a, e, t in self.log if (a, e) == ("rig", "opened")]
         return max((t for t in starts if self.start <= t < self.end), default=self.start)
 

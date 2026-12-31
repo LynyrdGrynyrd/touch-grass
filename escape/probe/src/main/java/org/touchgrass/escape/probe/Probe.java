@@ -53,6 +53,7 @@ import java.util.regex.Pattern;
  *   S before,after,blocked                            a screenshot, to check the frames against
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
+ *   A time,running                                    whether the named service runs, 1 or 0
  *   W time,share                                      how much of the screen, in thousandths, windows of
  *                                                     the watched app cover that take touches
  */
@@ -118,8 +119,10 @@ public final class Probe extends Instrumentation {
 
     private void watch() throws Exception {
         if (Build.VERSION.SDK_INT >= 31) {
-            // Screenshots, touches and shell only. Accessibility never learns that the probe exists.
-            ui = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+            // Screenshots, touches and shell only: the probe is no accessibility service itself. Without
+            // the second flag Android would stop all the others, the blocker's included, while it runs.
+            ui = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY
+                    | UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
         } else {
             // Below that the probe is an accessibility service itself. Ask for no events, so
             // apps don't produce more of them than they would for a user.
@@ -396,6 +399,13 @@ public final class Probe extends Instrumentation {
                 case "loop": loop = i + 1; break;
                 case "mark": case "left": case "closed": break;
                 case "tapping": points = rest; break;
+                case "service": {
+                    String[] service = rest.split(" ");
+                    boolean runs = Pattern.compile("ServiceRecord\\{.*" + service[1])
+                            .matcher(shell("dumpsys activity services " + service[0])).find();
+                    write("A " + SystemClock.elapsedRealtime() + ',' + (runs ? 1 : 0));
+                    break;
+                }
                 case "watch": watchWindows(rest.split(" ")[0], Long.parseLong(rest.split(" ")[1])); break;
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;

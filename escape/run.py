@@ -34,7 +34,8 @@ TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing to
 
 # Played after every attempt: close the blocked app, look at the home screen, then open an allowed app.
 LEAVE_MS = 8_000
-LEAVE = ["left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed", f"watch {TG} 2500",
+SERVICE = f"service {TG} ForegroundDetectorService"
+LEAVE = [SERVICE, "left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed", f"watch {TG} 2500",
          f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,45", "taps on", f"watch {TG} 3000"]
 
 
@@ -160,7 +161,7 @@ class Device:
 
     def probe(self, name, ms, script, taps="50,45", after=LEAVE):
         self.sh("logcat -c", check=False)
-        code, then = (base64.b64encode("\n".join(steps).encode()).decode() for steps in (script, after))
+        code, then = (base64.b64encode("\n".join(steps).encode()).decode() for steps in ([SERVICE, *script], after))
         hidden = "--no-hidden-api-checks" if self.api >= 28 else ""
         output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
                          f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} "
@@ -456,8 +457,10 @@ ROUTES = {
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
-    "windows": ["split_blocked_top", "split_blocked_bottom", "pip_on_leaving", "pip_before_focus"],
+    "split": ["split_blocked_top", "split_blocked_bottom"],
+    "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
+    "chat_head": ["chat_head"],
 }
 
 
@@ -474,12 +477,14 @@ class Rig:
             time.sleep(3)
 
     def play(self, key, suffix):
-        """One run that kept its accessibility service from start to end."""
+        """One run that kept its accessibility service from start to end.
+
+        The probe looks as well, because it could be the one that takes the service away."""
         for _ in range(3):
             if not self.app.ready():
                 self.load()
             run = self.play_once(key, suffix)
-            if self.app.ready():
+            if self.app.ready() and set(run["service"]) == {self.app.accessibility}:
                 return run
             self.app.explain(f"{self.build}-{key}-{suffix}-lost")
         raise RigError("Touch Grass kept losing its accessibility service")
@@ -490,6 +495,7 @@ class Rig:
         name = f"{self.build}-{key}-{suffix}"
         timeline = route.play(self, name)
         run = timeline.blocked(BLOCKED)
+        run["service"] = timeline.service
         run["windowing"] = self.device.windowing(BLOCKED)
         run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
             else any(frame.blocked >= SHOWING for frame in timeline.frames)

@@ -116,7 +116,7 @@ object WindowPlanner {
         }
         fun blocked(window: ScreenWindow): Boolean {
             val app = window.app ?: return false
-            if (window.id in left || app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
+            if (app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
             return when (window.kind) {
                 ScreenWindow.Kind.APP -> true
                 // An allow list does not name the phone's own floating controls, so leave those alone.
@@ -126,12 +126,13 @@ object WindowPlanner {
             }
         }
 
+        val onScreen = windows.filterNot { it.id in left && (blocked(it) || it.id in sites) }
         val covers = mutableListOf<WindowPlan.Cover>()
         val dismiss = mutableListOf<Int>()
         val seen = mutableListOf<Pair<ScreenWindow, String>>()
         var home: WindowPlan.Home? = null
 
-        for ((display, unordered) in windows.groupBy { it.display }) {
+        for ((display, unordered) in onScreen.groupBy { it.display }) {
             val stack = unordered.sortedBy { it.layer }
             val exact = mutableListOf<WindowPlan.Cover>()
             val covered = mutableListOf<Box>()

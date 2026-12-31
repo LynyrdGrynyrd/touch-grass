@@ -61,6 +61,7 @@ class WindowEnforcerTest {
     private val notes = "example.notes"
     private val home = "example.home"
     private var visiting: String? = null
+    private var inView: Set<String>? = null
     private var chosen = emptySet<String>()
     private var checks = 0
 
@@ -86,7 +87,7 @@ class WindowEnforcerTest {
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
         return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked,
-            visiting = { visiting }, reason = { null })
+            visiting = { inView = it; visiting }, reason = { null })
     }
 
     private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
@@ -461,6 +462,18 @@ class WindowEnforcerTest {
         // Expanded instead of closed: now it is in front.
         assertTrue(requireNotNull(look(openWindow(2, screen), openWindow(3, screen, focused = true))).sentHome)
         assertEquals(screen, covers().single().bounds())
+    }
+
+    /** Counting it would take the "App blocked" card off the home screen and keep a visit going. */
+    @Test fun `a window that is only still listed is not an app in use`() {
+        opened(1, home)
+        opened(3, social)
+        val windows = arrayOf(openWindow(1, screen, focused = true), openWindow(3, screen))
+        look(*windows)
+        assertEquals(setOf(home, social), inView)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        assertFalse(requireNotNull(look(*windows)).otherApp)
+        assertEquals(setOf(home), inView)
     }
 
     @Test fun `once another app has the focus the full cover goes, even if the blocked window stays listed`() {

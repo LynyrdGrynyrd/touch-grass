@@ -158,6 +158,18 @@ class WindowPlanTest {
         val windows = listOf(window(1, "notes", screen, 1, focused = true), window(2, "social", screen, 2))
         assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)
         assertEquals(WindowPlan(), WindowPlanner.plan(windows, blockList, screen, left = setOf(2)))
+
+        val site = mapOf(2 to BlockedSite("social", "social.example", Box(0, 80, 1000, 200)))
+        assertEquals("nor is a browser", WindowPlan(), WindowPlanner.plan(
+            listOf(windows[0], window(2, "browser", screen, 2)), blockList, screen, sites = site, left = setOf(2)))
+    }
+
+    @Test fun `a window that has left does not hide the blocked app in use`() {
+        val windows = listOf(window(1, "video", screen, 1, focused = true), window(2, "social", screen, 2))
+        val plan = WindowPlanner.plan(windows, blockList, screen, left = setOf(2))
+        assertEquals("video", plan.home?.app)
+        assertTrue(plan.covers(500, 500))
+        assertEquals(listOf("video"), plan.blocked)
     }
 
     /** Most of the divider's window is see-through: room for a finger on both sides of a thin bar. */

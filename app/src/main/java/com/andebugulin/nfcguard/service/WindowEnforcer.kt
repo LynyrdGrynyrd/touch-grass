@@ -125,7 +125,9 @@ internal class WindowEnforcer(
         // A window without a name may belong to the visit, and an open notification shade hides every app.
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
         val sites = pages.blocked(listed, windows, rule, exempt)
-        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
+        val inView = apps.filter { it.id !in left }
+        val visit = visiting(if (unclear) null
+            else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
         fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
             phone.chosen, visit, locked, stuck, sites, left)
         var plan = plan()
@@ -165,7 +167,7 @@ internal class WindowEnforcer(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1,
-            otherApp = apps.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
+            otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
             nextLook = waits.min()
         )
     }

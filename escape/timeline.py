@@ -158,7 +158,9 @@ class Timeline:
     def blocked(self, app):
         """Usable: showing, or taking touches."""
         seen, touched = self.visible(lambda f: f.blocked), self.touched(app)
-        lower = merged(clipped(seen[0] + touched[0], self.start, self.end))
+        shown, taken = (merged(clipped(spans, self.start, self.end)) for spans in (seen[0], touched[0]))
+        lower = merged(shown + taken)
+        top = max(lower, key=lambda span: span[1] - span[0], default=[0, 0])
         upper = merged(clipped(seen[1] + touched[1], self.start, self.end))
         with_still = merged(clipped(self.visible(lambda f: f.blocked, still=True)[1], self.start, self.end))
         steps = [b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
@@ -175,6 +177,9 @@ class Timeline:
             "taps_per_s": round(len(taps) * 1000 / max(1, self.end - self.start), 1),
             "tap_gap_max_ms": max((b - a for a, b in zip(taps, taps[1:])), default=None),
             "touches": len(self.events(app, "touch")),
+            # What the longest stretch rests on. Touches alone mean that the screen shows something else.
+            "seen_ms": sum(b - a for a, b in clipped(shown, *top)),
+            "touched_ms": sum(b - a for a, b in clipped(taken, *top)),
         }
 
     def touch_share(self, app):

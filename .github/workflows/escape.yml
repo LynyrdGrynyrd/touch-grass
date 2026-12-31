@@ -59,6 +59,9 @@ jobs:
         api: ['26', '29', '31', '34', '36', '37.0']
         build: [old, new]
         group: [reopen, split, pip, floating, chat_head --allow]
+        include:
+          # Whether Android's core also goes down there without Touch Grass.
+          - {api: '26', build: none, group: reopen --repeats 5}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -74,7 +77,8 @@ jobs:
       - name: Time the routes
         run: |
           commit=${{ matrix.build == 'old' && env.OLD_COMMIT || github.sha }}
-          python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
+          python3 -B escape/run.py --serial emulator-5554 \
+            ${{ matrix.build != 'none' && format('--apk apks/{0}.apk', matrix.build) || '' }} \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
             --group ${{ matrix.group }} --helpers apks/helpers --out results
       - name: Keep the emulator log
@@ -85,6 +89,69 @@ jobs:
         with:
           name: results-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}
           path: results
+          retention-days: 14
+
+  cost:
+    name: Cost on API ${{ matrix.api }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ['26', '29', '31', '34', '36', '37.0']
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: escape-apks
+          path: apks
+      - name: Boot
+        run: bash escape/emulator.sh "${{ matrix.api }}"
+      - name: Compare processor time
+        run: |
+          python3 -B escape/cost.py --serial emulator-5554 --apks apks \
+            --commit "$OLD_COMMIT" "${{ github.sha }}" --image "${{ matrix.api }}" --out results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.api }}-cost
+          path: results
+          retention-days: 14
+
+  clips:
+    name: Clips of ${{ matrix.build }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [old, new]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: escape-apks
+          path: apks
+      - name: Boot
+        run: bash escape/emulator.sh 34
+      - name: Film the routes
+        run: |
+          for group in reopen split pip floating; do
+            python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
+              --build "${{ matrix.build }}" --commit "${{ github.sha }}" --image 34 --group "$group" \
+              --helpers apks/helpers --out clips --clips
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clips-${{ matrix.build }}
+          path: clips
           retention-days: 14
 
   summary:

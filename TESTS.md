@@ -16,6 +16,27 @@ Set `ANDROID_HOME` to the Android SDK directory before running these checks. Use
 
 Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 workflow. It installs two debug builds from source on a fresh emulator with synthetic settings. Run `python3 -B scripts/test_emulator_upgrade.py` to exercise the host checks without ADB. The timing samples cover cold launches and in-memory toggle rules. Measuring tap-to-enforcement latency still requires a phone and sticker.
 
+## Escape rig
+
+The [escape rig](.github/workflows/escape.yml) times how long a blocked app stays usable when someone tries to get around the blocker: reopening it, split screen, pop-up windows, chat heads and picture-in-picture. It compares the current branch with an older commit on emulators from Android 8 to 17. The job summary has the table. Each results artifact has the JSON, the raw frame log and a sheet of frames per run.
+
+- `held` means that the longest use was at most 500 ms in every run, counting the upper end of the range. `escaped` means that the lower end was over 500 ms in at least one run. Anything between is `unclear`.
+- `broke_allowed` means that the time held but an allowed app didn't stay usable, or a cover stayed up after the blocked app had gone.
+- `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker.
+
+An escape is a result, so it doesn't fail the job. The job fails only if the rig couldn't measure something.
+
+To run one group on a disposable emulator, which replaces Touch Grass and its data there:
+
+```sh
+./gradlew :app:assembleDebug :escape:targets:assembleDebug :escape:probe:assembleDebug
+mkdir -p build/helpers && find escape -name '*-debug.apk' -exec cp {} build/helpers/ \;
+python3 -B escape/run.py --serial emulator-5554 --apk app/build/outputs/apk/debug/app-debug.apk \
+  --build new --commit "$(git rev-parse HEAD)" --image 34 --group split --helpers build/helpers --out build/escape
+```
+
+On Android 12 and newer the probe doesn't run as an accessibility service. On older versions it has to, so Android tracks windows there even with the blocker's own service off. Emulator times include software drawing. They can't replace a real phone.
+
 ## Physical smoke test
 
 ### New flows and measurement

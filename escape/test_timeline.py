@@ -49,6 +49,7 @@ class TimelineTest(unittest.TestCase):
         log = "\n".join(f"{APP} touch {t}" for t in (1085, 1125, 1165))
         result = run(0, extra=taps, log=log).blocked(APP)
         self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (80, 160))
+        self.assertEqual((result["seen_ms"], result["touched_ms"]), (0, 80))
         self.assertEqual((result["touches"], result["tap_gap_max_ms"], result["taps_per_s"]), (3, 40, 27.8))
 
     def test_each_tap_point_is_judged_alone(self):
@@ -70,7 +71,8 @@ class TimelineTest(unittest.TestCase):
 
 
     def test_leaving_is_judged_apart_from_the_attempt(self):
-        lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0\nX 2000 left\nX 2020 closed\nF 2300,2300,1,0,-1,0,0\nW 2100,1000\nW 2400,0\n"
+        lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0\nX 2000 left\nX 2020 closed\n"
+        lines += "F 2300,2300,1,0,-1,0,0\nW 2100,1000\nW 2400,0\n"
         lines += "X 3000 sh am start -n allowed/x\nF 3500,3500,1,0,-1,900,0\nW 3200,250\nW 3600,0\nT 4400,9,500,500"
         timeline = Timeline(lines, "allowed touch 4410")
         self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])

@@ -28,6 +28,7 @@ import android.util.Base64;
 import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.MotionEvent;
+import android.view.WindowManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -43,7 +44,8 @@ import java.util.regex.Pattern;
 
 /**
  * Records every frame the screen shows and taps it while a script of steps runs, then writes the
- * timeline to files/timeline.txt and a sheet of frames to files/sheet.jpg.
+ * timeline to files/timeline.txt and a sheet of frames to files/sheet.jpg. The step "activities"
+ * also writes files/activities.txt.
  *
  * Arguments: ms (length), taps ("x,y|x,y" in percent, tapped in turn; "aim" follows the blocked app
  * to wherever it last showed), script (Base64, one step a line), and after with afterms: a second
@@ -213,7 +215,7 @@ public final class Probe extends Instrumentation {
                 .getMediaProjection(Activity.RESULT_OK, grant);
         VirtualDisplay display = projection.createVirtualDisplay(
                 "escape", reader.getWidth(), reader.getHeight(), 160, flags, reader.getSurface(), null, null);
-        shell("input keyevent KEYCODE_HOME");
+        // The consent screen has closed itself. Let what was below it come back.
         SystemClock.sleep(1_500);
         return display;
     }
@@ -406,6 +408,13 @@ public final class Probe extends Instrumentation {
                     write("A " + SystemClock.elapsedRealtime() + ',' + (runs ? 1 : 0));
                     break;
                 }
+                case "activities":
+                    // How windows are arranged, for the host to read.
+                    try (PrintWriter out = new PrintWriter(
+                            new File(getTargetContext().getFilesDir(), "activities.txt"))) {
+                        out.print(shell("dumpsys activity activities"));
+                    }
+                    break;
                 case "watch": watchWindows(rest.split(" ")[0], Long.parseLong(rest.split(" ")[1])); break;
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
@@ -434,13 +443,18 @@ public final class Probe extends Instrumentation {
     private void watchWindows(String app, long length) throws Exception {
         long until = SystemClock.elapsedRealtime() + length;
         Pattern frame = Pattern.compile("[fF]rame=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
+        // Before API 28 the flags are printed as a number.
+        Pattern flags = Pattern.compile(" fl=#(\\p{XDigit}+)");
         while (SystemClock.elapsedRealtime() < until) {
             long at = SystemClock.elapsedRealtime();
             Region covered = new Region();
             // Each window starts a line with its number. The tail after the last one is about the display.
             for (String window : shell("dumpsys window visible").split("\n  Window #")) {
                 Matcher found = frame.matcher(window);
-                if (!window.contains("package=" + app + " ") || window.contains("NOT_TOUCHABLE") || !found.find()) continue;
+                Matcher number = flags.matcher(window);
+                boolean untouchable = window.contains("NOT_TOUCHABLE") || number.find()
+                        && (Long.parseLong(number.group(1), 16) & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+                if (!window.contains("package=" + app + " ") || untouchable || !found.find()) continue;
                 covered.op(new Rect(Integer.parseInt(found.group(1)), Integer.parseInt(found.group(2)),
                         Integer.parseInt(found.group(3)), Integer.parseInt(found.group(4))), Region.Op.UNION);
             }

@@ -9,7 +9,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /** A flat fill that keeps moving, and a log of every touch that arrives. */
-final class Fill extends View {
+class Fill extends View {
     private final int color;
 
     Fill(Context context) {

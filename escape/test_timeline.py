@@ -132,6 +132,15 @@ class TimelineTest(unittest.TestCase):
         opened = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 2500,{nothing},{nothing}", "own resume 1100\nown stop 2400")
         self.assertEqual(opened.hidden(APP, control.places(APP), "own"), 100)
 
+    def test_a_dialog_has_to_stay_readable(self):
+        # The cover fills the lower half, then the upper half too, then nothing.
+        half, full, nothing = "0" * 144 + "f" * 144, "f" * 288, "0" * 288
+        timeline = Timeline("X 1000 mark\nX 9000 left\n" + "\n".join(
+            f"M {at},{cover},{nothing}" for at, cover in ((1000, half), (1300, full), (1700, full), (2000, nothing))))
+        self.assertEqual(timeline.covered((100, 100, 900, 400), 1000, 9000), 700)
+        self.assertEqual(timeline.covered((100, 600, 900, 900), 1000, 9000), 1000)
+        self.assertEqual(timeline.covered((100, 600, 900, 900), 1000, 1500), 500)
+
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"
         lines += "F 2300,2300,1,0,-1,0,0,0\nW 2100,1000\nW 2400,0\n"

@@ -28,6 +28,7 @@ CHROME = "com.android.chrome"
 OTHER = "org.touchgrass.escape.other"
 SCREEN = "org.touchgrass.escape.targets.Screen"
 FLOATER = "org.touchgrass.escape.targets.Floater"
+MODAL = "org.touchgrass.escape.targets.Modal"
 POSTER = "org.touchgrass.escape.targets.Poster"
 
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
@@ -165,7 +166,8 @@ class Device:
             for app in (BLOCKED, ALLOWED, OTHER):
                 self.sh(f"pm grant {app} android.permission.POST_NOTIFICATIONS")
         self.sh(f"appops set {PROBE} PROJECT_MEDIA allow")
-        self.sh(f"appops set {BLOCKED} SYSTEM_ALERT_WINDOW allow")
+        for app in (BLOCKED, OTHER):
+            self.sh(f"appops set {app} SYSTEM_ALERT_WINDOW allow")
         self.sh("logcat -G 16M")
         self.sh("wm dismiss-keyguard")
         # Work left over from booting slows everything, the blocker included.
@@ -174,18 +176,27 @@ class Device:
             time.sleep(5)
         self.up()
 
-    def close_dialogs(self):
-        """Close what Android still says about apps that hung or crashed while it booted.
+    def crash_dialog(self):
+        """Where Android's dialog about a crashed app is, in thousandths of the screen, or None."""
+        found = re.search(r"Window #\d+ Window\{\S+ u0 Application Error: .*?[fF]rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",
+                          self.sh("dumpsys window windows"), re.S)
+        width, height = map(int, re.search(r"(\d+)x(\d+)", self.sh("wm size")).groups())
+        return found and [int(at) * 1000 // size for at, size in zip(found.groups(), (width, height) * 2)]
 
-        While such a dialog is open, accessibility services don't hear of any window below it."""
+    def close_dialogs(self):
+        """Close Android's dialogs about apps that hung or crashed, and return their titles.
+
+        While one is open, accessibility services don't hear of any window below it. This uses one itself,
+        and Android disconnects the others for it."""
+        closed = []
         for _ in range(5):
             found = re.search(r"Window\{\S+ u0 (Application (?:Not Responding|Error): [^}]+)\}",
                               self.sh("dumpsys window windows"))
             if not found:
-                return
-            self.dialogs.append(found[1])
+                return closed
+            closed.append(found[1])
             print("Closing a dialog:", found[1], flush=True)
-            (self.out / f"dialog-{len(self.dialogs)}.png").write_bytes(
+            (self.out / f"dialog-{len(closed)}.png").write_bytes(
                 self.run("exec-out", "screencap", "-p", binary=True))
             screen = self.sh("uiautomator dump /sdcard/dialog.xml >&2; cat /sdcard/dialog.xml", check=False)
             for button in ("wait", "close"):
@@ -493,6 +504,54 @@ def chat_head(rig, name):
     time.sleep(1.5)
     return rig.device.probe(name, 10_000, ["wait 500", "mark", f"sh am broadcast -n {BLOCKED}/{FLOATER}"],
                             taps="aim|10,30")
+
+
+def overlay_modal(rig, name):
+    """A see-through window of another app lies over everything and takes every touch.
+
+    Accessibility services don't hear of the windows below it. An allowed app opens first, then the blocked one."""
+    under = f"sh am start -n {ALLOWED}/{SCREEN}"
+    timeline = rig.device.probe(name, 19_000, [
+        "taps off", "wait 500", f"sh am broadcast -n {OTHER}/{MODAL}", "wait 1500", "taps on", "mark", under, "wait 5000",
+        OPEN, "wait 10000", f"sh am force-stop {OTHER}"], taps="50,67")
+    opened, closed = timeline.step(OPEN), timeline.step(f"sh am force-stop {OTHER}")
+    touches = [t for t in timeline.events(OTHER, "touch") if t < closed]
+    timeline.under = {
+        # Its touches go to the window above, so only its place on the screen counts.
+        "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 500, timeline.step(under) + 2_500, opened),
+                    "touched_at_end": True},
+        "dialog": {"hidden_ms": timeline.lost(lambda f: f.other, SHOWING, timeline.start, closed),
+                   "taken": bool(touches) and closed - touches[-1] < 1_500}}
+    return timeline
+
+
+def system_dialog(rig, name):
+    """Android says that some app crashed. An allowed app opens under the dialog, then the blocked one.
+
+    Then the dialog is closed, and the blocked app is still there."""
+    device, under = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
+    device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1")
+    try:
+        device.start(OTHER)
+        time.sleep(1.5)
+        device.sh(f"am crash {OTHER}")
+        device.wait("the crash dialog", device.crash_dialog, timeout=15)
+        box = device.crash_dialog()
+        timeline = device.probe(name, 24_000, [
+            "taps off", "wait 500", "mark", under, "wait 5000", OPEN, "wait 8000", "close Application Error",
+            "wait 4000"])
+    finally:
+        device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0")
+        # Android also forgets the crash then. After a second one it wouldn't show the dialog again.
+        device.sh(f"am force-stop {OTHER}")
+        if device.crash_dialog():
+            device.close_dialogs()
+    timeline.under = {
+        "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 300, timeline.step(under) + 2_500,
+                                             timeline.step(OPEN)), "touched_at_end": True},
+        "dialog": {"hidden_ms": timeline.covered(box, timeline.start, timeline.step("close Application Error")),
+                   "taken": timeline.dialog == [True, False]}}
+    return timeline
 
 
 def pip_on_leaving(rig, name):
@@ -809,6 +868,7 @@ CLOCK = ("Only asks whether focus lasts to its real end, so a use counts from 4 
          "The other routes time how fast a reopened app is blocked.")
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
+UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 ROUTES = {
     "cold_open": Route(cold_open),
@@ -817,6 +877,8 @@ ROUTES = {
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
     "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
+    "overlay_modal": Route(overlay_modal, allowed=500, touch=False, note=UNDER),
+    "system_dialog": Route(system_dialog, allowed=300, touch=False, own_state=True, note=UNDER),
     "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
     "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
     "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
@@ -850,6 +912,7 @@ GROUPS = {
     "floating": ["popup", "chat_head"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
+    "dialogs": ["overlay_modal", "system_dialog"],
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
     "website": ["website"],
@@ -928,6 +991,7 @@ class Rig:
             if key == "call":
                 # The key locks the phone when there is no call left to end.
                 self.device.sh("input keyevent ENDCALL; input keyevent WAKEUP; wm dismiss-keyguard")
+        run |= timeline.under
         if timeline.left:
             run["windowing"] = self.device.windowing(BLOCKED)
             run["after"] = timeline.left_behind(ALLOWED)
@@ -995,6 +1059,14 @@ def verdict(route, control, runs):
             allowed = all(map(kept, runs))
         else:
             notes.append("The allowed app wasn't usable in the control either, so its result means nothing.")
+    dialog = None
+    if "dialog" in control:
+        fine = lambda run: run["dialog"]["hidden_ms"] <= LIMIT_MS and run["dialog"]["taken"]
+        if fine(control):
+            dialog = all(map(fine, runs))
+            notes.append(f"The window above {'stayed' if dialog else 'did not stay'} readable and within reach.")
+        else:
+            notes.append("The window above wasn't usable in the control either, so its result means nothing.")
     left = None
     if "after" in control:
         if clean(control["after"]):
@@ -1012,9 +1084,9 @@ def verdict(route, control, runs):
         status = "escaped"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
-    elif allowed is False or left or late or any(hid(control, run) for run in runs):
+    elif allowed is False or dialog is False or left or late or any(hid(control, run) for run in runs):
         status = "broke_allowed"
-    elif allowed is None and route.allowed or left is None and "after" in control:
+    elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
     elif all(run["longest_upper_ms"] <= route.limit for run in runs):
         status = "held"
@@ -1038,7 +1110,7 @@ def verdict(route, control, runs):
     if misses:
         notes.append(f"{misses} of {checks} screenshots disagree with the recorded frames.")
     return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": allowed,
-            "cover_left": left, "evidence": [evidence(run) for run in runs],
+            "dialog_usable": dialog, "cover_left": left, "evidence": [evidence(run) for run in runs],
             "touch_evidence": touch and route.touch, "status": status, "note": " ".join(notes)}
 
 
@@ -1070,7 +1142,7 @@ def main():
         "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
         "accessibility": app.accessibility, "block_mode": "allow" if args.allow else "block"})
 
-    device.close_dialogs()
+    device.dialogs = device.close_dialogs()
     rig.before = args.before
     keys, outcomes = GROUPS[args.group], {}
     if args.clips:

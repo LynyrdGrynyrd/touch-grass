@@ -29,6 +29,17 @@ def merged(spans):
     return result
 
 
+def joined(spans):
+    """Join spans that overlap or meet."""
+    result = []
+    for start, end in spans:
+        if result and start <= result[-1][1]:
+            result[-1][1] = end
+        else:
+            result.append([start, end])
+    return result
+
+
 def clipped(spans, start, end):
     return [[max(a, start), min(b, end)] for a, b in spans if min(b, end) > max(a, start)]
 
@@ -69,7 +80,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFMSTXWAC"}
+        rows = {kind: [] for kind in "BFMNSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -84,8 +95,10 @@ class Timeline:
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.service = [bool(int(row.split(",")[1])) for row in rows["A"]]
+        self.dialog = [bool(int(row.split(",")[1])) for row in rows["N"]]
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
+        self.under = {}  # What a route found out about other windows by itself.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
         # The leaving steps come after the attempt and don't count towards it.
@@ -299,14 +312,30 @@ class Timeline:
 
     def kept(self, app, least, settle_ms=2_500):
         """Whether an allowed app keeps at least this share of the screen, and its touches, to the end."""
-        start = self.opened(app) + settle_ms
-        shown = [[f.stamp, self._after(i)] for i, f in enumerate(self.frames) if f.allowed >= least]
-        lost, at = 0, start
-        for a, b in clipped(shown, start, self.end):
-            lost, at = max(lost, a - at), max(at, b)
-        lost = max(lost, self.end - at)
         touches = self.events(app, "touch")
-        return {"lost_ms": lost, "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500}
+        return {"lost_ms": self.lost(lambda f: f.allowed, least, self.opened(app) + settle_ms, self.end),
+                "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500}
+
+    def lost(self, share, least, start, end):
+        """The longest stretch in which something showed on less than this share of the screen."""
+        shown = [[f.stamp, self._after(i)] for i, f in enumerate(self.frames) if share(f) >= least]
+        lost, at = 0, start
+        for a, b in clipped(shown, start, end):
+            lost, at = max(lost, a - at), max(at, b)
+        return max(lost, end - at)
+
+    def step(self, name):
+        """When a step of the script started."""
+        return next(t for t, step in self.steps if step == name)
+
+    def covered(self, box, start, end):
+        """The longest stretch in which the cover hid at least half of a box, given in thousandths."""
+        left, top, right, bottom = box
+        inside = sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
+                     if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
+        spans = [[at, after] for (at, cover, _), (after, *_) in zip(self.cells, [*self.cells[1:], (self.last,)])
+                 if (cover & inside).bit_count() * 2 >= inside.bit_count()]
+        return longest(joined(clipped(spans, start, end)))
 
     def left_behind(self, app):
         """What Touch Grass still covers once the blocked app is closed, on the home screen and then

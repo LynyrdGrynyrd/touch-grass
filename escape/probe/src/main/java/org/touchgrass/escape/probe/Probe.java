@@ -67,6 +67,7 @@ import java.util.regex.Pattern;
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
  *   A time,running                                    whether the named service runs, 1 or 0
+ *   N time,shows                                      whether the window to close is there, 1 or 0
  *   W time,share                                      how much of the screen, in thousandths, windows of
  *                                                     the watched app cover that take touches
  */
@@ -206,13 +207,7 @@ public final class Probe extends Instrumentation {
             return getContext().getSystemService(WindowManager.class).getMaximumWindowMetrics().getWindowInsets()
                     .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
         }
-        for (String window : visibleWindows()) {
-            Matcher frame = FRAME.matcher(window);
-            if (window.contains(" NavigationBar") && window.contains("package=com.android.systemui ") && frame.find()) {
-                return height - Integer.parseInt(frame.group(2));
-            }
-        }
-        throw new IllegalStateException("No navigation bar");
+        return height - window("NavigationBar").top;
     }
 
     private String script(String name) {
@@ -525,6 +520,7 @@ public final class Probe extends Instrumentation {
                     until(Long.parseLong(app[1]), () -> resumed(app[0], open));
                     break;
                 }
+                case "close": close(rest); break;
                 case "recents": recents(rest); break;
                 case "tapat": tapPercent(rest.split(" ")); break;
                 case "seen": until(Long.parseLong(rest), () -> latest.share[BLOCKED] >= SHOWING); break;
@@ -567,6 +563,34 @@ public final class Probe extends Instrumentation {
         return shell("dumpsys window visible").split("\n  Window #");
     }
 
+    /** Where the window with this title is, or null if there's none. */
+    private Rect window(String title) throws Exception {
+        for (String window : visibleWindows()) {
+            Matcher frame = FRAME.matcher(window);
+            // The line that starts a window ends with its title.
+            if (window.split("\n", 2)[0].contains(" " + title) && frame.find()) return rect(frame);
+        }
+        return null;
+    }
+
+    private static Rect rect(Matcher frame) {
+        return new Rect(Integer.parseInt(frame.group(1)), Integer.parseInt(frame.group(2)),
+                Integer.parseInt(frame.group(3)), Integer.parseInt(frame.group(4)));
+    }
+
+    /** Close one of Android's dialogs about an app with its last button. That sits a bit above the edge. */
+    private void close(String title) throws Exception {
+        float density = getContext().getResources().getDisplayMetrics().density;
+        Rect dialog = window(title);
+        write("N " + SystemClock.elapsedRealtime() + ',' + (dialog == null ? 0 : 1));
+        for (int above = 28; dialog != null && above <= 76; above += 12) {
+            tap(dialog.centerX() * 1000 / width, (int) (dialog.bottom - above * density) * 1000 / height);
+            SystemClock.sleep(600);
+            dialog = window(title);
+        }
+        write("N " + SystemClock.elapsedRealtime() + ',' + (dialog == null ? 0 : 1));
+    }
+
     /** Note every 200 ms how much of the screen an app's touchable windows cover. */
     private void watchWindows(String app, long length) throws Exception {
         long until = SystemClock.elapsedRealtime() + length;
@@ -581,8 +605,7 @@ public final class Probe extends Instrumentation {
                 boolean untouchable = window.contains("NOT_TOUCHABLE") || number.find()
                         && (Long.parseLong(number.group(1), 16) & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
                 if (!window.contains("package=" + app + " ") || untouchable || !found.find()) continue;
-                covered.op(new Rect(Integer.parseInt(found.group(1)), Integer.parseInt(found.group(2)),
-                        Integer.parseInt(found.group(3)), Integer.parseInt(found.group(4))), Region.Op.UNION);
+                covered.op(rect(found), Region.Op.UNION);
             }
             covered.op(new Rect(0, 0, width, height), Region.Op.INTERSECT);
             long area = 0;

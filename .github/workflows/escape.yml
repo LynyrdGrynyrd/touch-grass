@@ -86,7 +86,7 @@ jobs:
                           for build in builds for group in groups for api in images)
 
           escapes = ["reopen", "split", "pip", "floating"]
-          others = ["chat_head --allow", "return", "allowed", "website", "clock", "restart", "update"]
+          others = ["dialogs", "chat_head --allow", "return", "allowed", "website", "clock", "restart", "update"]
           some = ["29", "34", "37.0"]
           add(["new"], escapes)
           add(["new"], ["own_screen"], some)

@@ -42,6 +42,10 @@
             android:exported="true" />
 
         <receiver
+            android:name=".Modal"
+            android:exported="true" />
+
+        <receiver
             android:name=".Poster"
             android:exported="true" />
     </application>

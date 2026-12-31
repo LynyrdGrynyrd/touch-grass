@@ -35,7 +35,7 @@ POSTER = "org.touchgrass.escape.targets.Poster"
 EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activity services {TG}",
             f"dumpsys activity exit-info {TG}", "dumpsys accessibility", "dumpsys window",
             "settings get secure enabled_accessibility_services",
-            *(f"run-as {TG} cat {file}" for file in (
+            *(f"su 0 cat /data/data/{TG}/{file}" for file in (
                 "files/guardian_debug.log", "shared_prefs/guardian_prefs.xml", "shared_prefs/boot_clock.xml"))]
 
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
@@ -366,7 +366,9 @@ class TouchGrass:
                  f'<string name="app_state">{xml(json.dumps(state), {chr(34): "&quot;"})}</string>\n'
                  '<boolean name="has_seen_onboarding" value="true" />\n'
                  '<boolean name="initial_permissions_granted" value="true" />\n</map>\n')
-        write = "mkdir -p shared_prefs && cat > shared_prefs/guardian_prefs.xml"
+        # A backup is there if the app was stopped while saving. Android would take that one instead.
+        write = ("mkdir -p shared_prefs && rm -f shared_prefs/guardian_prefs.xml.bak "
+                 "&& cat > shared_prefs/guardian_prefs.xml")
         if self.debuggable:
             device.sh(f"run-as {TG} sh -c '{write}'", stdin=prefs)
         else:
@@ -851,6 +853,20 @@ def update(rig, name):
     return device.probe(name, 11_000, ["wait 500", "mark", OPEN])
 
 
+def killed_twice(rig, name):
+    """Touch Grass crashes while the blocked app opens, and once more when it blocks again."""
+    crash, reopen = f"sh am crash {TG}", [OPEN, "seen 3000", "gone 500"]
+    # The rest is for a first recovery that takes long. With focus off nothing blocks, so no crash comes.
+    timeline = rig.device.probe(name, 215_000 if rig.focused else 20_000, [
+        "wait 500", "mark", *reopen, OPEN, crash, *reopen * 3, OPEN, crash, "loop", *reopen])
+    crashes = [at for at, step in timeline.steps if step == crash]
+    if len(crashes) == 2:
+        timeline.end = min(timeline.end, crashes[1] + 90_000)
+    timeline.under = {"after_crash_ms": [timeline.longest_use(BLOCKED, start, end)
+                                         for start, end in zip(crashes, [*crashes[1:], timeline.end])]}
+    return timeline
+
+
 def attempt(work):
     try:
         return work()
@@ -932,6 +948,9 @@ ROUTES = {
     "clock_schedule": Route(clock("schedule"), own_state=True, ends=True, note=CLOCK),
     "restart": Route(restart, own_state=True, ends=True,
                      note=CLOCK + " Timed once the phone is back on its home screen."),
+    "killed_twice": Route(killed_twice, own_state=True, steady=False,
+                          note="Touch Grass is crashed on purpose, and again once it blocks again. "
+                               "Timed until 90 s after the second crash."),
     "update": Route(update, own_state=True, steady=False,
                     note="Timed 10 s after the update. Nobody opens Touch Grass."),
 }
@@ -949,6 +968,7 @@ GROUPS = {
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
+    "killed": ["killed_twice"],
 }
 
 
@@ -1028,7 +1048,7 @@ class Rig:
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
-        if self.device.evidence and (key == "restart" or run["longest_ms"] >= LASTING_MS
+        if self.device.evidence and (key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS
                                      or route.ends and late(run)):
             self.app.explain(f"{name}-after")
         if route.own_state:
@@ -1137,6 +1157,9 @@ def verdict(route, control, runs):
                      else f"Blocking stopped for {LASTING_MS // 1000} s or longer before the real end.")
         notes.append("Usable again after the real end, by run: " + ", ".join(
             "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
+    if "after_crash_ms" in control:
+        notes.append("Longest use after each crash, by run: " + ", ".join(
+            " and ".join(f"{ms} ms" for ms in run["after_crash_ms"]) for run in runs) + ".")
     if not route.steady and not all(all(run["service"]) for run in runs):
         notes.append("The accessibility service was off in at least one run.")
     unopened = [str(n) for n, run in enumerate(runs, 1) if not run["opened"]]

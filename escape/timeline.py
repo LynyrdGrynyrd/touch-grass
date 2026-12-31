@@ -224,6 +224,10 @@ class Timeline:
             "touched_ms": sum(b - a for a, b in clipped(taken, *top)),
         }
 
+    def longest_use(self, app, start, end):
+        """The longest use that surely happened between two moments."""
+        return longest(merged(clipped(self.visible(lambda f: f.blocked)[0] + self.touched(app)[0], start, end)))
+
     def states(self, app):
         """When the app went on or off the screen, by its own log: whole, as a card in Recents, in
         picture-in-picture or None.

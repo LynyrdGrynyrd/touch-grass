@@ -102,6 +102,8 @@ jobs:
               add(["new"], ["restart"], ["34"], copy)
           add(["new"], escapes)
           add(["new"], ["own_screen"], some)
+          add(["new", "old"], ["killed"], ["29", "34", "36", "37.0"])
+          add(["new-release"], ["restart"], ["34", "37.0"])
           released = ["reopen", "split", "pip", "own_screen"]
           add(["new-release"], released, some)
           add(["attached-release"], ["reopen", "pip"], some)

@@ -55,4 +55,12 @@ class ScheduleSummaryTest {
         assertEquals(ScheduleState.DEACTIVATED, scheduleStateAt(s, paused, morning))
         assertEquals(ScheduleState.NONE, scheduleStateAt(s, active, ScheduleClock.Moment(1, 420)))
     }
+
+    @Test fun `a session the clock moved outside its hours still counts as active`() {
+        val s = schedule(day = 7, startHour = 22, endHour = 7)
+        val held = AppState(activeSchedules = setOf(s.id), heldScheduleEnds = mapOf(s.id to 1L))
+        val noon = ScheduleClock.Moment(3, 720)
+        assertEquals(ScheduleState.ACTIVE, scheduleStateAt(s, held, noon))
+        assertEquals(ScheduleState.NONE, scheduleStateAt(s, held.copy(activeSchedules = emptySet()), noon))
+    }
 }

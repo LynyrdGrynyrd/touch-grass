@@ -66,11 +66,14 @@ object SchedulePlan {
         val old = state.schedules.associateBy { it.id }
         val skipped = state.skippedScheduleStarts.toMutableMap()
         val handled = state.scheduleLastStartedAt.toMutableMap()
+        val held = state.heldScheduleEnds.toMutableMap()
         val moment = ScheduleClock.momentOf(now, zone)
         for (schedule in schedules) {
             val id = schedule.id
             val previous = old[id]
             if (previous == schedule) continue
+            // New hours replace an end held from the old ones.
+            if (previous?.timeSlot != schedule.timeSlot) held.remove(id)
             val dates = skipped.remove(id)
             if (dates != null && previous != null && !importing) {
                 val keep = dates.filterTo(mutableSetOf()) {
@@ -85,7 +88,8 @@ object SchedulePlan {
             if (id !in state.activeSchedules && !suspended &&
                 ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay)) handled[id] = now
         }
-        return state.copy(schedules = schedules, scheduleLastStartedAt = handled, skippedScheduleStarts = skipped)
+        return state.copy(schedules = schedules, scheduleLastStartedAt = handled, skippedScheduleStarts = skipped,
+            heldScheduleEnds = held)
     }
 
     /** Next seven local days, including windows still active from before the preview. */
@@ -99,9 +103,10 @@ object SchedulePlan {
             val active = schedule.id in state.activeSchedules && schedule.id !in state.deactivatedSchedules
             val linked = state.modes.any { it.id in schedule.linkedModeIds }
             if (!linked) continue
-            if (active && !schedule.hasEndTime) {
+            val held = ScheduleClock.heldEnd(state, schedule.id)?.takeIf { active }
+            if (active && (!schedule.hasEndTime || held != null)) {
                 state.scheduleLastStartedAt[schedule.id]?.takeIf { it <= now }?.let {
-                    windows += Window(schedule, it, null, skipped = false)
+                    windows += Window(schedule, it, held, skipped = false)
                 }
             }
             for (offset in -1L..7L) {
@@ -112,7 +117,7 @@ object SchedulePlan {
                 val end = if (schedule.hasEndTime) ScheduleClock.onDate(
                     if (slot.isOvernight) date.plusDays(1) else date, slot.endMinuteOfDay, zone
                 ) else null
-                if (start <= now && (!active || end == null || end <= now)) continue
+                if (start <= now && (!active || held != null || end == null || end <= now)) continue
                 windows += Window(schedule, start, end, start > now && date.toEpochDay() in dates)
             }
         }

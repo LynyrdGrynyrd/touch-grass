@@ -90,6 +90,15 @@ class FocusMonitoringTest {
         awake.cancelAndJoin()
     }
 
+    @Test fun `a schedule held through a clock change wakes at its real end`() = runTest {
+        val state = MutableStateFlow(AppState(heldScheduleEnds = mapOf("s1" to 3_000L)))
+        val checks = mutableListOf<Long>()
+        val job = launch { watchFocusDeadlines(state, { currentTime }) { checks.add(currentTime) } }
+        advanceTimeBy(60_000)
+        assertEquals(listOf(0L, 3_000L), checks)
+        job.cancelAndJoin()
+    }
+
     @Test fun `overnight schedule only wakes at its start and next morning end`() = runTest {
         val origin = Calendar.getInstance().apply {
             clear()

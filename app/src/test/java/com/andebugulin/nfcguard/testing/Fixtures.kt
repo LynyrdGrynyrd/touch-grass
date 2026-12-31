@@ -1,24 +1,27 @@
 package com.andebugulin.nfcguard.testing
 
+import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.data.AppStateRepository
+import com.andebugulin.nfcguard.data.DeviceClock
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import android.os.Bundle
-import android.content.pm.PackageInfo
-import android.content.pm.ApplicationInfo
-import android.content.IntentFilter
-import android.content.Intent
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.graphics.Rect
 import android.graphics.Region
 import android.os.Build
+import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityRecord
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.test.core.app.ApplicationProvider
+import java.util.TimeZone
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
@@ -36,15 +39,31 @@ import org.robolectric.util.ReflectionHelpers
 /**
  * Both view model repositories are process-wide singletons. Robolectric hands each test a
  * fresh Application, so a stale INSTANCE would keep a dead Context and leak
- * state between tests. Clear it in @Before.
+ * state between tests. Clear it in @Before. The clock runs steadily until a test
+ * changes it: Robolectric's own elapsed time does not follow the wall clock.
  */
 fun resetAppStateRepository() {
+    setDeviceClock()
     for (repository in listOf(AppStateRepository::class.java, StatsRepository::class.java)) {
         val field = repository.getDeclaredField("INSTANCE")
         field.isAccessible = true
         field.set(null, null)
     }
 }
+
+/**
+ * The clock the app sees. App code reads the JVM's wall clock, which a test cannot
+ * change, so [ahead] says how far that clock is from the true one: write state with
+ * one value, then change it to move the clock.
+ */
+fun setDeviceClock(ahead: Long = 0, boot: Int = 1, bootedAt: Long = FIRST_BOOT, networkTime: Boolean = false) {
+    DeviceClock.read = {
+        val real = System.currentTimeMillis()
+        ClockReading(boot, elapsed = real - bootedAt, wall = real + ahead,
+            TimeZone.getDefault().id, if (networkTime) real else null)
+    }
+}
+val FIRST_BOOT = System.currentTimeMillis() - 60 * 60_000L
 
 /**
  * `ForegroundDetectorService.isRunning` is `private set`, so tests that need

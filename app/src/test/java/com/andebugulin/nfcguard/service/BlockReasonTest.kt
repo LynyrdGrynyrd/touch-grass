@@ -49,6 +49,13 @@ class BlockReasonTest {
             blockReason(timed, app, now, zone = utc)?.causes?.last())
     }
 
+    @Test fun aScheduleHeldThroughAClockChangeShowsItsRealEnd() {
+        val end = now + 9 * 3_600_000L
+        val held = state.copy(heldScheduleEnds = mapOf(bedtime.id to end - 200))
+        assertEquals(BlockReason.Cause("Wind down", endsAt = end, scheduled = true),
+            blockReason(held, app, now, zone = utc)?.causes?.last())
+    }
+
     @Test fun matchingHoursAloneNeverGiveAnUntimedModeADeadline() {
         val unstarted = state.copy(activeSchedules = emptySet())
         assertNull(blockReason(unstarted, app, now, zone = utc)?.causes?.last()?.endsAt)

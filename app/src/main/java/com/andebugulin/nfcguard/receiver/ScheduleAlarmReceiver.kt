@@ -52,7 +52,7 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                 // the slot still present in the current plan.
                 alarm.slot(AppStateRepository.getInstance(context).current)?.let { alarm.schedule(context, it) }
             }
-            TimedAlarms.DEACTIVATE, TimedAlarms.REACTIVATE -> {
+            TimedAlarms.DEACTIVATE, TimedAlarms.REACTIVATE, TimedAlarms.END_SCHEDULE -> {
                 if (intent.getStringExtra(TimedAlarms.MODE_ID) == null) return
                 // An alarm may already be in flight when the timer is cancelled
                 // or extended. Treat delivery only as a prompt to check deadlines.
@@ -150,6 +150,8 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
         /** Old alarms carry only a weekday, or a weekday and local start date. */
         fun dueStartDay(state: AppState, startDay: Long?, triggerAt: Long?, now: Long): Long? {
             val slot = slot(state) ?: return null
+            // After a clock change this session has its own alarm.
+            if (scheduleId in state.heldScheduleEnds) return null
             val zone = TimeZone.getDefault()
             val today = ScheduleClock.localDate(now, zone)
             val date = today.minusDays(Math.floorMod(today.dayOfWeek.value - day, 7).toLong())
@@ -222,11 +224,12 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
          * schedule transitions in a single repository update. HyperOS and
          * similar drop an app's alarms when they kill it, so the alarms alone
          * are not enough; callers run this whenever the app gets a chance
-         * to. Cheap when there is nothing to do: one read of the current
-         * state, no write.
+         * to. Cheap when there is nothing to do: one read of the clock and the
+         * current state, no write.
          */
         fun catchUpMissedTransitions(context: Context) {
             val repo = AppStateRepository.getInstance(context)
+            runBlocking { repo.followClock() }
             val now = System.currentTimeMillis()
             val moment = ScheduleClock.momentOf(now)
 

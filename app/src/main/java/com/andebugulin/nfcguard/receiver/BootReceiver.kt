@@ -14,8 +14,11 @@ class BootReceiver : BroadcastReceiver() {
         AppLogger.init(context)
         try {
             when (intent.action) {
-                Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
+                // A new time zone also changes every end time on display.
+                Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED ->
                     StateSyncer.restoreMonitoring(context)
+                // Every pending alarm was set for a time on the old clock.
+                Intent.ACTION_TIME_CHANGED -> StateSyncer.refreshAlarms(context)
                 AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                     // Android sends this on grant only. Access may already have changed again.
                     if (Build.VERSION.SDK_INT < 31 ||

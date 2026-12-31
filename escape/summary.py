@@ -62,6 +62,9 @@ def main():
         missed = [f"{first['route']} on {first['image']}" for seconds, first in blocks if seconds is None]
         print(f"\nBuild {build}: after focus was turned on, the first app opened wasn't blocked within 20 s in "
               f"{len(missed)} of {len(blocks)} starts{': ' + ', '.join(missed) if missed else ''}.")
+    dialogs = [title for group in files for title in group[0]["dialogs_closed"]]
+    print(f"\nA dialog about a hanging or crashed app was open before the first start {len(dialogs)} times in "
+          f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
     for result in results:
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "

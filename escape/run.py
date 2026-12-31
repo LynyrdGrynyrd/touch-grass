@@ -62,6 +62,7 @@ class Device:
         self.restarts = 0
         # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
         self.first_blocks = []
+        self.dialogs = []  # Android's dialogs about hanging or crashed apps that were open before the first start.
         self.api = int(self.sh("getprop ro.build.version.sdk"))
 
     def run(self, *args, stdin=None, timeout=60, check=True, binary=False):
@@ -172,6 +173,29 @@ class Device:
         while float(self.sh("cat /proc/loadavg").split()[0]) > 5 and time.monotonic() < end:
             time.sleep(5)
         self.up()
+
+    def close_dialogs(self):
+        """Close what Android still says about apps that hung or crashed while it booted.
+
+        While such a dialog is open, accessibility services don't hear of any window below it."""
+        for _ in range(5):
+            found = re.search(r"Window\{\S+ u0 (Application (?:Not Responding|Error): [^}]+)\}",
+                              self.sh("dumpsys window windows"))
+            if not found:
+                return
+            self.dialogs.append(found[1])
+            print("Closing a dialog:", found[1], flush=True)
+            (self.out / f"dialog-{len(self.dialogs)}.png").write_bytes(
+                self.run("exec-out", "screencap", "-p", binary=True))
+            screen = self.sh("uiautomator dump /sdcard/dialog.xml >&2; cat /sdcard/dialog.xml", check=False)
+            for button in ("wait", "close"):
+                at = re.search(rf'"android:id/aerr_{button}"[^>]* bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', screen)
+                if at:
+                    left, top, right, bottom = map(int, at.groups())
+                    self.sh(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+                    break
+            time.sleep(2)
+        raise RigError(f"This dialog doesn't close: {found[1]}")
 
     def install(self, apk):
         try:
@@ -346,7 +370,8 @@ class TouchGrass:
         (self.device.out / f"{name}.log").write_text("\n".join([
             self.device.sh("settings get secure enabled_accessibility_services", check=False),
             self.device.sh(f"dumpsys activity services {TG}", check=False),
-            self.device.sh("dumpsys accessibility", check=False)[:20_000],
+            self.device.sh("dumpsys accessibility", check=False),
+            self.device.sh("dumpsys window", check=False),
             self.device.sh("logcat -d -b crash -t 200", check=False),
             self.device.sh("logcat -d", check=False)]))
 
@@ -1045,6 +1070,7 @@ def main():
         "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
         "accessibility": app.accessibility, "block_mode": "allow" if args.allow else "block"})
 
+    device.close_dialogs()
     rig.before = args.before
     keys, outcomes = GROUPS[args.group], {}
     if args.clips:
@@ -1072,7 +1098,8 @@ def main():
         if isinstance(outcome, RigError) else rig.result(key, *outcome)
         for key, outcome in outcomes.items()]
     for result in results:
-        result["android_restarts"], result["first_blocks_s"] = device.restarts, device.first_blocks
+        result |= {"android_restarts": device.restarts, "first_blocks_s": device.first_blocks,
+                   "dialogs_closed": device.dialogs}
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
     (args.out / f"{args.build}-{args.image}-{args.group}{variant}.json").write_text(json.dumps(results, indent=1))
     for result in results:

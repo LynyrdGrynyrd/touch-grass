@@ -6,8 +6,8 @@ import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.testing.setDetectorState
+import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,13 +20,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowToast
 
 /**
- * `ForceCloseEnforcer`'s cooldown is the whole point of the class, and it is
- * pure bookkeeping over `block`/`onAllowed` — so it is JVM-testable, which
- * TESTS.md assumed it was not ("needs a device test that can observe the
- * launcher coming forward"). Observing the launcher is not necessary: the HOME
+ * When HOME is sent and when it is held back is pure bookkeeping over
+ * `block`/`onAllowed`. Observing the launcher is not necessary: the HOME
  * *intent* is the observable, and with `ForegroundDetectorService.isRunning`
  * false the accessibility path is skipped, making the fallback deterministic.
  *
@@ -40,7 +39,6 @@ class ForceCloseEnforcerTest {
     private lateinit var enforcer: ForceCloseEnforcer
 
     private val blocked = "com.example.social"
-    private val launcher = "com.example.launcher"
 
     @Before fun setUp() {
         // No accessibility service in a JVM test, so forceClose takes the
@@ -68,8 +66,7 @@ class ForceCloseEnforcerTest {
     }
 
     private fun block(pkg: String) = runBlocking { enforcer.block(pkg) }
-    private fun allow(pkg: String, isLauncher: Boolean = false) =
-        runBlocking { enforcer.onAllowed(pkg, isLauncher) }
+    private fun gone() = runBlocking { enforcer.onAllowed() }
 
     @Test @Config(sdk = [34])
     fun `Android 14 requests Home without trying to stop another package`() {
@@ -91,7 +88,7 @@ class ForceCloseEnforcerTest {
         )
     }
 
-    @Test fun `failed HOME cannot confirm or show a success toast during cooldown`() {
+    @Test fun `failed HOME cannot confirm or show a success toast while it settles`() {
         var attempts = 0
         enforcer = ForceCloseEnforcer(object : ContextWrapper(app) {
             override fun startActivity(intent: Intent) {
@@ -105,7 +102,7 @@ class ForceCloseEnforcerTest {
         assertTrue(forceCloses().isEmpty())
         assertEquals(null, ShadowToast.getTextOfLatestToast())
 
-        allow("example.notes")
+        gone()
         assertTrue(block(blocked))
         assertTrue(block(blocked))
         assertEquals(2, attempts)
@@ -118,67 +115,43 @@ class ForceCloseEnforcerTest {
         assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome("com.example.other"))
     }
 
-    @Test fun `a repeat tick for the same app inside the cooldown is suppressed`() {
+    @Test fun `HOME is not repeated while the last one is still at work`() {
         block(blocked)
         assertEquals(1, forceCloses().size)
+        assertEquals(500L, enforcer.settling())
 
-        // Accessibility events lag 3-4s, so the detector keeps reporting the
-        // blocked app. Re-sending HOME each tick would spam the user.
+        ShadowSystemClock.advanceBy(Duration.ofMillis(499))
         block(blocked)
+        assertEquals(0, forceCloses().size)
+        assertEquals(1, enforcer.tries)
+
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        assertEquals(0L, enforcer.settling())
         block(blocked)
-        assertEquals("cooldown should swallow these", 0, forceCloses().size)
+        assertEquals("the app is still there, so HOME did not work", 1, forceCloses().size)
+        assertEquals(2, enforcer.tries)
     }
 
-    @Test fun `a different app is closed immediately, not held off by the cooldown`() {
+    @Test fun `a different app is closed immediately`() {
         block(blocked)
         assertEquals(1, forceCloses().size)
 
         block("com.example.other")
         assertEquals(1, forceCloses().size)
+        assertEquals(1, enforcer.tries)
     }
 
-    @Test fun `landing in a real app clears the cooldown`() {
-        block(blocked)
-        forceCloses()
-
-        allow("com.example.notes")
-
-        block(blocked)
-        assertEquals(
-            "after the user reached a real app, a fresh block must act",
-            1, forceCloses().size
-        )
-    }
-
-    @Test fun `passing through the launcher does not clear the cooldown`() {
-        block(blocked)
-        forceCloses()
-
-        // The launcher is the transient state during the HOME animation. Clearing
-        // the cooldown here means the next stale accessibility event for the
-        // blocked app ejects the user out of whatever they open next.
-        allow(launcher, isLauncher = true)
-
-        block(blocked)
-        assertEquals(0, forceCloses().size)
-    }
-
-    @Test fun `passing through a critical system app does not clear the cooldown`() {
-        block(blocked)
-        forceCloses()
-
-        val critical = BlockDecider.CRITICAL_SYSTEM_APPS.first()
-        allow(critical)
-
-        block(blocked)
-        assertEquals(
-            "a dialer or Settings detour is not the user settling into an app",
-            0, forceCloses().size
-        )
+    @Test fun `reopening an app that had gone is met with HOME at once`() {
+        repeat(3) {
+            block(blocked)
+            assertEquals(1, forceCloses().size)
+            assertEquals(1, enforcer.tries)
+            gone()
+        }
     }
 
     @Test fun `onAllowed before anything was blocked is a no-op`() {
-        allow("com.example.notes")
+        gone()
         assertEquals(0, forceCloses().size)
     }
 }

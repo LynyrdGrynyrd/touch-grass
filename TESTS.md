@@ -152,7 +152,7 @@ HTML reports: `domain/build/reports/tests/test/index.html`,
 | `:app` data | 971 | Robolectric | **covered** (41 tests) |
 | `:app` sync | 243 | Robolectric | **covered** (10 tests) |
 | `:app` receiver | 474 | Robolectric | **covered** (10 tests) |
-| `:app` service | 1,244 | Robolectric | **covered** (47 tests) |
+| `:app` service | 2,716 | Robolectric | **covered** (149 tests) |
 | `:app` viewmodel | 473 | Robolectric | **covered** (18 tests) |
 | `:app` Compose screens | 7,699 | Robolectric + Compose | **covered** (116 tests) |
 | `:app` widget | 308 | Robolectric | **covered** (16 tests) |
@@ -170,7 +170,9 @@ what keeps these tests fast and deterministic.
 | `NfcUnlockLogicTest` | 25 | `computePendingUnlock`, `applyUnlock`, `applyReactivation` |
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
-| `BlockDeciderTest` | 12 | critical-app / launcher / polarity decisions |
+| `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
+| `WindowPlanTest` | 33 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `SiteRulesTest` | 22 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
 
@@ -200,12 +202,14 @@ self-chaining, boot restore, service-restart re-sync.
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `ForegroundAppDetectorTest` | 8 | all three strategies, priority order, and the "load-bearing" resume-after-pause timestamp comparison |
-| `ForceCloseEnforcerTest` | 8 | the 3-second cooldown and exactly what resets it |
-| `BlockerServiceTickTest` | 13 | one tick: which enforcer acts, the allow path, and the gates before it |
-| `BlockerServiceLifecycleTest` | 11 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
-| `BlockerServiceScreenGateTest` | 4 | enforcement gated on interactive + unlocked |
-| `ForegroundDetectorServiceTest` | 3 | accessibility reconnect restores blocking |
+| `WindowEnforcerTest` | 16 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
+| `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
+| `BlockerServiceTickTest` | 35 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
+| `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
+| `ForegroundDetectorServiceTest` | 5 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
 listed here as effectively untestable on the grounds that starting the service
@@ -222,39 +226,42 @@ the restart-on-death guard in both directions: swiping the task away with a
 mode active schedules the service back, and with nothing active it does not
 resurrect itself.
 
-`BlockerServiceTickTest` covers one tick of the monitoring loop — the wiring
-between detector, decider and enforcers. The decision is `BlockDecider`'s and
-each enforcer is covered alone; what only lives here is the branch CLAUDE.md
-calls out: which enforcer acts is chosen per tick from
-`ForegroundDetectorService.isRunning`, exactly one of them may act (overlay and
-accessibility race badly — on Samsung the overlay's appearance kills the
-accessibility service), and on the allow path *both* `onAllowed` hooks fire so
-whichever enforcer is not in charge can still clean up after itself.
+### How a blocked app is found and stopped
 
-Two mechanics it needs, both worth knowing before writing anything similar:
+With accessibility connected, `WindowEnforcer` reads the list of open windows,
+asks `WindowPlanner` what to do, puts covers up and only then goes Home. All of
+it happens in one step on the main thread, so HOME always answers what is on
+screen now and an old event cannot throw anyone out of the next app. Window
+events ask for a look at once. The 5-second check is a backstop. Android calls the
+covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
 
-- **Do not go through `onStartCommand`.** It starts the real 500ms loop, whose
-  ticks race the ones a test drives — and the loop never ends, so it keeps the
-  test JVM alive after the suite finishes. Create the service and set its
-  config fields directly; the extras parsing is `BlockerServiceLifecycleTest`'s
-  job.
-- **Raising the overlay deadlocks under Robolectric.** `showSafe` dispatches to
-  `Dispatchers.Main`, which a paused looper cannot drain while the test thread
-  is blocked — the same hazard as the instrumented overlay tests. The tick
-  helper therefore runs on a worker with a five-second deadline, so a
-  regression is a named failure rather than a hung build, and the overlay is
-  marked already-showing before the overlay-branch test so `showSafe` takes its
-  early return. The overlay actually appearing stays covered on device.
+Without accessibility, `BlockerService` reads usage events every 200 ms and covers
+the whole screen, or goes Home when an allowed app shares it. It cannot see
+picture-in-picture windows there.
+
+`BlockerServiceTickTest` covers one check of the monitoring loop. The plan is
+`WindowPlanner`'s and each enforcer is covered alone. What only lives here is
+which of them acts, chosen on every check from `ForegroundDetectorService`. Exactly
+one may act: overlay and accessibility race badly, and on Samsung the overlay's
+appearance kills the accessibility service. When nothing is blocked *both*
+`onAllowed` hooks fire, so whichever enforcer is not in charge can still clean up
+after itself.
+
+Three mechanics worth knowing before writing anything similar:
+
+- **Stop the real loop first.** `onStartCommand` starts it, and its checks race the
+  ones a test drives. The `service()` helper cancels the loop's jobs.
+- **Windows are read and covered on `Dispatchers.Main`.** A paused looper cannot
+  drain that while the test thread is blocked. The `tick` helper runs the check on a
+  worker while the test thread idles the main looper, with a five-second deadline.
+- **Robolectric knows no window regions.** `openWindow()` in `Fixtures.kt` sets one
+  through reflection on API 30+.
 
 `ForceCloseEnforcer` was previously listed as device-only ("needs a device test
 that can observe the launcher coming forward"). Observing the launcher is not
 necessary: the HOME **intent** is the observable, and with
 `ForegroundDetectorService.isRunning` forced false the accessibility path is
-skipped and the documented Intent fallback runs deterministically. That makes
-the cooldown rules testable on the JVM — including the two that are easy to get
-wrong, and which the KDoc calls out: passing through the **launcher** or a
-**critical system app** must *not* reset the cooldown, or a stale accessibility
-event ejects the user out of whatever they opened next.
+skipped and the documented Intent fallback runs deterministically.
 
 What stays device-only is whether accessibility's `goHome()` actually moves the
 launcher on a given OEM build.
@@ -292,7 +299,7 @@ orphan tag cleanup, tag↔mode linking, and the NFC unlock round-trip.
 | `ModesScreenTest` | 13 | empty state, listing, both polarities, active badge, delete dialog (incl. naming affected schedules), activation dialog |
 | `UnlockDurationDialogTest` | 7 | uncapped unlock paths, multi-mode selection, the last mode not being deselectable |
 | `NfcTagsScreenTest` | 8 | empty state, listing, unlinked-tag notice, delete dialog |
-| `OnboardingFlowTest` | 11 | the tour, the safety page, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
+| `OnboardingFlowTest` | 19 | the tour, the safety page, the accessibility promise in every language, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
 | `SchedulesScreenTest` | 5 | "create modes first" gate, creation once a mode exists, listing |
 | `ConfigFileTransferTest` | 10 | export/import file I/O and the YAML-vs-JSON heuristic |
 | `LogViewerDialogTest` | 6 | the event log behind a bug report, and the share hand-off |
@@ -384,7 +391,7 @@ entry point, and the device-behaviour suites that answer what the JVM cannot.
 | `ScheduleEditorEndToEndTest` | 22 | building and editing a schedule, per-day times, and the gate on active edits |
 | `TagLimitEndToEndTest` | 11 | where per-tag unlock caps are *set*, and that they bind at unlock |
 | `TagLinkingEndToEndTest` | 8 | the three screens that write `Mode.nfcTagIds` — the mode editor, the tag card's LINK MODES, and a schedule's TAGS shortcut |
-| `DeviceBehaviourTest` | 8 | live `UsageStatsManager` detection, real accessibility binding, the #13 gate against real `PowerManager`/`KeyguardManager`, real SharedPreferences persistence |
+| `DeviceBehaviourTest` | 8 | live `UsageStatsManager` detection, real accessibility binding, a covered window staying in the window list, the #13 gate against real `PowerManager`/`KeyguardManager`, real SharedPreferences persistence |
 | `EnvironmentTest` | 7 | preflight — every grant the suite needs, each failure naming its own `adb` fix |
 | `NfcToggleEndToEndTest` | 1 | Simulated tap on cold launch and a second tap to stop |
 | `NfcTapEndToEndTest` | 6 | simulated taps: register, unlock, wrong tag, cold start |
@@ -656,14 +663,14 @@ pins the default to 34. Tests that care declare their own range.
 
 Not covered, in rough priority order:
 
-1. **Accessibility on each phone.** Automated tests cover HOME dispatch, the
-   cooldown, the passive window flags and the fallback. Verify the actual
-   launcher transition, window token and visibility on each Android build.
+1. **Accessibility on each phone.** Automated tests feed `WindowEnforcer` made-up
+   window lists for split screen, pop-ups, bubbles, picture-in-picture and the lock
+   screen. Which windows a real phone lists, how fast its events arrive and whether
+   a picture-in-picture window closes when asked need checking on each Android build.
 2. **The system share sheet.** `FileProvider` hand-off for bug reports and
    config export — the app's side is covered, the chooser itself is not.
-3. **The monitoring loop's timing.** One tick is covered; the 500ms cadence and
-   the mutex that stops two loops running at once are not — both are about
-   scheduling rather than logic, and testing them means testing `delay`.
+3. **The monitoring loop's timing.** `FocusMonitoringTest` covers waits and wakes on a
+   virtual clock. How long a blocked app stays visible on a phone is not covered.
 4. **The NFC radio and `enableForegroundDispatch`.** Everything downstream of
    the intent is covered; the radio is the platform's.
 
@@ -704,7 +711,8 @@ Use the [field scorecard](docs/phone-pilot.html) and [safety checklist](docs/bet
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 
-- With Accessibility connected, open a blocked nonessential app. Look for one **App blocked** card after HOME and a single lock animation. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
+- With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME, then one **App blocked** card and a single lock animation. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
+- With Accessibility connected, put a blocked test app in split screen, a pop-up window, a bubble and picture-in-picture, and open one over the lock screen. Check that only its own area is covered, the allowed app next to it stays usable and picture-in-picture closes. Reopen a blocked app ten times quickly. Place and receive a call during each.
 - Repeat with Gentle focus. Check **App paused**, then open Touch Grass and verify the visit still requires a deliberate pause. Add an overlapping strict mode and check that the visit invitation disappears. With Accessibility off, confirm the same lock animation on the full blocking panel, its working buttons and a still closed lock with motion off.
 - Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.
 - Scroll the art fully out of view and back. Cover the app, lock the phone, then return. Check for stopped drawing while hidden and a breeze without a new ripple on return. Check the overlay with a long block explanation and 200% text. The screen should time out normally.

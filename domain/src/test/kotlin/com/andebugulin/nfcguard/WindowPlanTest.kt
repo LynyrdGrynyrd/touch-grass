@@ -1,0 +1,305 @@
+package com.andebugulin.nfcguard
+
+import com.andebugulin.nfcguard.ScreenWindow.Kind
+import com.andebugulin.nfcguard.WindowPlan.Cover
+import com.andebugulin.nfcguard.WindowPlan.Home
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WindowPlanTest {
+
+    private val screen = Box(0, 0, 1000, 2000)
+    private val top = Box(0, 0, 1000, 990)
+    private val bottom = Box(0, 1010, 1000, 2000)
+    private val statusBar = window(90, "com.android.systemui", Box(0, 0, 1000, 80), 90, Kind.SYSTEM)
+    private val navigation = window(91, "com.android.systemui", Box(0, 1950, 1000, 2000), 91, Kind.SYSTEM)
+
+    private val blockList = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf("social", "video"))
+    private val allowList = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, setOf("notes", "maps"))
+
+    private fun window(
+        id: Int, app: String?, bounds: Box, layer: Int, kind: Kind = Kind.APP,
+        pip: Boolean = false, focused: Boolean = false, display: Int = 0
+    ) = ScreenWindow(id, app, listOf(bounds), layer, kind, pip, focused, display)
+
+    private fun plan(
+        vararg windows: ScreenWindow,
+        rule: BlockDecider.Rule = blockList,
+        essential: Set<String> = emptySet(),
+        visiting: String? = null,
+        locked: Boolean = false,
+        stuck: Set<Int> = emptySet(),
+        sites: Map<Int, BlockedSite> = emptyMap()
+    ) = WindowPlanner.plan(windows.toList(), rule, screen, setOf("home"), essential,
+        visiting, locked, stuck, sites)
+
+    private fun WindowPlan.covers(x: Int, y: Int, display: Int = 0) = covers.any { cover ->
+        cover.display == display && cover.area.any { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+    }
+
+    private fun assertUntouched(plan: WindowPlan) = assertEquals(WindowPlan(), plan)
+
+    // One app on the screen
+
+    @Test fun `an empty screen needs nothing`() = assertUntouched(plan())
+
+    @Test fun `an allowed app is left alone`() =
+        assertUntouched(plan(window(1, "notes", screen, 1), statusBar, navigation))
+
+    @Test fun `a blocked app is covered between the system bars and sent Home`() {
+        val plan = plan(window(1, "social", screen, 1, focused = true), statusBar, navigation)
+        assertEquals(listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 1950)), leaving = true)), plan.covers)
+        assertEquals(Home(1, "social"), plan.home)
+        assertEquals(listOf("social"), plan.blocked)
+        assertTrue(plan.dismiss.isEmpty())
+    }
+
+    @Test fun `an allow list blocks everything it does not name`() {
+        assertEquals("social", plan(window(1, "social", screen, 1), rule = allowList).home?.app)
+        assertUntouched(plan(window(1, "maps", screen, 1), rule = allowList))
+    }
+
+    @Test fun `a window without a known app is never blocked`() {
+        assertUntouched(plan(window(1, null, screen, 1), rule = allowList))
+        assertUntouched(plan(window(1, null, screen, 1)))
+    }
+
+    @Test fun `home screens and essential apps survive an empty allow list`() {
+        val nothing = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, emptySet())
+        assertUntouched(plan(window(1, "home", screen, 1), rule = nothing))
+        assertUntouched(plan(window(1, "my.dialer", screen, 1), rule = nothing, essential = setOf("my.dialer")))
+        for (app in listOf("com.android.settings", "com.android.server.telecom", "com.samsung.android.incallui",
+            "com.android.phone", "org.touchgrass.nfcguard", "com.google.android.permissioncontroller")) {
+            assertUntouched(plan(window(1, app, screen, 1), rule = nothing))
+        }
+    }
+
+    @Test fun `a call screen over a blocked app stays usable`() {
+        val plan = plan(
+            window(1, "social", screen, 1), window(2, "my.dialer", top, 2),
+            rule = allowList, essential = setOf("my.dialer")
+        )
+        assertNull(plan.home)
+        assertFalse(plan.covers(500, 500))
+        assertTrue(plan.covers(500, 1500))
+    }
+
+    // Opening and closing
+
+    @Test fun `an app growing out of its icon already has the whole screen covered`() {
+        val plan = plan(window(1, "home", screen, 1), window(2, "social", Box(400, 900, 600, 1100), 2), statusBar)
+        assertEquals("social", plan.home?.app)
+        assertTrue(plan.covers(10, 1990))
+        assertFalse(plan.covers(10, 10))
+    }
+
+    @Test fun `the sliver of an app being replaced does not keep the blocked one open`() {
+        val plan = plan(window(1, "notes", screen, 1), window(2, "social", Box(0, 60, 1000, 2000), 2))
+        assertEquals("social", plan.home?.app)
+    }
+
+    @Test fun `once Home has failed only the app itself is covered`() {
+        val popup = Box(100, 300, 700, 1200)
+        val plan = plan(window(1, "home", screen, 1), window(2, "social", popup, 2), stuck = setOf(2))
+        assertNull(plan.home)
+        assertEquals(listOf(Cover(2, "social", 0, listOf(popup))), plan.covers)
+        assertFalse(plan.covers(50, 50))
+        val next = plan(window(1, "video", screen, 1), window(2, "social", popup, 2), stuck = setOf(2))
+        assertEquals(Home(1, "video"), next.home)
+    }
+
+    // Sharing the screen
+
+    @Test fun `split screen covers the blocked half only`() {
+        val divider = window(3, null, Box(0, 990, 1000, 1010), 5, Kind.SYSTEM)
+        val plan = plan(window(1, "social", top, 1), window(2, "notes", bottom, 2, focused = true), divider, statusBar)
+        assertNull(plan.home)
+        assertEquals(listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 990)))), plan.covers)
+        assertFalse(plan.covers(500, 1000))
+    }
+
+    @Test fun `split screen with two blocked apps goes Home`() {
+        val plan = plan(window(1, "social", top, 1), window(2, "video", bottom, 2, focused = true))
+        assertEquals("video", plan.home?.app)
+        assertEquals(listOf("video", "social"), plan.blocked)
+        assertTrue(plan.covers(500, 500) && plan.covers(500, 1500))
+    }
+
+    @Test fun `an app whose name is still unknown counts as sharing`() {
+        val plan = plan(window(1, "social", top, 1), window(2, null, bottom, 2))
+        assertNull(plan.home)
+        assertTrue(plan.covers(500, 500))
+        assertFalse(plan.covers(500, 1500))
+    }
+
+    @Test fun `a blocked pop-up over an allowed app is covered without hiding the app`() {
+        val popup = Box(300, 300, 800, 900)
+        val plan = plan(window(1, "notes", screen, 1), window(2, "social", popup, 2, focused = true))
+        assertNull(plan.home)
+        assertEquals(listOf(popup), plan.covers.single().area)
+    }
+
+    @Test fun `an allowed pop-up over a blocked app keeps its own area`() {
+        val plan = plan(window(1, "social", screen, 1), window(2, "notes", Box(300, 300, 800, 900), 2))
+        assertNull(plan.home)
+        assertFalse(plan.covers(500, 500))
+        for ((x, y) in listOf(500 to 100, 100 to 500, 900 to 500, 500 to 1500)) assertTrue("$x,$y", plan.covers(x, y))
+    }
+
+    @Test fun `overlapping blocked windows are covered once`() {
+        val plan = plan(
+            window(1, "notes", bottom, 1), window(2, "social", Box(0, 0, 600, 600), 2),
+            window(3, "video", Box(300, 300, 900, 900), 3)
+        )
+        assertEquals(2, plan.covers.size)
+        assertEquals(600L * 600 + 600L * 600 - 300L * 300, plan.covers.sumOf { cover -> cover.area.sumOf { it.size } })
+    }
+
+    @Test fun `a blocked window hidden by others needs no cover`() {
+        assertUntouched(plan(window(1, "social", top, 1), window(2, "notes", screen, 2)))
+    }
+
+    // Things that float
+
+    @Test fun `a blocked picture-in-picture window is covered and closed`() {
+        val pip = Box(600, 1500, 960, 1700)
+        val plan = plan(window(1, "notes", screen, 1, focused = true), window(2, "video", pip, 2, pip = true))
+        assertEquals(listOf(2), plan.dismiss)
+        assertEquals(listOf(Cover(2, "video", 0, listOf(pip))), plan.covers)
+        assertNull(plan.home)
+    }
+
+    @Test fun `picture-in-picture over the home screen does not go Home`() {
+        val plan = plan(window(1, "home", screen, 1), window(2, "video", Box(600, 1500, 960, 1700), 2, pip = true))
+        assertNull(plan.home)
+        assertEquals(listOf(2), plan.dismiss)
+        assertFalse(plan.covers(100, 100))
+    }
+
+    @Test fun `the menu over a picture-in-picture window does not protect it`() {
+        val pip = Box(600, 1500, 960, 1700)
+        val menu = window(3, "com.android.systemui", pip, 3, Kind.SYSTEM)
+        assertEquals(listOf(pip), plan(window(2, "video", pip, 2, pip = true), menu).covers.single().area)
+    }
+
+    @Test fun `an allowed picture-in-picture window stays usable and does not keep a blocked app open`() {
+        val pip = Box(600, 1500, 960, 1700)
+        val plan = plan(window(1, "social", screen, 1), window(2, "maps", pip, 2, pip = true))
+        assertEquals("social", plan.home?.app)
+        assertTrue(plan.dismiss.isEmpty())
+        assertFalse(plan.covers(700, 1600))
+    }
+
+    @Test fun `a chat head is covered only when its app is on a block list`() {
+        val head = window(2, "social", Box(900, 500, 1000, 600), 5, Kind.SYSTEM)
+        val plan = plan(window(1, "notes", screen, 1), head)
+        assertEquals(listOf(Box(900, 500, 1000, 600)), plan.covers.single().area)
+        assertNull(plan.home)
+        assertUntouched(plan(window(1, "notes", screen, 1), head, rule = allowList))
+    }
+
+    @Test fun `an open bubble is blocked although the bubble frame lies over it`() {
+        val frame = window(3, "com.android.systemui", screen, 5, Kind.SYSTEM)
+        val plan = plan(window(2, "social", Box(50, 400, 950, 1800), 2, focused = true), frame)
+        assertEquals("social", plan.home?.app)
+        assertTrue(plan.covers(500, 1000))
+    }
+
+    @Test fun `an open notification shade hides the app and is not covered`() {
+        val shade = window(3, "com.android.systemui", screen, 9, Kind.SYSTEM, focused = true)
+        assertUntouched(plan(window(1, "social", screen, 1), shade))
+    }
+
+    @Test fun `the keyboard stays usable`() {
+        val keyboard = window(3, null, Box(0, 1300, 1000, 2000), 8, Kind.KEYBOARD)
+        val plan = plan(window(1, "notes", top, 1), window(2, "social", bottom, 2), keyboard)
+        assertEquals(listOf(Box(0, 1010, 1000, 1300)), plan.covers.single().area)
+        assertUntouched(plan(window(1, "notes", screen, 1), keyboard.copy(app = "social")))
+    }
+
+    @Test fun `our own covers never change the plan`() {
+        val app = window(1, "social", top, 1)
+        val other = window(2, "notes", bottom, 2)
+        val cover = window(7, "org.touchgrass.nfcguard", top, 99, Kind.OWN)
+        assertEquals(plan(app, other), plan(app, other, cover))
+        assertUntouched(plan(cover))
+    }
+
+    // Lock screen, visits, other displays
+
+    @Test fun `over the lock screen a listed app is covered without going Home`() {
+        val plan = plan(window(1, "social", screen, 1), locked = true)
+        assertNull(plan.home)
+        assertEquals(listOf(screen), plan.covers.single().area)
+    }
+
+    @Test fun `an allow list does nothing over the lock screen`() =
+        assertUntouched(plan(window(1, "alarm.clock", screen, 1), rule = allowList, locked = true))
+
+    @Test fun `a visit opens one app and leaves the other covered`() {
+        assertUntouched(plan(window(1, "social", screen, 1), visiting = "social"))
+        val split = plan(window(1, "social", top, 1), window(2, "video", bottom, 2), visiting = "social")
+        assertNull(split.home)
+        assertEquals("video", split.covers.single().app)
+        assertFalse(split.covers(500, 500))
+    }
+
+    @Test fun `each display is judged by its own windows`() {
+        val plan = plan(window(1, "notes", screen, 1), window(2, "social", screen, 1, display = 2))
+        assertNull(plan.home)
+        assertEquals(listOf(Cover(2, "social", 2, listOf(screen))), plan.covers)
+        assertFalse(plan.covers(500, 500))
+    }
+
+    // Blocked sites
+
+    @Test fun `a blocked site is covered below the address bar`() {
+        val bar = Box(0, 80, 1000, 200)
+        val site = BlockedSite("social", "social.example", bar)
+        val plan = plan(window(1, "browser", screen, 1), statusBar, sites = mapOf(1 to site))
+        assertNull(plan.home)
+        assertEquals(listOf("social"), plan.blocked)
+        assertEquals("social.example", plan.covers.single().host)
+        assertFalse(plan.covers(500, 150))
+        assertTrue(plan.covers(500, 1000))
+        assertUntouched(plan(window(1, "browser", screen, 1), sites = mapOf(1 to site), visiting = "social"))
+    }
+
+    @Test fun `a blocked browser goes Home whatever it shows`() {
+        val site = BlockedSite("video", "video.example", Box(0, 0, 1000, 100))
+        val plan = plan(window(1, "social", screen, 1), sites = mapOf(1 to site))
+        assertEquals(listOf("social"), plan.blocked)
+        assertTrue(plan.covers(500, 50))
+    }
+
+    /** Every way to stack three windows: nothing blocked stays in view and nothing allowed is hidden. */
+    @Test fun `no arrangement covers an allowed app or misses a blocked one`() {
+        val apps = listOf("social", "video", "notes", "home", null)
+        val places = listOf(screen, top, bottom, Box(200, 300, 700, 1300), Box(600, 1200, 960, 1500))
+        val choices = apps.flatMap { app -> places.map { app to it } }
+        val points = (25 until 1000 step 150).flatMap { x -> (25 until 2000 step 150).map { x to it } }
+        fun ScreenWindow.at(x: Int, y: Int) =
+            area.any { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
+
+        for (a in choices) for (b in choices) for (c in choices) {
+            val windows = listOf(a, b, c).mapIndexed { i, (app, box) -> window(i, app, box, i) } + statusBar
+            val plan = plan(*windows.toTypedArray())
+            val inFront = points.groupBy { (x, y) -> windows.lastOrNull { it.at(x, y) } }
+            for ((front, visible) in inFront) {
+                if (front == null) continue
+                val covered = visible.count { (x, y) -> plan.covers(x, y) }
+                when {
+                    front.app in blockList.apps -> assertEquals("$windows", visible.size, covered)
+                    // The launcher and an app that is all but gone are covered on the way Home.
+                    plan.home == null -> assertEquals("$windows", 0, covered)
+                    front.kind == Kind.SYSTEM -> assertEquals("$windows", 0, covered)
+                    front.app != "home" -> assertTrue("$windows",
+                        visible.size * 4 < points.count { (x, y) -> front.at(x, y) })
+                }
+            }
+        }
+    }
+}

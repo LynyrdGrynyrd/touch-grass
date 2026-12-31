@@ -159,6 +159,28 @@ class BlockDeciderTest {
         assertEquals(true, "com.android.emergency" in BlockDecider.CRITICAL_SYSTEM_APPS)
     }
 
+    @Test
+    fun criticalSystemApps_includesTheCallScreensOfOtherPhoneMakers() {
+        for (app in listOf("com.samsung.android.dialer", "com.samsung.android.incallui", "com.android.incallui",
+            "com.android.server.telecom", "com.sec.android.emergencylauncher")) {
+            assertEquals(app, true, app in BlockDecider.CRITICAL_SYSTEM_APPS)
+        }
+    }
+
+    // ─── blocks: the rule for one package ───────────────────────────────────
+
+    @Test
+    fun blocks_exemptPackagesWinOverBothKindsOfRule() {
+        val list = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf("my.dialer", "x"))
+        val allow = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, emptySet())
+        for (rule in listOf(list, allow)) {
+            assertEquals(false, BlockDecider.blocks(rule, "my.dialer", exempt = setOf("my.dialer")))
+            assertEquals(false, BlockDecider.blocks(rule, "com.android.settings"))
+            assertEquals(true, BlockDecider.blocks(rule, "x", exempt = setOf("my.dialer")))
+        }
+        assertEquals(false, BlockDecider.blocks(list, "y"))
+    }
+
     // ─── ruleFor: combining active modes ────────────────────────────────────
 
     private fun mode(id: String, blockMode: BlockMode, vararg apps: String) =

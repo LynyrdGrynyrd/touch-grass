@@ -4,6 +4,8 @@ Touch Grass is a locally running Android focus app. It has no account, advertisi
 
 A personal reminder is part of a mode on this phone. Anyone who can see the blocking screen or the recent block card can read it. JSON and YAML configuration exports omit the reminder and include the Gentle focus choice. The app holds the current pause, chosen duration and visit in memory. The duration resets to five minutes for a new visit. The recent block is cleared on lock. Weekly reflections use the existing activity totals and store no written responses.
 
+Accessibility is optional consent, and some phones need it for reliable blocking. With it on, Touch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this. It reads the site's name from the browser's own toolbar, never the page, and skips the bar while you type in it. A web app added to the Home screen has no address bar, so Touch Grass reads its start address from the installed package. The list of sites that belong to each app ships with Touch Grass. Stats still count blocked attempts by app.
+
 When Accessibility sends you Home, a temporary card shows your meadow and whether an app was blocked or paused. It omits app, mode and sticker names and personal reminders. The card receives no touches. Touch Grass recognizes Android Home apps so it can dismiss the card when you switch away from the launcher.
 
 Tap check uses the NFC reader position Android provides when available. When it is missing, Tap check compares the manufacturer and model against a short, bundled list of approximate Galaxy search areas on the phone. The lookup saves nothing and contacts no server. Practice compares sticker IDs in memory. The optional 10-tap check compares both placements against the first readable sticker and counts misses you report. Leaving the test clears its comparison. Practice adds no saved tag, focus session or scan history.
@@ -18,7 +20,7 @@ The optional Your meadow widget shares focus status and a flower count with the 
 
 Android backup and device transfer rules exclude app configuration, stats and legacy diagnostics. New diagnostic events use a bounded in-memory buffer; old on-disk logs from earlier versions may remain until the user clears them. The diagnostic share feature previews a technical summary without tag IDs, app lists, schedule names or raw logs. Sharing a summary or export is a user action; the destination you choose can have its own privacy practices. Tapping GitHub opens an external browser with no diagnostic data in the URL.
 
-Permissions include usage access for foreground app detection, overlay or accessibility for enforcement, NFC for tag reading, foreground service and battery settings for monitoring, notifications, and alarms/reboot support for schedules. The app is a voluntary focus aid, not a security product.
+Permissions include usage access for foreground app detection, accessibility for open windows and blocked sites, overlay or accessibility for enforcement, NFC for tag reading, foreground service and battery settings for monitoring, notifications, and alarms/reboot support for schedules. The app is a voluntary focus aid, not a security product.
 
 Report privacy issues through the Touch Grass repository; please do not attach sensitive config or raw logs.
 

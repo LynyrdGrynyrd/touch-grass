@@ -38,6 +38,7 @@ class BlockerService : Service() {
     private lateinit var foregroundAppDetector: ForegroundAppDetector
     private lateinit var overlayEnforcer: OverlayEnforcer
     private lateinit var forceCloseEnforcer: ForceCloseEnforcer
+    private val phone by lazy { PhonePackages(this) }
     private val feedback = BlockFeedback(this)
     private var blockedApps = setOf<String>()
     private var blockMode = BlockMode.BLOCK_SELECTED
@@ -46,13 +47,15 @@ class BlockerService : Service() {
     private var timedModeDeactivations = mapOf<String, Long>()
     private var timedModeReactivations = mapOf<String, Long>()
     private var modeNames = mapOf<String, String>()
-    private var lastBlockedApp: String? = null
-    private var lastBlockedSeenAt = 0L
+    /** When each blocked app was last in view. Only the worker uses it. */
+    private val blockedSeenAt = HashMap<String, Long>()
+    private var blockedInView = emptySet<String>()
 
     // A repeated set of mode IDs can belong to a *new* tap. Only a check made
     // for the latest service command can acknowledge it to the UI.
     @Volatile private var checkingCommand = -1L
     private val monitor = ForegroundMonitor()
+    private val windowsChanged: () -> Unit = monitor::requestCheck
     private var deadlineJob: Job? = null
 
     private val systemChanges = object : BroadcastReceiver() {
@@ -61,7 +64,8 @@ class BlockerService : Service() {
                 feedback.clear()
                 visits.reset()
                 mutableRecentBlock.value = null
-            }
+                ForegroundDetectorService.windows?.clear()
+            } else phone.forget()
             // Recalculate delays when the wall clock changes, or after the
             // display wakes. The watcher checks overdue timers on startup.
             refreshDeadlines()
@@ -82,6 +86,7 @@ class BlockerService : Service() {
             canShow = { serviceScope.isActive && activeModeIds.isNotEmpty() && isScreenUsable() },
             onTouch = monitor::requestCheck
         )
+        ForegroundDetectorService.onWindowsChanged = windowsChanged
         createNotificationChannel()
         AppLogger.log("SERVICE", "BlockerService CREATED")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -111,7 +116,7 @@ class BlockerService : Service() {
                     visits.reset()
                     mutableEnforcement.value = null
                     AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
-                    true // Retry transient detector errors on the next tick.
+                    SLOW_POLL_MS // Retry transient detector errors.
                 }
             }
         }
@@ -173,9 +178,12 @@ class BlockerService : Service() {
         // loop showed the overlay using stale blocklist data right before this
         // intent was processed. Without this, the overlay flashes for ~400ms
         // and on Samsung devices that flash kills the accessibility service.
+        ForegroundDetectorService.watchWindows(activeModeIds.isNotEmpty())
+        phone.forget()
         if (activeModeIds.isEmpty()) {
             mutableRecentBlock.value = null
             overlayEnforcer.forceHideImmediate()
+            ForegroundDetectorService.windows?.clear()
         } else {
             // Keep the explanation if another mode still blocks this app.
             // Once it is allowed, a later mode must not resurrect an old visit.
@@ -216,12 +224,6 @@ class BlockerService : Service() {
         internal val recentBlock = mutableRecentBlock.asStateFlow()
         private val visits = GentleVisits(android.os.SystemClock::elapsedRealtime)
 
-        // A quick switch can begin and end between the monitor's half-second ticks.
-        // Use accessibility window changes when available so leaving closes a visit.
-        internal fun observedWindow(app: String, ownPackage: String) {
-            visits.allows(app, inTouchGrass = app == ownPackage)
-        }
-
         // Re-read configuration and the latest successful enforcement report at
         // both ends of the pause. A stale panel must never approve another app.
         private fun eligible(context: Context, app: String): Boolean {
@@ -259,6 +261,9 @@ class BlockerService : Service() {
         private const val CHANNEL_ID = "guardian_channel"
         /** Gap after which seeing the same blocked app again is a new attempt. */
         private const val ATTEMPT_GAP_MS = 5_000L
+        /** Usage events have to be asked for. This leaves time to cover an app within half a second. */
+        private const val USAGE_POLL_MS = 200L
+        private const val SLOW_POLL_MS = 500L
         private val mutableRunning = MutableStateFlow(false)
         val running = mutableRunning.asStateFlow()
 
@@ -330,123 +335,143 @@ class BlockerService : Service() {
     internal fun isScreenUsable(): Boolean =
         powerManager.isInteractive && !keyguardManager.isKeyguardLocked
 
-    /** Return true if the next foreground check needs a 500 ms timeout. */
-    internal suspend fun checkCurrentApp(): Boolean {
+    /** What a check found, whichever way it looked. */
+    private class Found(
+        val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long
+    )
+
+    /** Return how long the next check can wait if nothing happens, or null to wait for a request. */
+    internal suspend fun checkCurrentApp(): Long? {
         val command = checkingCommand
-        if (activeModeIds.isEmpty() || !isScreenUsable()) {
-            feedback.clear()
-            visits.reset()
-            // The last-used package may be blocked but there's nothing to
-            // enforce behind the keyguard. Always remove a lingering overlay.
-            mutableEnforcement.value = null
-            mutableRecentBlock.value = null
-            overlayEnforcer.onAllowed(currentApp = "", isLauncher = false)
-            // Keep a fallback for devices that omit USER_PRESENT on unlock.
-            // SCREEN_ON and new commands explicitly wake a suspended worker.
-            return activeModeIds.isNotEmpty() && powerManager.isInteractive
-        }
-
-        val currentApp = foregroundAppDetector.current()
-
-        android.util.Log.v("BLOCKER_SERVICE", "---- Current foreground app: $currentApp")
-
-        if (currentApp == null) {
-            visits.reset()
-            mutableEnforcement.value = null
-            android.util.Log.v("BLOCKER_SERVICE", "------  Could not determine foreground app")
-            return true
-        }
-
         val modes = activeModeIds
         val rule = BlockDecider.Rule(blockMode, blockedApps)
-        val isLauncher = isSystemLauncher(currentApp)
-        val decision = if (currentApp == packageName) BlockDecider.Decision.ALLOW else BlockDecider.decide(
-            currentApp = currentApp,
-            isLauncher = isLauncher,
-            activeModeIds = activeModeIds,
-            blockedApps = blockedApps,
-            blockMode = blockMode
-        )
-        android.util.Log.d("BLOCKER_SERVICE", "---- Decision for $currentApp: $decision (launcher=$isLauncher, mode=$blockMode, inList=${blockedApps.contains(currentApp)})")
-
-        val visiting = visits.allows(currentApp, inTouchGrass = currentApp == packageName)
-        val shouldBlock = decision == BlockDecider.Decision.BLOCK && !visiting
-        var sentHome = false
-        val applied = if (shouldBlock) {
-            // Strategy:
-            //   Accessibility ON  → force-close (HOME + kill). Overlay has
-            //                       bugs with accessibility (stuck-on-home
-            //                       on MIUI, disappearing on Samsung).
-            //   Accessibility OFF → overlay. Force-close needs accessibility
-            //                       for the HOME action.
-            val useForceClose = ForegroundDetectorService.isRunning
-            recordAttemptIfNew(currentApp)
-            AppLogger.log("SERVICE", "BLOCKING: $currentApp (mode=$blockMode, inList=${blockedApps.contains(currentApp)}, forceClose=$useForceClose)")
-            if (useForceClose) {
-                val home = forceCloseEnforcer.sendHome(currentApp)
-                sentHome = home == ForceCloseEnforcer.HomeResult.SENT
-                home != ForceCloseEnforcer.HomeResult.FAILED
-            } else {
-                feedback.clear()
-                overlayEnforcer.block(currentApp, repository.current, Enforcement(modes, rule))
-            }
-        } else {
-            // Both enforcers' onAllowed fire — defense in depth. The cooldown
-            // reset for force-close and the "hide a stale overlay from a
-            // prior fallback" are independent concerns.
-            if (!isLauncher) feedback.clear()
-            forceCloseEnforcer.onAllowed(currentApp, isLauncher)
-            overlayEnforcer.onAllowed(currentApp, isLauncher)
-            true
+        if (modes.isEmpty() || !powerManager.isInteractive) {
+            standDown()
+            return null
         }
-        if (!serviceScope.isActive) return false
+        val locked = keyguardManager.isKeyguardLocked
+        if (locked) standDown()
+        val windows = checkWindows(command, modes, rule, locked)
+        if (locked) {
+            windows?.blocked?.let(::recordAttempts)
+            // Keep a fallback for devices that omit USER_PRESENT on unlock.
+            return windows?.next ?: SLOW_POLL_MS
+        }
+
+        val found = windows ?: checkUsage(modes, rule)
+        if (found == null) {
+            visits.reset()
+            mutableEnforcement.value = null
+            return USAGE_POLL_MS
+        }
+        recordAttempts(found.blocked)
+        val top = found.blocked.firstOrNull()
+        if (top == null) {
+            if (found.otherApp) feedback.clear()
+            forceCloseEnforcer.onAllowed()
+        }
+        // The window list covers apps by itself. An overlay can still be up from before accessibility connected.
+        if (top == null || windows != null) overlayEnforcer.onAllowed()
+        if (!serviceScope.isActive) return null
         // WindowManager can refuse an overlay even with permission. Retry on
-        // the next poll and never acknowledge an action Android rejected.
-        val confirmed = if (applied && isScreenUsable() && modes.isNotEmpty() && modes == activeModeIds &&
+        // the next check and never acknowledge an action Android rejected.
+        val confirmed = if (found.applied && isScreenUsable() && modes == activeModeIds &&
             rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
         ) Enforcement(modes, rule) else null
         synchronized(confirmationLock) {
             if (command == checkingCommand && command == latestCommand && serviceScope.isActive) {
                 mutableEnforcement.value = confirmed
                 if (confirmed == null) mutableRecentBlock.value = null
-                else if (shouldBlock) mutableRecentBlock.value = currentApp
+                else if (top != null) mutableRecentBlock.value = top
             }
         }
         // Only fresh, confirmed HOME actions get a card. Never wait for its UI on this worker.
-        if (sentHome && confirmed != null && command == checkingCommand && command == latestCommand) {
-            val gentle = blockReason(repository.current, currentApp, enforcement = confirmed)?.gentle == true
+        if (top != null && found.sentHome && confirmed != null && command == checkingCommand && command == latestCommand) {
+            val gentle = blockReason(repository.current, top, enforcement = confirmed)?.gentle == true
             feedback.show(gentle) {
                 serviceScope.isActive && command == checkingCommand && command == latestCommand &&
-                    mutableEnforcement.value == confirmed && mutableRecentBlock.value == currentApp &&
+                    mutableEnforcement.value == confirmed && mutableRecentBlock.value == top &&
                     isScreenUsable() && Settings.canDrawOverlays(this)
             }
         }
-        return true
+        return minOf(found.next, visits.remainingVisit() ?: found.next)
+    }
+
+    /** There is nothing to confirm behind the lock screen, and nothing left to explain. */
+    private suspend fun standDown() {
+        feedback.clear()
+        visits.reset()
+        mutableEnforcement.value = null
+        mutableRecentBlock.value = null
+        // The last-used app may be blocked but there's nothing to enforce
+        // behind the keyguard. Always remove a lingering overlay.
+        overlayEnforcer.onAllowed()
+    }
+
+    /** The precise way, with accessibility on. Returns null when Android has no window list for us. */
+    private suspend fun checkWindows(
+        command: Long, modes: Set<String>, rule: BlockDecider.Rule, locked: Boolean
+    ): Found? {
+        if (!ForegroundDetectorService.isRunning) return null
+        val packages = phone.current()
+        return withContext(Dispatchers.Main) {
+            // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
+            if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
+                !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
+            val state = repository.current
+            val look = ForegroundDetectorService.windows?.enforce(
+                rule, packages, locked,
+                visiting = { if (it == null) visits.current() else visits.visiting(it, packageName in it) },
+                reason = { blockReason(state, it, enforcement = Enforcement(modes, rule)) }
+            )
+            look?.run { Found(blocked, applied, sentHome, otherApp, nextLook) }
+        }
+    }
+
+    /** The other way, from usage events. It knows which apps are in front but not where they are. */
+    private suspend fun checkUsage(modes: Set<String>, rule: BlockDecider.Rule): Found? {
+        val packages = phone.current()
+        val inFront = foregroundAppDetector.visible(packages.launchers)
+        if (inFront.isEmpty()) return null
+        val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
+        val blocked = inFront.filter { it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential) }
+        val others = inFront - blocked.toSet() - packages.launchers
+        var sentHome = false
+        val applied = when {
+            blocked.isEmpty() -> true
+            // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
+            // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
+            // stuck-on-home on MIUI, disappearing on Samsung.
+            others.isNotEmpty() || ForegroundDetectorService.isRunning -> {
+                overlayEnforcer.onAllowed()
+                val home = forceCloseEnforcer.sendHome(blocked.first())
+                sentHome = home == ForceCloseEnforcer.HomeResult.SENT && forceCloseEnforcer.tries == 1
+                home != ForceCloseEnforcer.HomeResult.FAILED
+            }
+            else -> {
+                feedback.clear()
+                overlayEnforcer.block(blocked.first(), repository.current, Enforcement(modes, rule))
+            }
+        }
+        return Found(blocked, applied, sentHome, others.isNotEmpty(), USAGE_POLL_MS)
     }
 
     /**
-     * Count one stats attempt per visit to a blocked app, not one per tick.
-     * The same app seen again within [ATTEMPT_GAP_MS] is the same attempt:
-     * that covers the overlay sitting over the app, and the few seconds of
-     * stale detection after force-close sends the user HOME.
+     * Count one stats attempt per visit to a blocked app, not one per check.
+     * An app that stays in view, or is seen again within [ATTEMPT_GAP_MS], is the same attempt:
+     * that covers a cover sitting over the app, and going straight back after HOME.
      */
-    private fun recordAttemptIfNew(packageName: String) {
-        val now = System.currentTimeMillis()
-        if (packageName != lastBlockedApp || now - lastBlockedSeenAt > ATTEMPT_GAP_MS) {
-            StatsRepository.getInstance(this).recordBlockedAttempt(packageName)
+    private fun recordAttempts(blocked: List<String>) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        for (app in blocked) {
+            val seen = blockedSeenAt.put(app, now)
+            if (app !in blockedInView && (seen == null || now - seen > ATTEMPT_GAP_MS)) {
+                AppLogger.log("SERVICE", "BLOCKING: $app (mode=$blockMode)")
+                StatsRepository.getInstance(this).recordBlockedAttempt(app)
+            }
         }
-        lastBlockedApp = packageName
-        lastBlockedSeenAt = now
+        blockedInView = blocked.toSet()
     }
-
-    private fun isSystemLauncher(packageName: String): Boolean {
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_HOME)
-        }
-        val resolveInfos = packageManager.queryIntentActivities(intent, 0)
-        return resolveInfos.any { it.activityInfo.packageName == packageName }
-    }
-
 
     private fun createNotification(): Notification {
         val intent = Intent(this, MainActivity::class.java)
@@ -613,6 +638,11 @@ class BlockerService : Service() {
 
         unregisterReceiver(systemChanges)
         serviceScope.cancel()
+        if (ForegroundDetectorService.onWindowsChanged === windowsChanged) {
+            ForegroundDetectorService.onWindowsChanged = null
+            ForegroundDetectorService.watchWindows(false)
+            ForegroundDetectorService.windows?.clear()
+        }
         feedback.clear()
         overlayEnforcer.onDestroy()
         forceCloseEnforcer.onDestroy()

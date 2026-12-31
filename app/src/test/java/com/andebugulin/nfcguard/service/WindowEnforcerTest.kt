@@ -1,0 +1,341 @@
+package com.andebugulin.nfcguard.service
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Rect
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.BlockDecider
+import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.BlockedSite
+import com.andebugulin.nfcguard.Box
+import com.andebugulin.nfcguard.WindowPlan
+import com.andebugulin.nfcguard.testing.connectAccessibilityService
+import com.andebugulin.nfcguard.testing.grantOverlayPermission
+import com.andebugulin.nfcguard.testing.openWindow
+import com.andebugulin.nfcguard.testing.resetAppStateRepository
+import com.andebugulin.nfcguard.testing.windowEvent
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowWindowManagerImpl
+
+/** Real accessibility service and view classes over a made-up window list. The plan itself is tested in `:domain`. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w400dp-h800dp-mdpi", sdk = [28, 34])
+class WindowEnforcerTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val main = shadowOf(Looper.getMainLooper())
+    private val service by lazy { connectAccessibilityService() }
+    private val enforcer get() = requireNotNull(ForegroundDetectorService.windows)
+
+    private val screen = Rect(0, 0, 400, 800)
+    private val top = Rect(0, 0, 400, 395)
+    private val bottom = Rect(0, 405, 400, 800)
+    private val social = "example.social"
+    private val notes = "example.notes"
+    private val home = "example.home"
+    private var visiting: String? = null
+    private var checks = 0
+
+    @Before fun setUp() {
+        resetAppStateRepository()
+        grantOverlayPermission()
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        service.get()
+        ForegroundDetectorService.onWindowsChanged = { checks++ }
+    }
+
+    @After fun tearDown() {
+        ForegroundDetectorService.onWindowsChanged = null
+        service.destroy()
+    }
+
+    private fun opened(id: Int, app: String) = service.get().onAccessibilityEvent(windowEvent(id, app))
+
+    private fun look(
+        vararg windows: AccessibilityWindowInfo,
+        rule: BlockDecider.Rule = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social)),
+        locked: Boolean = false
+    ): WindowEnforcer.Look? {
+        shadowOf(service.get()).setWindows(windows.toList())
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName)), locked,
+            visiting = { visiting }, reason = { null })
+    }
+
+    private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
+        service.get().getSystemService(WindowManager::class.java)).views.toList()
+
+    private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+
+    private fun homes() = shadowOf(service.get()).globalActionsPerformed
+        .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
+
+    @Test fun `without a window list the caller has to look elsewhere`() {
+        assertNull(look())
+    }
+
+    @Test fun `a blocked app is covered, then sent Home, and the cover waits until it has gone`() {
+        opened(1, social)
+        val first = requireNotNull(look(openWindow(1, screen)))
+        assertEquals(listOf(social), first.blocked)
+        assertTrue(first.applied && first.sentHome)
+        assertEquals(screen, covers().single().bounds())
+        assertEquals(1, homes())
+
+        // HOME is still at work. Nothing is repeated and the same window stays up.
+        val cover = covers().single()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        val second = requireNotNull(look(openWindow(1, screen)))
+        assertFalse(second.sentHome)
+        assertEquals(300L, second.nextLook)
+        assertEquals(1, homes())
+        assertSame(cover, covers().single())
+
+        opened(2, home)
+        val gone = requireNotNull(look(openWindow(2, screen)))
+        assertTrue(gone.blocked.isEmpty() && !gone.otherApp)
+        assertTrue(covers().isEmpty())
+    }
+
+    @Test fun `reopening at once is met with Home at once`() {
+        opened(1, social)
+        opened(2, home)
+        repeat(5) { round ->
+            assertTrue(requireNotNull(look(openWindow(1, screen))).sentHome)
+            assertEquals(round + 1, homes())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            look(openWindow(2, screen))
+        }
+    }
+
+    @Test fun `an allowed app opened right after a block is never sent Home or covered`() {
+        opened(1, social)
+        opened(2, home)
+        opened(3, notes)
+        look(openWindow(1, screen))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        look(openWindow(2, screen))
+        // A late event from the app that has just closed says nothing about what is open.
+        opened(1, social)
+        repeat(10) {
+            val seen = requireNotNull(look(openWindow(3, screen)))
+            assertTrue(seen.otherApp && seen.blocked.isEmpty())
+            assertTrue(covers().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        }
+        assertEquals(1, homes())
+    }
+
+    @Test fun `an app that survives Home is covered in place and leaves the home screen usable`() {
+        opened(1, home)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        repeat(3) { round ->
+            assertEquals(round == 0, requireNotNull(look(openWindow(1, screen), openWindow(2, popup))).sentHome)
+            assertEquals(screen, covers().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        }
+        assertEquals(3, homes())
+        repeat(3) {
+            val stays = requireNotNull(look(openWindow(1, screen), openWindow(2, popup)))
+            assertTrue(stays.applied)
+            assertEquals(popup, covers().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        }
+        assertEquals(3, homes())
+        look(openWindow(1, screen))
+        assertTrue(covers().isEmpty())
+        assertTrue(requireNotNull(look(openWindow(2, screen))).sentHome)
+    }
+
+    @Test fun `split screen covers one half with words and follows the divider`() {
+        opened(1, social)
+        opened(2, notes)
+        val look = requireNotNull(look(openWindow(1, top), openWindow(2, bottom)))
+        assertTrue(look.applied && look.otherApp && !look.sentHome)
+        assertEquals(0, homes())
+        val panel = covers().single()
+        assertTrue(panel is BlockerPanel)
+        assertEquals(top, panel.bounds())
+
+        val larger = Rect(0, 0, 400, 500)
+        look(openWindow(1, larger), openWindow(2, Rect(0, 510, 400, 800)))
+        assertSame(panel, covers().single())
+        assertEquals(larger, panel.bounds())
+    }
+
+    @Test fun `a cover too small for words shows the lock and takes touches`() {
+        opened(1, notes)
+        opened(2, social)
+        look(openWindow(1, screen), openWindow(2, Rect(100, 100, 300, 220)))
+        val view = covers().single()
+        assertTrue(view is CoverView)
+        val params = view.layoutParams as WindowManager.LayoutParams
+        assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, params.type)
+        assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        assertTrue(view.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, 0, 5f, 5f, 0)))
+    }
+
+    @Test fun `an allowed window on top splits the cover and later rejoins it`() {
+        opened(1, social)
+        opened(2, notes)
+        look(openWindow(1, screen), openWindow(2, Rect(100, 200, 300, 400)))
+        assertEquals(4, covers().size)
+        look(openWindow(1, top), openWindow(2, bottom))
+        assertEquals(listOf(top), covers().map { it.bounds() })
+    }
+
+    @Test fun `over the lock screen a listed app is covered and Home is left alone`() {
+        opened(1, social)
+        val look = requireNotNull(look(openWindow(1, screen), locked = true))
+        assertEquals(listOf(social), look.blocked)
+        assertEquals(1, covers().size)
+        assertEquals(0, homes())
+    }
+
+    @Test fun `a gentle visit lifts the cover`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        visiting = social
+        assertTrue(requireNotNull(look(openWindow(1, screen))).blocked.isEmpty())
+        assertTrue(covers().isEmpty())
+    }
+
+    @Test fun `losing the accessibility service takes the covers down`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        val windows = Shadow.extract<ShadowWindowManagerImpl>(service.get().getSystemService(WindowManager::class.java))
+        assertEquals(1, windows.views.size)
+        service.get().onUnbind(null)
+        assertTrue(windows.views.isEmpty())
+        assertNull(ForegroundDetectorService.windows)
+        assertEquals("the worker must look another way now", 2, checks)
+    }
+
+    @Test fun `a refused window is reported and tried again`() {
+        var refuse = true
+        val real = requireNotNull(app.getSystemService(WindowManager::class.java))
+        val added = mutableListOf<View>()
+        val windows = object : WindowManager by real {
+            override fun addView(view: View, params: ViewGroup.LayoutParams) {
+                if (refuse) throw WindowManager.BadTokenException()
+                added += view
+            }
+            override fun removeView(view: View) {
+                added -= view
+            }
+        }
+        val covers = BlockCovers(object : ContextWrapper(app) {
+            override fun getSystemService(name: String): Any? =
+                if (name == Context.WINDOW_SERVICE) windows else super.getSystemService(name)
+        }) {}
+        val cover = listOf(WindowPlan.Cover(1, social, 0, listOf(Box(0, 0, 400, 100))))
+        assertFalse(covers.show(cover) { null })
+        refuse = false
+        assertTrue(covers.show(cover) { null })
+        assertTrue(covers.show(cover) { null })
+        assertEquals(1, added.size)
+        covers.clear()
+        assertTrue(added.isEmpty())
+    }
+
+    // Names Android has not sent
+
+    private fun rootOf(app: String) = AccessibilityNodeInfo.obtain().apply { packageName = app }
+
+    /** Let the question reach the background thread and its answer come back. */
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (!done()) {
+            check(System.nanoTime() < deadline) { "Timed out waiting until $what" }
+            main.idle()
+            Thread.sleep(5)
+        }
+    }
+
+    @Test @Config(sdk = [28]) fun `a window that never said whose it is gets asked, once, after a short wait`() {
+        val window = openWindow(1, screen, root = rootOf(social))
+        val first = requireNotNull(look(window))
+        assertTrue(first.blocked.isEmpty() && first.applied)
+        assertEquals(100L, first.nextLook)
+        assertEquals(0, homes())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        look(window)
+        val before = checks
+        waitFor("the name is known") { checks > before }
+        assertEquals(listOf(social), requireNotNull(look(window)).blocked)
+        assertEquals(1, homes())
+    }
+
+    @Test @Config(sdk = [28]) fun `a nameless window does not hold up the others`() {
+        opened(2, social)
+        val look = requireNotNull(look(openWindow(1, top), openWindow(2, bottom)))
+        assertEquals(listOf(social), look.blocked)
+        assertEquals(bottom, covers().single().bounds())
+        assertEquals("who it is decides whether to go Home", 0, homes())
+    }
+
+    // Picture-in-picture
+
+    @Test @Config(sdk = [28]) fun `a blocked picture-in-picture window is covered, closed and asked again if it stays`() {
+        opened(1, notes)
+        opened(2, social)
+        val node = rootOf(social)
+        fun closed() = shadowOf(node).performedActions.count { it == AccessibilityNodeInfo.ACTION_DISMISS }
+        val small = Rect(200, 600, 380, 700)
+        fun lookAgain() = requireNotNull(look(openWindow(1, screen), openWindow(2, small, pip = true, root = node)))
+        assertEquals(1_000L, lookAgain().nextLook)
+        assertEquals(small, covers().single().bounds())
+        waitFor("it is closed") { closed() == 1 }
+        lookAgain()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        lookAgain()
+        waitFor("it is closed again") { closed() == 2 }
+        assertEquals(0, homes())
+        look(openWindow(1, screen))
+        assertTrue(covers().isEmpty())
+    }
+
+    // Browser
+
+    @Test fun `a blocked site is covered up to the address bar`() {
+        val sites = WindowEnforcer(service.get(), {}) { windows ->
+            windows.filter { it.app == "example.browser" }
+                .associate { it.id to BlockedSite(social, "social.example", Box(0, 0, 400, 60)) }
+        }
+        sites.observed(1, "example.browser")
+        shadowOf(service.get()).setWindows(listOf(openWindow(1, screen)))
+        val look = sites.enforce(BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social)),
+            PhonePackages.Found(setOf(home), emptySet()), false, { null }, { null })
+        assertNotNull(look)
+        assertEquals(listOf(social), look!!.blocked)
+        assertEquals(Rect(0, 60, 400, 800), covers().single().bounds())
+        assertEquals(0, homes())
+        sites.close()
+        assertTrue(covers().isEmpty())
+    }
+}

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name" translatable="false">Touch Grass</string>
-    <string name="accessibility_service_description">TOUCH GRASS uses this to reliably detect which app is in the foreground. This is needed on some devices (like Pixel) where the standard detection method fails when returning from the recent apps screen. TOUCH GRASS does NOT read any screen content or user data.</string>
+    <string name="accessibility_service_description">TOUCH GRASS uses this to reliably detect which app is in the foreground. This is needed on some devices (like Pixel) where the standard detection method fails when returning from the recent apps screen. TOUCH GRASS sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this.</string>
     <string name="widget_description">Quickly activate TOUCH GRASS modes from your home screen</string>
     <string name="common_cant_mix_block_and_allow">Can\'t mix BLOCK and ALLOW ONLY. Turn off the active mode first.</string>
     <string name="common_more_information">More information</string>
@@ -168,12 +168,12 @@
     <string name="onb_keep_schedules_on_time">Keep schedules on time.</string>
     <string name="onb_kitchen_tag">Kitchen tag</string>
     <string name="onb_let_it_work">LET IT WORK</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Lets Touch Grass close a blocked app instantly instead of covering it. Touch Grass only reads which app is in front - never screen content.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Lets Touch Grass close a blocked app instantly instead of covering it. Touch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this.</string>
     <string name="onb_lock">LOCK</string>
     <string name="onb_lost_your_tag">LOST YOUR TAG?</string>
     <string name="onb_next">NEXT</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass needs to know which app is in the foreground to block the right one. It cannot see anything inside your apps.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass uses Android\'s Accessibility API only to see which app is in the foreground, so it can close a blocked app instantly instead of covering it.\n\nIt never reads, records, or sends screen content, typed text, or any other personal data - on this device or anywhere else.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass needs to know which app is in the foreground to block the right one. Usage access doesn\'t show what\'s inside your apps.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass uses Android\'s Accessibility API only to block the apps you choose and their websites.\n\nTouch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this. It reads nothing else on the screen.</string>
     <string name="onb_notifications">NOTIFICATIONS</string>
     <string name="onb_open">OPEN</string>
     <string name="onb_pause_if_unused">PAUSE IF UNUSED</string>
@@ -199,7 +199,7 @@
     <string name="onb_work_hours">Work hours</string>
     <string name="onb_you_can_still_get_back">YOU CAN STILL GET BACK IN</string>
     <string name="onb_see_it_working">SEE IT WORKING</string>
-    <string name="onb_your_device_has_a_detection">Your device has a detection bug that makes blocking unreliable without this. Touch Grass only reads which app is in front - never screen content.</string>
+    <string name="onb_your_device_has_a_detection">Your device has a detection bug that makes blocking unreliable without this. Touch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this.</string>
     <string name="onb_your_phone_gives_no_way">Your phone gives no way to read this list, so this row cannot show whether it worked.</string>
     <string name="onb_your_phone_keeps_a_list">Your phone keeps a list of apps allowed to start on their own. Touch Grass is off it by default, so your phone can shut it down, which makes schedules start late and stops blocking after a restart.</string>
     <string name="safety_challenge_failed">CHALLENGE FAILED</string>

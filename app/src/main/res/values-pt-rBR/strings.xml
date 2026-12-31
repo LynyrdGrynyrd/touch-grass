@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="accessibility_service_description">O TOUCH GRASS usa isto para detectar com confiabilidade qual app está em primeiro plano. Isso é necessário em alguns aparelhos (como o Pixel), onde o método padrão falha ao voltar da tela de apps recentes. O TOUCH GRASS NÃO lê o conteúdo da tela nem dados do usuário.</string>
+    <string name="accessibility_service_description">O TOUCH GRASS usa isto para detectar com confiabilidade qual app está em primeiro plano. Isso é necessário em alguns aparelhos (como o Pixel), onde o método padrão falha ao voltar da tela de apps recentes. O TOUCH GRASS vê quais janelas de apps estão abertas. Em um navegador, ele também lê a barra de endereço para identificar sites bloqueados. Ele nunca armazena nem envia esses dados.</string>
     <string name="widget_description">Ative rapidamente os modos do TOUCH GRASS pela tela inicial</string>
     <string name="common_cant_mix_block_and_allow">Não é possível misturar BLOQUEAR e SÓ PERMITIR. Desative primeiro o modo ativo.</string>
     <string name="common_more_information">Mais informações</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Agendas no horário.</string>
     <string name="onb_kitchen_tag">Etiqueta da cozinha</string>
     <string name="onb_let_it_work">DEIXE FUNCIONAR</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Permite que o Touch Grass feche na hora um app bloqueado em vez de cobri-lo. O Touch Grass só lê qual app está na frente - nunca o conteúdo da tela.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Permite que o Touch Grass feche na hora um app bloqueado em vez de cobri-lo. O Touch Grass vê quais janelas de apps estão abertas. Em um navegador, ele também lê a barra de endereço para identificar sites bloqueados. Ele nunca armazena nem envia esses dados.</string>
     <string name="onb_lock">TRAVE</string>
     <string name="onb_lost_your_tag">PERDEU A ETIQUETA?</string>
     <string name="onb_next">AVANÇAR</string>
-    <string name="onb_nfcguard_needs_to_know_which">O Touch Grass precisa saber qual app está em primeiro plano para bloquear o certo. Ele não vê nada dentro dos seus apps.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">O Touch Grass usa a API de acessibilidade do Android só para ver qual app está em primeiro plano, assim pode fechar na hora um app bloqueado em vez de cobri-lo.\n\nEle nunca lê, grava ou envia o conteúdo da tela, o texto digitado ou qualquer outro dado pessoal - nem neste aparelho nem em lugar nenhum.</string>
+    <string name="onb_nfcguard_needs_to_know_which">O Touch Grass precisa saber qual app está em primeiro plano para bloquear o certo. O acesso ao uso não mostra o que há dentro dos seus apps.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">O Touch Grass usa a API de acessibilidade do Android só para bloquear os apps que você escolher e os sites deles.\n\nO Touch Grass vê quais janelas de apps estão abertas. Em um navegador, ele também lê a barra de endereço para identificar sites bloqueados. Ele nunca armazena nem envia esses dados. Ele não lê mais nada na tela.</string>
     <string name="onb_notifications">NOTIFICAÇÕES</string>
     <string name="onb_open">ABRIR</string>
     <string name="onb_pause_if_unused">PAUSAR SE NÃO USADO</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Horário de trabalho</string>
     <string name="onb_you_can_still_get_back">VOCÊ AINDA PODE VOLTAR</string>
     <string name="onb_see_it_working">VEJA FUNCIONANDO</string>
-    <string name="onb_your_device_has_a_detection">Seu aparelho tem uma falha de detecção que deixa o bloqueio pouco confiável sem isto. O Touch Grass só lê qual app está na frente - nunca o conteúdo da tela.</string>
+    <string name="onb_your_device_has_a_detection">Seu aparelho tem uma falha de detecção que deixa o bloqueio pouco confiável sem isto. O Touch Grass vê quais janelas de apps estão abertas. Em um navegador, ele também lê a barra de endereço para identificar sites bloqueados. Ele nunca armazena nem envia esses dados.</string>
     <string name="onb_your_phone_gives_no_way">Seu celular não permite ler esta lista, então esta linha não consegue mostrar se funcionou.</string>
     <string name="onb_your_phone_keeps_a_list">Seu celular mantém uma lista de apps que podem iniciar sozinhos. O Touch Grass não está nela por padrão, então o celular pode encerrá-lo: as agendas começam atrasadas e o bloqueio para depois de reiniciar.</string>
     <string name="safety_challenge_failed">TESTE FALHOU</string>
@@ -422,6 +422,7 @@
     </plurals>
     <string name="notif_channel_name">Serviço TOUCH GRASS</string>
     <string name="notif_channel_description">Mantém o TOUCH GRASS funcionando</string>
+    <string name="block_app_title">%s está bloqueado</string>
     <string name="overlay_blocked">BLOQUEADO</string>
     <string name="widget_no_modes">NENHUM MODO</string>
     <string name="widget_create_mode">CRIE UM MODO NO APP</string>

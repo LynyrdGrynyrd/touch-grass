@@ -35,12 +35,35 @@ object BlockDecider {
         "android",
         "com.android.packageinstaller",
         "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
         "com.google.android.packageinstaller",
+        "com.samsung.android.packageinstaller",
+        "com.miui.packageinstaller",
+        "com.miui.global.packageinstaller",
+        // Android 14 moved the share sheet out of "android".
+        "com.android.intentresolver",
         "com.android.phone",
         "com.android.contacts",
         "com.android.dialer",
         "com.google.android.dialer",
         "com.android.emergency",
+        // Phone calls, call screens and emergency help under the names phone makers use.
+        // The current default phone app is added at run time.
+        "com.android.server.telecom",
+        "com.android.incallui",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.samsung.android.emergency",
+        "com.sec.android.emergencylauncher",
+        "com.sec.android.app.safetyassurance",
+        "com.google.android.apps.safetyhub",
+        "com.android.sos",
+        "com.oplus.sos",
+        "com.oppo.sos",
+        "com.huawei.sos",
+        "com.android.cellbroadcastreceiver",
+        "com.android.cellbroadcastreceiver.module",
+        "com.google.android.cellbroadcastreceiver",
         "com.android.inputmethod.latin",
         "com.google.android.inputmethod.latin",
         "com.samsung.android.honeyboard",
@@ -79,6 +102,13 @@ object BlockDecider {
     fun ruleFor(state: AppState): Rule =
         ruleFor(state.modes.filter { it.id in state.activeModes })
 
+    /** Whether [rule] blocks [app]. [exempt] holds the packages this phone relies on, such as its home screen. */
+    fun blocks(rule: Rule, app: String, exempt: Set<String> = emptySet()): Boolean = when {
+        app in CRITICAL_SYSTEM_APPS || app in exempt -> false
+        rule.blockMode == BlockMode.BLOCK_SELECTED -> app in rule.apps
+        else -> app !in rule.apps
+    }
+
     fun decide(
         currentApp: String,
         isLauncher: Boolean,
@@ -86,12 +116,7 @@ object BlockDecider {
         blockedApps: Set<String>,
         blockMode: BlockMode
     ): Decision {
-        if (currentApp in CRITICAL_SYSTEM_APPS) return Decision.ALLOW
-        if (isLauncher) return Decision.ALLOW
-        if (activeModeIds.isEmpty()) return Decision.ALLOW
-        return when (blockMode) {
-            BlockMode.BLOCK_SELECTED -> if (currentApp in blockedApps) Decision.BLOCK else Decision.ALLOW
-            BlockMode.ALLOW_SELECTED -> if (currentApp in blockedApps) Decision.ALLOW else Decision.BLOCK
-        }
+        if (isLauncher || activeModeIds.isEmpty()) return Decision.ALLOW
+        return if (blocks(Rule(blockMode, blockedApps), currentApp)) Decision.BLOCK else Decision.ALLOW
     }
 }

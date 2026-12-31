@@ -16,14 +16,14 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FocusMonitoringTest {
-    @Test fun `idle enforcement sleeps until signaled and active checks keep their cadence`() = runTest {
+    @Test fun `idle enforcement sleeps until signaled and each check sets its own wait`() = runTest {
         val monitor = ForegroundMonitor()
         val checks = mutableListOf<Long>()
-        var active = false
+        var wait: Long? = null
         val job = launch {
             monitor.run {
                 checks.add(currentTime)
-                active
+                wait
             }
         }
 
@@ -31,13 +31,13 @@ class FocusMonitoringTest {
         advanceTimeBy(60_000)
         assertEquals(listOf(0L), checks)
 
-        active = true
+        wait = 500L
         monitor.requestCheck()
         advanceTimeBy(1_100)
         assertEquals(listOf(0L, 60_000L, 60_500L, 61_000L), checks)
 
-        // A screen-off signal interrupts the timeout instead of waiting for the next tick.
-        active = false
+        // A screen-off signal interrupts the timeout instead of waiting for it.
+        wait = null
         monitor.requestCheck()
         advanceTimeBy(60_000)
         assertEquals(61_100L, checks.last())
@@ -52,7 +52,7 @@ class FocusMonitoringTest {
             monitor.run {
                 checks.add(currentTime)
                 kotlinx.coroutines.delay(100L)
-                false
+                null
             }
         }
         monitor.requestCheck()

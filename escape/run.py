@@ -575,6 +575,8 @@ def notification(rig, name):
 def bubble(rig, name):
     """A chat bubble opened over an allowed app."""
     device = rig.device
+    if device.api < 30:
+        raise NotOffered("Chat bubbles came with Android 11.")
     for table in ("secure", "global"):
         device.sh(f"settings put {table} notification_bubbles 1")
     device.sh(f"cmd notification set_bubbles {BLOCKED} 1 0")

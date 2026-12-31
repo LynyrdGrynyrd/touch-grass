@@ -74,11 +74,14 @@ internal class WindowEnforcer(
     }
     private val nameless = HashMap<Int, Nameless>()
 
-    private class Closing(val at: Long, val tries: Int)
+    private class Closing(val at: Long, val tries: Int, val area: List<Box>)
     private val closing = HashMap<Int, Closing>()
 
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
+
+    /** Since when each of [WindowPlanner.outOfFocus] is. */
+    private val outOfFocus = HashMap<Int, Long>()
 
     fun observed(window: Int, app: String, activity: String?) {
         owners[window] = pages.ownerOf(app, activity, known = owners[window])
@@ -104,8 +107,16 @@ internal class WindowEnforcer(
         }
         val now = SystemClock.elapsedRealtime()
         val exempt = phone.launchers + phone.essential
-        val windows = listed.map { window ->
+        val seen = listed.map { window ->
             window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
+        }
+        outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys)
+            .onEach { outOfFocus.getOrPut(it) { now } })
+        val left = outOfFocus.filterValues { now - it >= OUT_OF_FOCUS_MS }.keys
+        val windows = seen.map { window ->
+            // Android makes a picture-in-picture window full size before it takes it away.
+            closing[window.id]?.takeIf { !window.pip && !window.focused && now - it.at < CLOSE_WAIT_MS }
+                ?.let { window.copy(pip = true, area = it.area) } ?: window
         }
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
         findNames(listed, apps, now)
@@ -116,7 +127,7 @@ internal class WindowEnforcer(
         val sites = pages.blocked(listed, windows, rule, exempt)
         val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
         fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
-            phone.chosen, visit, locked, stuck, sites)
+            phone.chosen, visit, locked, stuck, sites, left)
         var plan = plan()
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
@@ -136,16 +147,18 @@ internal class WindowEnforcer(
         }
 
         val complete = covers.show(plan.covers, reason)
-        val sent = plan.home?.let {
+        // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
+        val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
             leaving = it.window
             home.sendHome(it.app)
         }
-        plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, now) }
+        plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
         val waits = listOfNotNull(
             SAFETY_CHECK_MS,
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
+            outOfFocus.values.map { it + OUT_OF_FOCUS_MS - now }.filter { it > 0 }.minOrNull(),
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } }
         )
         return Look(
@@ -163,6 +176,7 @@ internal class WindowEnforcer(
         home.forget()
         leaving = null
         stuck.clear()
+        outOfFocus.clear()
         closing.clear()
     }
 
@@ -237,10 +251,10 @@ internal class WindowEnforcer(
     }
 
     /** The cover stays up until the picture-in-picture window has really gone. */
-    private fun dismiss(window: AccessibilityWindowInfo, now: Long) {
+    private fun dismiss(window: AccessibilityWindowInfo, area: List<Box>, now: Long) {
         val last = closing[window.id]
         if (last != null && now - last.at < CLOSE_WAIT_MS) return
-        closing[window.id] = Closing(now, (last?.tries ?: 0) + 1)
+        closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
         AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
         scope.launch {
             withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
@@ -263,6 +277,8 @@ internal class WindowEnforcer(
         const val NAME_LIMIT_MS = 1_000L
         const val MAX_NAME_TRIES = 10
         const val CLOSE_WAIT_MS = 1_000L
+        /** Longer than apps take to open or close. */
+        const val OUT_OF_FOCUS_MS = 500L
         const val MAX_HOME_TRIES = 3
         const val MAX_CLOSE_TRIES = 3
     }

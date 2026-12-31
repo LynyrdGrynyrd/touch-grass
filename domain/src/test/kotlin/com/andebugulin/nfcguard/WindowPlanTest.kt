@@ -134,6 +134,32 @@ class WindowPlanTest {
         assertFalse("so does Home", plan.covers(500, 1970))
     }
 
+    @Test fun `only an app that hides the one in use is out of focus`() {
+        val home = window(1, "home", screen, 1, focused = true)
+        fun outOfFocus(vararg windows: ScreenWindow, before: Set<Int> = emptySet()) =
+            WindowPlanner.outOfFocus(windows.toList(), before)
+        val full = window(2, "social", screen, 2)
+        assertEquals(setOf(2), outOfFocus(home, full, statusBar))
+        assertEquals("the system bars are not the app's", setOf(2),
+            outOfFocus(home, window(2, "social", Box(0, 80, 1000, 1950), 2), statusBar, navigation))
+        assertEquals("a pop-up leaves the home screen in view", emptySet<Int>(),
+            outOfFocus(home, window(2, "social", Box(20, 100, 980, 1930), 2), statusBar, navigation))
+        assertEquals("split screen", emptySet<Int>(),
+            outOfFocus(window(1, "notes", top, 1, focused = true), window(2, "social", bottom, 2), divider))
+        assertEquals("behind the app in use", emptySet<Int>(), outOfFocus(home.copy(layer = 3), full))
+        assertEquals("in use itself", emptySet<Int>(), outOfFocus(home.copy(focused = false), full.copy(focused = true)))
+
+        // Nothing has the focus for a moment while an app opens.
+        assertEquals(emptySet<Int>(), outOfFocus(home.copy(focused = false), full))
+        assertEquals(setOf(2), outOfFocus(home.copy(focused = false), full, before = setOf(2)))
+    }
+
+    @Test fun `a window that has left is neither covered nor sent Home`() {
+        val windows = listOf(window(1, "notes", screen, 1, focused = true), window(2, "social", screen, 2))
+        assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)
+        assertEquals(WindowPlan(), WindowPlanner.plan(windows, blockList, screen, left = setOf(2)))
+    }
+
     /** Most of the divider's window is see-through: room for a finger on both sides of a thin bar. */
     @Test fun `the blocked half is hidden up to the visible divider and dragging still works`() {
         val wide = window(3, null, Box(0, 940, 1000, 1060), 5, Kind.DIVIDER)

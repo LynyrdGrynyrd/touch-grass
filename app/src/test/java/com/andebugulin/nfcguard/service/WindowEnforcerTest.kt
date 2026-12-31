@@ -415,4 +415,58 @@ class WindowEnforcerTest {
         look(openWindow(1, screen))
         assertTrue(covers().isEmpty())
     }
+
+    /** Android clears a picture-in-picture window's size and mode first, and then takes it away. */
+    @Test fun `a closing picture-in-picture window listed at full size never covers what is in use`() {
+        opened(1, home)
+        opened(2, notes)
+        opened(3, social)
+        val small = Rect(200, 600, 380, 700)
+        look(openWindow(1, screen, focused = true), openWindow(3, small, pip = true, root = rootOf(social)))
+        assertEquals(small, covers().single().bounds())
+
+        val closing = openWindow(3, screen)
+        repeat(3) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            look(openWindow(1, screen, focused = true), closing)
+            assertEquals("the picture still fades out here", small, covers().single().bounds())
+        }
+        look(openWindow(2, screen), closing)
+        assertEquals("nothing has the focus while an app opens", small, covers().single().bounds())
+        repeat(20) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            val look = requireNotNull(look(openWindow(2, screen, focused = true), closing))
+            if (it >= 3) assertTrue("round $it", covers().isEmpty() && look.blocked.isEmpty() && look.otherApp)
+            assertTrue(covers().none { cover -> cover.bounds() == screen })
+        }
+        assertEquals("Home would throw the person out of the allowed app", 0, homes())
+
+        // Expanded instead of closed: now it is in front.
+        assertTrue(requireNotNull(look(openWindow(2, screen), openWindow(3, screen, focused = true))).sentHome)
+        assertEquals(screen, covers().single().bounds())
+    }
+
+    @Test fun `once another app has the focus the full cover goes, even if the blocked window stays listed`() {
+        opened(1, home)
+        opened(2, notes)
+        opened(3, social)
+        val stale = openWindow(3, screen)
+        look(openWindow(3, screen, focused = true))
+        assertEquals(1, homes())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertEquals(500L, requireNotNull(look(openWindow(1, screen, focused = true), stale)).nextLook)
+        assertEquals("it is still closing", screen, covers().single().bounds())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        look(openWindow(2, screen, focused = true), stale)
+        assertEquals("Home has done its work", 1, homes())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        repeat(10) {
+            val look = requireNotNull(look(openWindow(2, screen, focused = true), stale))
+            assertTrue(covers().isEmpty() && look.blocked.isEmpty() && look.otherApp)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        }
+        assertEquals(1, homes())
+        assertTrue(requireNotNull(look(openWindow(2, screen), openWindow(3, screen, focused = true))).sentHome)
+        assertEquals(screen, covers().single().bounds())
+    }
 }

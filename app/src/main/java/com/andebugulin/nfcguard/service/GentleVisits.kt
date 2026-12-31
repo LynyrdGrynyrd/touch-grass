@@ -29,23 +29,36 @@ internal class GentleVisits(private val now: () -> Long) {
         return true
     }
 
-    /** Only Touch Grass may be in front while a deliberate app launch is in flight. */
-    @Synchronized fun allows(app: String, inTouchGrass: Boolean): Boolean {
+    /**
+     * The app that is open to a visit, given every app [inView]. The visit ends once its app is out of view.
+     * Only Touch Grass may be in view while a deliberate app launch is in flight.
+     */
+    @Synchronized fun visiting(inView: Set<String>, inTouchGrass: Boolean): String? {
         waiting?.let {
-            val stillHere = if (it.fromOverlay) app == it.app else inTouchGrass
+            val stillHere = if (it.fromOverlay) it.app in inView else inTouchGrass
             if (!stillHere) waiting = null
         }
-        val current = visit ?: return false
-        val age = now() - current.started
-        if (age in 0 until current.length.minutes * 60_000L && (current.arrived || age < LAUNCH_MS)) {
-            if (app == current.app) {
+        val current = visit ?: return null
+        if (remaining(current) > 0) {
+            if (current.app in inView) {
                 current.arrived = true
-                return true
+                return current.app
             }
-            if (!current.arrived && inTouchGrass) return false
+            if (!current.arrived && inTouchGrass) return null
         }
         visit = null
-        return false
+        return null
+    }
+
+    /** The app being visited, for a moment when it is unclear which apps are in view. */
+    @Synchronized fun current(): String? = visit?.takeIf { it.arrived && remaining(it) > 0 }?.app
+
+    /** Milliseconds until the visit in progress runs out. */
+    @Synchronized fun remainingVisit(): Long? = visit?.let(::remaining)?.takeIf { it > 0 }
+
+    private fun remaining(visit: Visit): Long {
+        val limit = if (visit.arrived) visit.length.minutes * 60_000L else LAUNCH_MS
+        return limit - (now() - visit.started)
     }
 
     @Synchronized fun reset() {

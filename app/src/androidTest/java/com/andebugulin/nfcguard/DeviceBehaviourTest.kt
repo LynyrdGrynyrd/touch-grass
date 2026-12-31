@@ -2,14 +2,16 @@ package com.andebugulin.nfcguard
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.os.PowerManager
 import androidx.test.platform.app.InstrumentationRegistry
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.service.ForegroundAppDetector
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
+import com.andebugulin.nfcguard.service.PhonePackages
+import com.andebugulin.nfcguard.service.WindowEnforcer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -27,15 +29,14 @@ class DeviceBehaviourTest {
     // ─── foreground detection against real system data ────────────────────
 
     @Test fun detectorResolvesAForegroundPackageOnRealDevice() {
-        val detected = ForegroundAppDetector(context).current()
-        assertNotNull(
+        assertTrue(
             "with usage access granted the detector must name some foreground package",
-            detected
+            ForegroundAppDetector(context).visible().isNotEmpty()
         )
     }
 
     @Test fun detectorReturnsAnInstalledPackage() {
-        val detected = ForegroundAppDetector(context).current() ?: return
+        val detected = ForegroundAppDetector(context).visible().firstOrNull() ?: return
         val installed = context.packageManager
             .getInstalledPackages(0).map { it.packageName }.toSet()
         assertTrue("$detected should be a real installed package", detected in installed)
@@ -69,12 +70,37 @@ class DeviceBehaviourTest {
         assertTrue(ForegroundDetectorService.isRunning)
     }
 
-    @Test fun accessibilityDetectorReportsRecentWindowChanges() {
+    /** On any version: a cover must leave the window under it in the list, or it would flicker. */
+    @Test fun aCoveredWindowStaysInTheWindowList() {
         assumeTrue("accessibility service not rebound yet", awaitAccessibilityBound())
-        assertNotNull(
-            "a bound accessibility service should have seen at least one window",
-            ForegroundDetectorService.lastDetectedPackage
-        )
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // With this rule every app but the exempt ones is blocked, so what is in front gets covered.
+        val everything = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, emptySet())
+        val phone = PhonePackages.Found(launchers = emptySet(), essential = emptySet())
+        fun look() = requireNotNull(ForegroundDetectorService.windows).enforce(
+            everything, phone, locked = false, visiting = { null }, reason = { null })
+        try {
+            instrumentation.runOnMainSync { ForegroundDetectorService.watchWindows(true) }
+            context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val deadline = System.currentTimeMillis() + 10_000
+            var seen: WindowEnforcer.Look? = null
+            while (seen?.blocked.isNullOrEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(250)
+                instrumentation.runOnMainSync { seen = look() }
+            }
+            val covered = requireNotNull(seen?.blocked?.firstOrNull()) { "the home screen never showed up in the list" }
+            repeat(8) {
+                Thread.sleep(250)
+                instrumentation.runOnMainSync { seen = look() }
+                assertTrue("$it: the cover hid its own window", covered in seen!!.blocked)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                ForegroundDetectorService.windows?.clear()
+                ForegroundDetectorService.watchWindows(false)
+            }
+        }
     }
 
     // ─── the issue #13 gate, against the real system services ─────────────

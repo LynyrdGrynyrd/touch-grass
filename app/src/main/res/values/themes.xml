@@ -9,4 +9,9 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
+    <!-- A cover appears at once. Only its removal over the home screen is eased. -->
+    <style name="BlockCoverLeaving">
+        <item name="android:windowExitAnimation">@anim/block_cover_exit</item>
+    </style>
+
 </resources>

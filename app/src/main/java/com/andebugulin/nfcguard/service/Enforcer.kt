@@ -5,27 +5,20 @@ package com.andebugulin.nfcguard.service
  *
  * Two implementations: [OverlayEnforcer] (full-screen `BLOCKED` view via
  * SYSTEM_ALERT_WINDOW) and [ForceCloseEnforcer] (send HOME, kill bg
- * processes). The service picks which to invoke per tick:
+ * processes). The service picks which to invoke per check:
  * overlay when accessibility is off, force-close when on (because the
  * overlay races with accessibility's own window events on MIUI/Samsung).
  *
- * Both enforcers' [onAllowed] hooks run every allow tick — defense in
- * depth, since either may have leftover state from a prior tick
- * (overlay stuck from a fallback path; force-close cooldown timer).
+ * Both enforcers' [onAllowed] hooks run on every check that finds nothing
+ * to block. Either may have leftover state from an earlier check.
  */
 interface Enforcer {
 
     /** True when the overlay was presented or Android accepted the HOME action. */
     suspend fun block(packageName: String): Boolean
 
-    /**
-     * The user is in [currentApp] which is allowed. Clean up state so
-     * the next block tick starts fresh. [isLauncher] lets the
-     * implementation distinguish a real foreground app from a transient
-     * launcher state — [ForceCloseEnforcer] needs that distinction for
-     * its cooldown-reset rule.
-     */
-    suspend fun onAllowed(currentApp: String, isLauncher: Boolean)
+    /** No blocked app is in view. Clean up so the next block starts fresh. */
+    suspend fun onAllowed()
 
     /** Tear down anything held (views, listeners). Called from `onDestroy`. */
     fun onDestroy()

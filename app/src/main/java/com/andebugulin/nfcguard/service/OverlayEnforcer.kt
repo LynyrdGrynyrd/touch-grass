@@ -44,7 +44,7 @@ class OverlayEnforcer(
     @Volatile private var view: BlockerPanel? = null
     @Volatile private var displayed: Request? = null
 
-    // The same blocked package is observed twice a second. Only recalculate
+    // The same blocked package is observed several times a second. Only recalculate
     // its explanation when the inputs or the minute on the clock change.
     private data class Request(
         val packageName: String,
@@ -59,7 +59,7 @@ class OverlayEnforcer(
     internal suspend fun block(packageName: String, state: AppState, enforcement: BlockerService.Enforcement): Boolean =
         showSafe(Request(packageName, state, enforcement))
 
-    override suspend fun onAllowed(currentApp: String, isLauncher: Boolean) {
+    override suspend fun onAllowed() {
         // Always attempt to hide — overlay may be lingering from a tick
         // when accessibility was off and we used the overlay path.
         hideSafe()

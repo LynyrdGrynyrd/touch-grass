@@ -5,9 +5,6 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val size: Long
         get() = if (right <= left || bottom <= top) 0L else (right - left).toLong() * (bottom - top)
 
-    fun contains(other: Box): Boolean =
-        left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
-
     /** What stays in view when [other] lies on top. */
     operator fun minus(other: Box): List<Box> {
         val l = maxOf(left, other.left)
@@ -77,24 +74,24 @@ object WindowPlanner {
     private const val SHARED_FRACTION = 8
 
     /**
+     * @param screen the full size of the main display.
      * @param launchers home screens. They are never covered on their own and never keep us from going Home.
      * @param essential other apps this phone relies on, such as the phone app and the keyboard.
-     * @param screens the full size of each display.
      * @param visiting the app of a gentle visit.
      * @param locked the lock screen is up. Only apps the user picked by name are covered there, so an
      *   allow list never hides an alarm, the camera or an incoming call.
-     * @param canGoHome false once HOME has proved unable to remove the app.
+     * @param stuck windows HOME has proved unable to remove. They stay covered where they are.
      * @param sites browser windows showing a blocked site, by window ID.
      */
     fun plan(
         windows: List<ScreenWindow>,
         rule: BlockDecider.Rule,
+        screen: Box,
         launchers: Set<String> = emptySet(),
         essential: Set<String> = emptySet(),
-        screens: Map<Int, Box> = emptyMap(),
         visiting: String? = null,
         locked: Boolean = false,
-        canGoHome: Boolean = true,
+        stuck: Set<Int> = emptySet(),
         sites: Map<Int, BlockedSite> = emptyMap()
     ): WindowPlan {
         if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
@@ -132,7 +129,9 @@ object WindowPlanner {
                 val app = site?.app ?: requireNotNull(window.app)
                 seen += window to app
                 if (isBlocked && window.pip) dismiss += window.id
-                if (isBlocked && !window.pip && window.kind == ScreenWindow.Kind.APP) leavable += window
+                if (isBlocked && !window.pip && window.kind == ScreenWindow.Kind.APP && window.id !in stuck) {
+                    leavable += window
+                }
 
                 val area = (listOfNotNull(site?.bar) + covered).fold(visible) { left, box -> left - box }
                 if (area.isEmpty()) continue
@@ -141,10 +140,9 @@ object WindowPlanner {
             }
 
             val top = leavable.maxByOrNull { it.layer }
-            val screen = screens[display]
             val shared = stack.any { it.kind == ScreenWindow.Kind.APP && !it.pip && it.app !in launchers &&
                 !blocked(it) && it.isInView(stack) }
-            if (canGoHome && !locked && display == ScreenWindow.MAIN_DISPLAY && top != null && screen != null && !shared) {
+            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared) {
                 home = WindowPlan.Home(top.id, requireNotNull(top.app))
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }

@@ -57,7 +57,7 @@ class OverlayEnforcerInstrumentedTest {
 
     @Test fun showingAndHidingTheOverlay() {
         show()
-        runBlocking(Dispatchers.Main) { enforcer.onAllowed("com.example.allowed", isLauncher = false) }
+        runBlocking(Dispatchers.Main) { enforcer.onAllowed() }
         assertHidden()
     }
 

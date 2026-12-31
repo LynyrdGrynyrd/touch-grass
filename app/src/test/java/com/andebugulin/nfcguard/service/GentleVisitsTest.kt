@@ -13,6 +13,9 @@ class GentleVisitsTest {
     private val study = Mode("study", "Study", listOf(news), intention = "Finish my sketch", gentle = true)
     private val late = Mode("bed", "Wind down", listOf(news))
 
+    private fun GentleVisits.allows(app: String, inTouchGrass: Boolean) =
+        visiting(setOf(app), inTouchGrass) == app
+
     private fun reason(vararg modes: Mode) = blockReason(
         AppState(modes = modes.toList(), activeModes = modes.map { it.id }.toSet()), news
     )!!
@@ -84,6 +87,29 @@ class GentleVisitsTest {
         assertTrue(visits.enter(pause))
         now += 3_000
         assertFalse(visits.allows(news, false))
+    }
+
+    @Test fun aVisitLastsWhileItsAppIsAnywhereInView() {
+        assertTrue(visits.enter(visits.begin(news, fromOverlay = true).also { now += 10_000 }))
+        assertEquals(news, visits.visiting(setOf("other", news), false))
+        assertEquals(news, visits.current())
+        assertEquals(300_000L, visits.remainingVisit())
+        assertNull(visits.visiting(setOf("other"), false))
+        assertNull(visits.current())
+        assertNull(visits.remainingVisit())
+    }
+
+    @Test fun anUnclearMomentNeitherEndsNorExtendsAVisit() {
+        val pause = visits.begin(news, fromOverlay = false)
+        now += 10_000
+        assertTrue(visits.enter(pause))
+        assertNull("The app has not opened yet", visits.current())
+        assertEquals(news, visits.visiting(setOf(news), false))
+        now += 299_999
+        assertEquals(news, visits.current())
+        now++
+        assertNull(visits.current())
+        assertNull("An expired visit must not wake the monitor", visits.remainingVisit())
     }
 
     @Test fun newRulesLocksLeavingAndCancellationRetireOldPauses() {

@@ -1,19 +1,35 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
-import androidx.core.view.descendants
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.app.KeyguardManager
+import android.content.IntentFilter
+import android.graphics.Rect
+import android.os.Looper
 import android.os.PowerManager
+import android.telecom.TelecomManager
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
+import com.andebugulin.nfcguard.testing.openWindow
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.setDetectorState
+import com.andebugulin.nfcguard.testing.windowEvent
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,31 +41,33 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowLooper
-import org.robolectric.shadows.ShadowToast
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /**
- * One tick of the monitoring loop: detect the foreground app, decide, enforce.
+ * One check of the monitoring loop: find the apps in view, decide, enforce.
  *
- * The decision itself is `BlockDecider`'s (covered in `:domain`) and each
- * enforcer is covered on its own. What only lives here is the wiring between
- * them, and in particular the branch CLAUDE.md calls out:
+ * The plan for a set of windows is `WindowPlanner`'s (covered in `:domain`) and
+ * each enforcer is covered on its own. What only lives here is the wiring
+ * between them, and in particular:
  *
- *  - **Which enforcer runs is chosen per tick** from
- *    `ForegroundDetectorService.isRunning`. Overlay and accessibility race
- *    badly together — on Samsung the overlay's appearance kills the
- *    accessibility service — so exactly one must act.
- *  - **On the allow path, *both* enforcers' `onAllowed` fire.** That is
- *    deliberate defence in depth: the force-close cooldown reset and hiding an
- *    overlay left over from a previous fallback are independent concerns, and
- *    whichever enforcer is not in charge this tick may still have state to
- *    clean up.
+ *  - **How to look is chosen per check** from `ForegroundDetectorService`.
+ *    Overlay and accessibility race badly together — on Samsung the overlay's
+ *    appearance kills the accessibility service — so exactly one must act.
+ *  - **When nothing is blocked, *both* enforcers' `onAllowed` fire.** Whichever
+ *    is not in charge this time may still have state to clean up.
  *
- * The tick is driven directly rather than through the 500ms loop, which would
+ * The check is driven directly rather than through the loop, which would
  * make these tests timing-dependent for no gain.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BlockerServiceTickTest {
 
     private val app: Application get() = ApplicationProvider.getApplicationContext()
@@ -57,22 +75,36 @@ class BlockerServiceTickTest {
         get() = app.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
 
     private var controller: ServiceController<BlockerService>? = null
+    private var accessibility: ServiceController<ForegroundDetectorService>? = null
 
     private val blocked = "com.example.social"
     private val launcher = "com.example.launcher"
 
     @Before fun setUp() {
         ShadowToast.reset()
+        // Otherwise every frame of the breeze moves the clock, however short the wait.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
         resetAppStateRepository()
         grantOverlayPermission()
-        setDetectorState("isRunning", false)
-        setDetectorState("lastDetectedPackage", null)
-        setDetectorState("lastDetectedTime", 0L)
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        accessibility = connectAccessibilityService()
+        shadowOf(app.packageManager).run {
+            val home = ComponentName(launcher, "$launcher.Home")
+            addActivityIfNotPresent(home)
+            addIntentFilterForActivity(home, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) })
+        }
         screen(interactive = true, locked = false)
     }
 
     @After fun tearDown() {
         controller?.destroy()
+        disconnectAccessibility()
+    }
+
+    private fun disconnectAccessibility() {
+        accessibility?.destroy()
+        accessibility = null
         setDetectorState("isRunning", false)
     }
 
@@ -83,17 +115,50 @@ class BlockerServiceTickTest {
             .setKeyguardLocked(locked)
     }
 
-    /** Accessibility bound *and* reporting this app — strategy 1 of the detector. */
-    private fun accessibilityReports(pkg: String) {
-        setDetectorState("isRunning", true)
-        setDetectorState("lastDetectedPackage", pkg)
-        setDetectorState("lastDetectedTime", System.currentTimeMillis())
+    /** Accessibility bound, with these apps filling the screen from top to bottom. */
+    private fun windowsOf(vararg apps: String) {
+        val service = requireNotNull(accessibility).get()
+        val height = 480 / apps.size
+        shadowOf(service).setWindows(apps.mapIndexed { i, pkg ->
+            service.onAccessibilityEvent(windowEvent(pkg.hashCode(), pkg))
+            openWindow(pkg.hashCode(), Rect(0, i * height, 320, (i + 1) * height), layer = i, focused = i == 0)
+        })
     }
 
-    /** No accessibility; the detector falls through to usage events. */
-    private fun usageEventsReport(pkg: String) {
-        setDetectorState("isRunning", false)
-        shadowOf(usm).addEvent(pkg, System.currentTimeMillis() - 1_000, UsageEvents.Event.ACTIVITY_RESUMED)
+    /** No accessibility, so only usage events can tell. The previous app pauses. */
+    private fun usageEventsReport(vararg apps: String) {
+        disconnectAccessibility()
+        usageEvents(*apps)
+    }
+
+    /** Accessibility is bound, but Android gives it no windows and no token for a card. */
+    private fun noWindowListBut(vararg apps: String) {
+        disconnectAccessibility()
+        setDetectorState("isRunning", true)
+        usageEvents(*apps)
+    }
+
+    private val resumed = mutableSetOf<String>()
+    private var eventTime = System.currentTimeMillis() - 1_000
+    private fun usageEvents(vararg apps: String) {
+        (resumed - apps.toSet()).forEach { shadowOf(usm).addEvent(it, ++eventTime, UsageEvents.Event.ACTIVITY_PAUSED) }
+        (apps.toSet() - resumed).forEach { shadowOf(usm).addEvent(it, ++eventTime, UsageEvents.Event.ACTIVITY_RESUMED) }
+        resumed.clear()
+        resumed += apps
+    }
+
+    private fun command(
+        blockedApps: Set<String>,
+        blockMode: BlockMode = BlockMode.BLOCK_SELECTED,
+        activeModeIds: Set<String> = setOf("m1")
+    ) = Intent(app, BlockerService::class.java).apply {
+        putStringArrayListExtra("blocked_apps", ArrayList(blockedApps))
+        putExtra("block_mode", blockMode.name)
+        putStringArrayListExtra("active_mode_ids", ArrayList(activeModeIds))
+        putStringArrayListExtra("manually_activated_mode_ids", ArrayList(activeModeIds))
+        putExtra("timed_mode_deactivations", HashMap<String, Long>())
+        putExtra("mode_names", HashMap(mapOf("m1" to "Deep Work")))
+        putExtra("timed_mode_reactivations", HashMap<String, Long>())
     }
 
     private fun service(
@@ -101,46 +166,38 @@ class BlockerServiceTickTest {
         blockMode: BlockMode = BlockMode.BLOCK_SELECTED,
         activeModeIds: Set<String> = setOf("m1")
     ): BlockerService {
-        val intent = Intent(app, BlockerService::class.java).apply {
-            putStringArrayListExtra("blocked_apps", ArrayList(blockedApps))
-            putExtra("block_mode", blockMode.name)
-            putStringArrayListExtra("active_mode_ids", ArrayList(activeModeIds))
-            putStringArrayListExtra("manually_activated_mode_ids", ArrayList(activeModeIds))
-            putExtra("timed_mode_deactivations", HashMap<String, Long>())
-            putExtra("mode_names", HashMap(mapOf("m1" to "Deep Work")))
-            putExtra("timed_mode_reactivations", HashMap<String, Long>())
-        }
+        val intent = command(blockedApps, blockMode, activeModeIds)
         val controller = Robolectric.buildService(BlockerService::class.java, intent)
             .create().startCommand(0, 0).also { this.controller = it }
-        drainStartedActivities()   // the loop may already have ticked
+        // Only the test drives checks. The loop has already been told to make one.
+        val loop = BlockerService::class.java.getDeclaredField("serviceScope").apply { isAccessible = true }
+            .get(controller.get()) as CoroutineScope
+        loop.coroutineContext.job.cancelChildren()
+        ShadowLooper.idleMainLooper()
+        sentHome()
         return controller.get()
     }
 
     /**
-     * Run one tick on a worker with a deadline, because one path
-     * *can* deadlock: raising the overlay dispatches to `Dispatchers.Main`, and
-     * a paused Robolectric looper can never drain that while the test thread is
-     * blocked. A deadline turns that into a named failure in five seconds
-     * instead of a suite that hangs until the build times out.
+     * Run one check on a worker, as the service does, while this thread stands in for
+     * the main thread it reads windows and puts up covers on.
      */
-    private fun tick(service: BlockerService): Boolean {
-        var failure: Throwable? = null
-        var shouldPoll: Boolean? = null
-        val worker = Thread {
+    private fun tick(service: BlockerService): Long? {
+        val result = CompletableFuture<Long?>()
+        thread {
             try {
-                shouldPoll = runBlocking { service.checkCurrentApp() }
+                result.complete(runBlocking { service.checkCurrentApp() })
             } catch (t: Throwable) {
-                failure = t
+                result.completeExceptionally(t)
             }
         }
-        worker.start()
-        worker.join(5_000)
-        check(!worker.isAlive) {
-            "the tick did not finish - a path dispatched to Dispatchers.Main, " +
-                "which a paused Robolectric looper cannot drain"
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (!result.isDone) {
+            check(System.nanoTime() < deadline) { "the check did not finish" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(1)
         }
-        failure?.let { throw it }
-        return requireNotNull(shouldPoll)
+        return result.get()
     }
 
     /** A force-close sends HOME; the overlay does not. That is the observable difference. */
@@ -150,16 +207,20 @@ class BlockerServiceTickTest {
         return out
     }
 
-    private fun sentHome() = drainStartedActivities().any {
-        it.action == Intent.ACTION_MAIN && it.categories?.contains(Intent.CATEGORY_HOME) == true
+    private var homesSeen = 0
+    private fun sentHome(): Boolean {
+        val homes = accessibility?.let { shadowOf(it.get()).globalActionsPerformed.size } ?: 0
+        val fresh = homes > homesSeen
+        homesSeen = homes
+        return drainStartedActivities().any {
+            it.action == Intent.ACTION_MAIN && it.categories?.contains(Intent.CATEGORY_HOME) == true
+        } || fresh
     }
 
-    private fun setOverlayShowing(service: BlockerService, value: Boolean) {
-        val enforcer = BlockerService::class.java.getDeclaredField("overlayEnforcer")
-            .apply { isAccessible = true }.get(service)
-        OverlayEnforcer::class.java.getDeclaredField("isShowing")
-            .apply { isAccessible = true }.setBoolean(enforcer, value)
-    }
+    private fun covered() = accessibility?.let {
+        Shadow.extract<ShadowWindowManagerImpl>(it.get().getSystemService(WindowManager::class.java)).views
+            .any { view -> view !is BlockSplashCard }
+    } == true
 
     private fun overlayShowing(service: BlockerService): Boolean {
         val enforcerField = BlockerService::class.java.getDeclaredField("overlayEnforcer")
@@ -172,39 +233,139 @@ class BlockerServiceTickTest {
 
     // ---------------- which enforcer acts ----------------
 
-    @Test fun `with accessibility bound a blocked app is force-closed`() {
+    @Test fun `with accessibility bound a blocked app is covered and sent Home`() {
         val service = service()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
 
         tick(service)
 
-        assertTrue("expected the force-close path to send HOME", sentHome())
+        assertTrue(sentHome())
+        assertTrue(covered())
+        assertFalse("an ordinary overlay can interfere with accessibility", overlayShowing(service))
     }
 
-    /**
-     * The overlay is marked already-showing first, so `showSafe` takes its
-     * early return instead of dispatching an animation to `Dispatchers.Main`
-     * (see [tick]). That is enough to pin the *selection* — no HOME means
-     * force-close did not act — while the overlay actually appearing stays
-     * covered on device by `OverlayEnforcerInstrumentedTest`.
-     */
     @Test fun `without accessibility a blocked app gets the overlay instead`() {
         val service = service()
-        setOverlayShowing(service, true)
         usageEventsReport(blocked)
 
-        tick(service)
+        assertEquals(200L, tick(service))
 
-        assertFalse(
-            "the overlay path must not send HOME - that is the force-close enforcer",
-            sentHome()
-        )
-        assertTrue("the overlay should still be the one in charge", overlayShowing(service))
+        assertFalse("the overlay path must not send HOME - that is the force-close enforcer", sentHome())
+        assertTrue(overlayShowing(service))
+        assertEquals(blocked, BlockerService.recentBlock.value)
+
+        usageEvents(launcher)
+        tick(service)
+        assertFalse(overlayShowing(service))
     }
+
+    @Test fun `accessibility connecting takes over from the overlay`() {
+        val service = service()
+        usageEventsReport(blocked)
+        tick(service)
+        assertTrue(overlayShowing(service))
+        accessibility = connectAccessibilityService()
+        windowsOf(blocked)
+        tick(service)
+        assertFalse(overlayShowing(service))
+        assertTrue(covered())
+    }
+
+    @Test fun `a window event wakes the running monitor without waiting for a poll`() {
+        controller = Robolectric.buildService(BlockerService::class.java, command(setOf(blocked))).create().startCommand(0, 0)
+        fun waitUntil(what: String, done: () -> Boolean) {
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (!done()) {
+                check(System.nanoTime() < deadline) { "Timed out waiting until $what" }
+                ShadowLooper.idleMainLooper()
+                Thread.sleep(1)
+            }
+        }
+        windowsOf(launcher)
+        waitUntil("the rule is confirmed") { BlockerService.enforcement.value != null }
+        windowsOf(blocked)
+        requireNotNull(accessibility).get().onAccessibilityEvent(
+            AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+        waitUntil("the app is covered") { covered() }
+        assertTrue(sentHome())
+    }
+
+    // ---------------- sharing the screen ----------------
+
+    @Test fun `split screen keeps the allowed half and counts one attempt`() {
+        val service = service()
+        windowsOf(blocked, "com.example.notes")
+        repeat(3) {
+            assertEquals(5_000L, tick(service))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        }
+        assertFalse(sentHome())
+        assertTrue(covered())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+        val attempts = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app).log.value.days.values
+            .sumOf { it.attemptCount }
+        assertEquals("one visit, however long it stays in view", 1, attempts)
+    }
+
+    @Test fun `without accessibility a shared screen is sent Home rather than hidden`() {
+        val service = service()
+        usageEventsReport("com.example.notes", blocked)
+        tick(service)
+        assertTrue(sentHome())
+        assertFalse("the overlay would hide the allowed app too", overlayShowing(service))
+    }
+
+    @Test fun `the phone app is usable next to a blocked one and under an allow list`() {
+        val dialer = "com.example.dialer"
+        shadowOf(app.getSystemService(TelecomManager::class.java)).setDefaultDialerPackage(dialer)
+        val service = service(blockedApps = emptySet(), blockMode = BlockMode.ALLOW_SELECTED)
+        windowsOf(dialer)
+        tick(service)
+        assertFalse(sentHome() || covered())
+        usageEventsReport(dialer)
+        tick(service)
+        assertFalse(sentHome() || overlayShowing(service))
+    }
+
+    // ---------------- the lock screen ----------------
+
+    @Test fun `a listed app over the lock screen is covered but not confirmed`() {
+        val service = service()
+        windowsOf(blocked)
+        screen(interactive = true, locked = true)
+        assertEquals(5_000L, tick(service))
+        assertTrue(covered())
+        assertFalse(sentHome())
+        assertEquals(null, BlockerService.enforcement.value)
+        assertEquals(null, BlockerService.recentBlock.value)
+        shadowOf(app).registeredReceivers.last { it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT) }
+            .broadcastReceiver.onReceive(app, Intent(Intent.ACTION_SCREEN_OFF))
+        assertFalse(covered())
+    }
+
+    @Test fun `an allow list leaves the lock screen alone`() {
+        val service = service(blockedApps = setOf("com.example.notes"), blockMode = BlockMode.ALLOW_SELECTED)
+        windowsOf("com.example.alarm")
+        screen(interactive = true, locked = true)
+        tick(service)
+        assertFalse(covered() || sentHome())
+    }
+
+    @Test fun `ending focus takes the cover down before the next check`() {
+        val service = service()
+        windowsOf(blocked)
+        tick(service)
+        assertTrue(covered())
+        service.onStartCommand(Intent().putStringArrayListExtra("active_mode_ids", arrayListOf()), 0, 1)
+        assertFalse(covered())
+    }
+
+    // ---------------- feedback, confirmation and visits ----------------
 
     @Test fun `one confirmed HOME gives one private fallback when no window token is available`() {
         val service = service()
-        accessibilityReports(blocked)
+        noWindowListBut(blocked)
         tick(service)
         tick(service)
         ShadowLooper.idleMainLooper()
@@ -212,18 +373,21 @@ class BlockerServiceTickTest {
         assertEquals("App blocked. Open Touch Grass to see why.", ShadowToast.getTextOfLatestToast())
     }
 
-    @Test fun `locking before posted HOME feedback runs cancels it`() {
+    @Test fun `locking takes the card down`() {
         val service = service()
-        accessibilityReports(blocked)
+        noWindowListBut(blocked)
         tick(service)
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, ShadowToast.shownToastCount())
+        assertFalse(shadowOf(ShadowToast.getLatestToast()).isCancelled)
         screen(interactive = false, locked = true)
         tick(service)
         ShadowLooper.idleMainLooper()
-        assertEquals(0, ShadowToast.shownToastCount())
+        assertTrue(shadowOf(ShadowToast.getLatestToast()).isCancelled)
     }
 
     @Test fun `a gentle block directs the user to the optional visit without granting one`() {
-        val service = confirmedGentleBlock()
+        val service = confirmedGentleBlock(::noWindowListBut)
         ShadowLooper.idleMainLooper()
         assertEquals("App paused. Open Touch Grass for a short visit.", ShadowToast.getTextOfLatestToast())
         assertEquals(blocked, BlockerService.recentBlock.value)
@@ -232,24 +396,21 @@ class BlockerServiceTickTest {
         assertEquals(1, ShadowToast.shownToastCount())
     }
 
-    @Test fun `a missing overlay with permission cannot confirm the block and polling continues`() {
+    @Test fun `an unknown foreground cannot confirm the block and checks continue`() {
         val service = service()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
         assertEquals(blocked, BlockerService.recentBlock.value)
         assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
 
-        // A stale showing flag without a panel cannot prove there is a window.
-        setOverlayShowing(service, true)
-        usageEventsReport(blocked)
-        assertTrue(tick(service))
+        disconnectAccessibility()
+        assertEquals(200L, tick(service))
         assertEquals(null, BlockerService.enforcement.value)
-        assertEquals(null, BlockerService.recentBlock.value)
     }
 
     @Test fun `a second request for the same rule needs a fresh service check`() {
         val service = service()
-        accessibilityReports(app.packageName)
+        windowsOf(app.packageName)
         tick(service)
         assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
         BlockerService.start(app, setOf(blocked), BlockMode.BLOCK_SELECTED, setOf("m1"))
@@ -269,10 +430,10 @@ class BlockerServiceTickTest {
 
     @Test fun `the blocked package remains available on return but clears on lock`() {
         val service = service()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
         assertEquals(blocked, BlockerService.recentBlock.value)
-        accessibilityReports(app.packageName)
+        windowsOf(app.packageName)
         tick(service)
         assertEquals(blocked, BlockerService.recentBlock.value)
         screen(interactive = false, locked = true)
@@ -280,7 +441,7 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.recentBlock.value)
     }
 
-    private fun confirmedGentleBlock(): BlockerService {
+    private fun confirmedGentleBlock(show: (Array<String>) -> Unit = ::windowsOf): BlockerService {
         runBlocking {
             com.andebugulin.nfcguard.data.AppStateRepository.getInstance(app).update {
                 it.copy(modes = listOf(com.andebugulin.nfcguard.Mode(
@@ -289,7 +450,7 @@ class BlockerServiceTickTest {
             }
         }
         val service = service()
-        accessibilityReports(blocked)
+        show(arrayOf(blocked))
         tick(service)
         return service
     }
@@ -299,10 +460,10 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.beginPause(app, "another", true))
         val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
         assertFalse(BlockerService.openVisit(app, pause))
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertTrue(BlockerService.openVisit(app, pause))
-        drainStartedActivities()
-        accessibilityReports(blocked)
+        sentHome()
+        windowsOf(blocked)
         tick(service)
         assertFalse(sentHome())
         assertEquals(null, BlockerService.recentBlock.value)
@@ -310,7 +471,7 @@ class BlockerServiceTickTest {
         screen(interactive = false, locked = true)
         tick(service)
         screen(interactive = true, locked = false)
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
         assertTrue(sentHome())
     }
@@ -328,22 +489,22 @@ class BlockerServiceTickTest {
             val looper = shadowOf(android.os.Looper.getMainLooper())
             // Deliver the initial layout before clicking. A detached View queues
             // postDelayed callbacks until it is first attached to the window.
-            looper.idleFor(java.time.Duration.ofMillis(50))
+            looper.idleFor(Duration.ofMillis(50))
             assertTrue(button.isAttachedToWindow)
             buttons.single { it.text == "1 min" }.performClick()
             val before = android.os.SystemClock.elapsedRealtime()
             button.performClick()
             assertFalse(button.isEnabled)
-            looper.idleFor(java.time.Duration.ofSeconds(9))
+            looper.idleFor(Duration.ofSeconds(9))
             assertFalse(button.isEnabled)
-            looper.idleFor(java.time.Duration.ofSeconds(1))
+            looper.idleFor(Duration.ofSeconds(1))
             assertTrue("After ${android.os.SystemClock.elapsedRealtime() - before} ms: ${button.text}", button.isEnabled)
             assertTrue(stay.isShown)
             assertEquals(app.getString(com.andebugulin.nfcguard.R.string.gentle_visit_open, 1), button.text.toString())
             assertEquals(blocked, BlockerService.recentBlock.value)
-            accessibilityReports(blocked)
+            windowsOf(blocked)
             button.performClick()
-            drainStartedActivities()
+            sentHome()
             tick(service)
             assertFalse(sentHome())
             assertEquals(null, BlockerService.recentBlock.value)
@@ -378,22 +539,29 @@ class BlockerServiceTickTest {
         buttons.single { it.text == "Stay focused" }.performClick()
         assertTrue(start.isEnabled)
         assertEquals(null, BlockerService.recentBlock.value)
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(11))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
         assertEquals("Pause for 10 seconds", start.text.toString())
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
         assertTrue(sentHome())
     }
 
-    @Test fun `a quick switch between monitor ticks still closes a gentle visit`() {
+    @Test fun `leaving closes a gentle visit and sharing the screen does not`() {
         val service = confirmedGentleBlock()
         val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertTrue(BlockerService.openVisit(app, pause))
-        drainStartedActivities()
-        BlockerService.observedWindow("example.other", app.packageName)
-        BlockerService.observedWindow(blocked, app.packageName)
-        accessibilityReports(blocked)
+        sentHome()
+        windowsOf(blocked, "example.other")
+        tick(service)
+        windowsOf("example.other", blocked)
+        assertEquals(5_000L, tick(service))
+        assertFalse(sentHome() || covered())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(297))
+        assertEquals("the visit ends before the next safety check", 3_000L, tick(service))
+        windowsOf("example.other")
+        tick(service)
+        windowsOf(blocked)
         tick(service)
         assertTrue(sentHome())
     }
@@ -403,7 +571,7 @@ class BlockerServiceTickTest {
         val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
         service.onStartCommand(Intent(), 0, 2)
         assertEquals(null, BlockerService.remainingPause(pause))
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertFalse(BlockerService.openVisit(app, pause))
     }
 
@@ -416,22 +584,22 @@ class BlockerServiceTickTest {
 
     @Test fun `unlaunchable accessibility return never leaves an app pass behind`() {
         val service = confirmedGentleBlock()
-        accessibilityReports(app.packageName)
+        windowsOf(app.packageName)
         tick(service)
         val pause = requireNotNull(BlockerService.beginPause(app, blocked, false))
-        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertFalse(BlockerService.openVisit(app, pause))
         drainStartedActivities()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
         assertTrue(sentHome())
     }
 
     @Test fun `a rule change keeps the explanation only while this app remains blocked`() {
         val service = service()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         tick(service)
-        accessibilityReports(app.packageName)
+        windowsOf(app.packageName)
         tick(service)
         fun setApps(vararg apps: String) {
             service.onStartCommand(Intent().putStringArrayListExtra("blocked_apps", arrayListOf(*apps)), 0, 1)
@@ -444,22 +612,11 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.recentBlock.value)
     }
 
-    /** Running both paths at once can interfere with accessibility. */
-    @Test fun `the force-close path does not also raise the overlay`() {
-        val service = service()
-        accessibilityReports(blocked)
-
-        tick(service)
-
-        assertTrue(sentHome())
-        assertFalse("only one enforcer may act on a tick", overlayShowing(service))
-    }
-
     // ---------------- the allow path ----------------
 
     @Test fun `an app that is not blocked is left alone`() {
         val service = service()
-        accessibilityReports("com.example.notes")
+        windowsOf("com.example.notes")
 
         tick(service)
 
@@ -469,28 +626,18 @@ class BlockerServiceTickTest {
 
     @Test fun `the launcher is never blocked`() {
         val service = service(blockedApps = setOf(blocked, launcher))
-        accessibilityReports(launcher)
-
+        windowsOf(launcher)
         tick(service)
-
-        // isSystemLauncher resolves the real HOME package, which Robolectric
-        // does not set to our fake — so assert the decision directly instead.
-        assertEquals(
-            BlockDecider.Decision.ALLOW,
-            BlockDecider.decide(
-                currentApp = launcher,
-                isLauncher = true,
-                activeModeIds = setOf("m1"),
-                blockedApps = setOf(blocked, launcher),
-                blockMode = BlockMode.BLOCK_SELECTED
-            )
-        )
+        assertFalse(sentHome() || covered())
+        usageEventsReport(launcher)
+        tick(service)
+        assertFalse(sentHome() || overlayShowing(service))
     }
 
     @Test fun `a critical system app is never blocked even when blocklisted`() {
         val critical = BlockDecider.CRITICAL_SYSTEM_APPS.first()
         val service = service(blockedApps = setOf(critical))
-        accessibilityReports(critical)
+        windowsOf(critical)
 
         tick(service)
 
@@ -498,46 +645,37 @@ class BlockerServiceTickTest {
         assertFalse(overlayShowing(service))
     }
 
-    /**
-     * Both enforcers' `onAllowed` fire on the allow path. Proving it for
-     * force-close: its 3-second cooldown only resets when the user reaches a
-     * real app, so a second block right after one is suppressed — unless the
-     * allow tick ran and cleared it.
-     */
-    @Test fun `reaching a real app clears the force-close cooldown`() {
+    @Test fun `reopening a blocked app at once is met with Home at once`() {
         val service = service()
-        accessibilityReports(blocked)
-        tick(service)
-        assertTrue("first block should act", sentHome())
-
-        accessibilityReports("com.example.notes")
-        tick(service)                                   // allow tick clears the cooldown
-
-        accessibilityReports(blocked)
-        tick(service)
-
-        assertTrue("the cooldown should have been reset by the allow tick", sentHome())
+        repeat(5) {
+            windowsOf(blocked)
+            tick(service)
+            assertTrue(sentHome())
+            windowsOf(launcher)
+            tick(service)
+            assertFalse(covered())
+        }
     }
 
-    @Test fun `a repeated block without an allow in between is held off by the cooldown`() {
+    @Test fun `Home is not repeated while the last one is at work`() {
         val service = service()
-        accessibilityReports(blocked)
-        tick(service)
+        windowsOf(blocked)
+        assertEquals(500L, tick(service))
         assertTrue(sentHome())
 
         tick(service)
-
-        assertFalse("the cooldown should suppress the repeat", sentHome())
+        assertFalse(sentHome())
+        assertTrue(covered())
     }
 
     // ---------------- gates before any of that ----------------
 
     @Test fun `nothing is enforced while the screen is off`() {
         val service = service()
-        accessibilityReports(blocked)
+        windowsOf(blocked)
         screen(interactive = false, locked = false)
 
-        assertFalse("screen-off must suspend periodic checks", tick(service))
+        assertEquals("screen-off must suspend periodic checks", null, tick(service))
 
         assertFalse(sentHome())
         assertFalse(overlayShowing(service))
@@ -545,10 +683,10 @@ class BlockerServiceTickTest {
 
     @Test fun `nothing is enforced behind the keyguard`() {
         val service = service()
-        accessibilityReports(blocked)
+        usageEventsReport(blocked)
         screen(interactive = true, locked = true)
 
-        assertTrue("while awake keep a fallback for missed unlock events", tick(service))
+        assertEquals("while awake keep a fallback for missed unlock events", 500L, tick(service))
 
         assertFalse(sentHome())
     }
@@ -560,9 +698,9 @@ class BlockerServiceTickTest {
      */
     @Test fun `with no active modes and an empty blocklist it enforces nothing`() {
         val service = service(blockedApps = emptySet(), activeModeIds = emptySet())
-        accessibilityReports(blocked)
+        windowsOf(blocked)
 
-        assertFalse("waiting for a schedule must suspend periodic checks", tick(service))
+        assertEquals("waiting for a schedule must suspend periodic checks", null, tick(service))
 
         assertFalse(sentHome())
         assertFalse(overlayShowing(service))
@@ -573,7 +711,7 @@ class BlockerServiceTickTest {
             blockedApps = setOf("com.example.notes"),
             blockMode = BlockMode.ALLOW_SELECTED
         )
-        accessibilityReports(blocked)
+        windowsOf(blocked)
 
         tick(service)
 
@@ -585,7 +723,7 @@ class BlockerServiceTickTest {
             blockedApps = setOf("com.example.notes"),
             blockMode = BlockMode.ALLOW_SELECTED
         )
-        accessibilityReports("com.example.notes")
+        windowsOf("com.example.notes")
 
         tick(service)
 

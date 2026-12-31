@@ -1,95 +1,90 @@
 package com.andebugulin.nfcguard.service
 
+import com.andebugulin.nfcguard.data.Permissions
+
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.os.SystemClock
+import kotlin.math.abs
 
 /**
- * Resolves the package name of the foreground app.
+ * Resolves the apps in the foreground from usage events. This is how a phone without the
+ * accessibility service is watched. With it, [WindowEnforcer] sees the windows themselves.
  *
- * Three strategies, tried in order:
+ * Every activity that has resumed and not paused since is in front. From Android 10 that can be
+ * several at once: both halves of a split screen, or a pop-up and the app below it. Events are read
+ * once, then only what was added since the last call.
  *
- *  1. **AccessibilityService event** (primary, if enabled).
- *     [ForegroundDetectorService] receives `TYPE_WINDOW_STATE_CHANGED`
- *     events in real time. This is the only reliable source on Pixel
- *     and some Samsung devices where `UsageStatsManager` misreports on
- *     recents → app transitions. Trusted only if the last event was
- *     within 5 seconds.
+ * When no activity is resumed it falls back to `queryUsageStats`, the most recently used package
+ * across the last 5 minutes.
  *
- *  2. **`UsageStatsManager.queryEvents`** (fallback).
- *     Walk the last 60 seconds of `ACTIVITY_RESUMED` / `ACTIVITY_PAUSED`
- *     events and pick the most recent resume that wasn't subsequently
- *     paused (or where the resume happened *after* the pause — see the
- *     timestamp comparison in [resolveFromUsageEvents], it's load-bearing).
- *
- *  3. **`UsageStatsManager.queryUsageStats`** (last resort).
- *     The most-recently-used package across the last 5 minutes.
- *
- * Returns `null` only if no source produced an answer.
+ * Not thread safe. Only the monitor's worker calls it.
  */
-class ForegroundAppDetector(context: Context) {
+class ForegroundAppDetector(private val context: Context) {
 
     private val usageStatsManager =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
 
-    fun current(): String? {
-        accessibilitySource()?.let { return it }
-        resolveFromUsageEvents()?.let { return it }
-        return resolveFromUsageStatsFallback()
+    private class Resumed(val app: String, val at: Long)
+
+    /** By app and activity name. */
+    private val resumed = LinkedHashMap<String, Resumed>()
+    private var readUntil = 0L
+    private var newestEvent = 0L
+    private var clockOffset = 0L
+    private var mostRecent: String? = null
+
+    /** Apps in the foreground, the latest first. Empty when nothing could be found out. */
+    fun visible(launchers: Set<String> = emptySet()): List<String> {
+        // Without access there are no more events, so what we know would never change again.
+        if (!Permissions.hasUsageStats(context)) {
+            readUntil = 0L
+            return emptyList()
+        }
+        readNewEvents(launchers)
+        if (resumed.isNotEmpty()) return resumed.values.sortedByDescending { it.at }.map { it.app }.distinct()
+        return listOfNotNull(mostRecent ?: resolveFromUsageStatsFallback().also { mostRecent = it })
     }
 
-    private fun accessibilitySource(): String? {
-        if (!ForegroundDetectorService.isRunning) return null
-        val pkg = ForegroundDetectorService.lastDetectedPackage ?: return null
-        val age = System.currentTimeMillis() - ForegroundDetectorService.lastDetectedTime
-        if (age >= ACCESSIBILITY_FRESHNESS_MS) return null
-        android.util.Log.v(TAG, "Accessibility source: $pkg (${age}ms ago)")
-        return pkg
-    }
-
-    private fun resolveFromUsageEvents(): String? {
+    private fun readNewEvents(launchers: Set<String>) {
         val now = System.currentTimeMillis()
-        return try {
-            val events = usageStatsManager.queryEvents(now - USAGE_EVENTS_WINDOW_MS, now)
-
-            var lastResumedApp: String? = null
-            var lastResumedTime = 0L
-            var lastPausedApp: String? = null
-            var lastPausedTime = 0L
+        val offset = now - SystemClock.elapsedRealtime()
+        // Android moves its recorded events along when the clock changes. Start over.
+        val startOver = readUntil == 0L || abs(offset - clockOffset) > CLOCK_STEP_MS
+        clockOffset = offset
+        if (startOver) {
+            resumed.clear()
+            newestEvent = 0L
+            mostRecent = null
+        }
+        try {
+            val events = usageStatsManager.queryEvents(
+                if (startOver) now - FIRST_READ_MS else readUntil - OVERLAP_MS, now
+            )
             val event = UsageEvents.Event()
-
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
+                val app = event.packageName
+                val activity = "$app/${event.className}"
                 when (event.eventType) {
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        if (event.timeStamp >= lastResumedTime) {
-                            lastResumedApp = event.packageName
-                            lastResumedTime = event.timeStamp
-                        }
+                        // An app that crashes never pauses. The home screen coming back shows it has gone.
+                        if (app in launchers) resumed.clear()
+                        resumed[activity] = Resumed(app, event.timeStamp)
                     }
-                    UsageEvents.Event.ACTIVITY_PAUSED -> {
-                        if (event.timeStamp >= lastPausedTime) {
-                            lastPausedApp = event.packageName
-                            lastPausedTime = event.timeStamp
-                        }
-                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED -> resumed.remove(activity)
+                    UsageEvents.Event.DEVICE_STARTUP -> resumed.clear()
+                    else -> continue
+                }
+                if (event.timeStamp > newestEvent) {
+                    newestEvent = event.timeStamp
+                    mostRecent = null
                 }
             }
-
-            // Load-bearing: the obvious check `lastResumedApp != lastPausedApp`
-            // returns null when the same app is BOTH the last-resumed and
-            // last-paused (e.g. Chrome paused by our overlay, then no new
-            // resume event followed). Compare timestamps instead — if the
-            // resume happened after the pause, the app is still foreground.
-            if (lastResumedApp != null) {
-                val stillForeground = lastResumedApp != lastPausedApp ||
-                    lastResumedTime >= lastPausedTime
-                if (stillForeground) return lastResumedApp
-            }
-            null
+            readUntil = now
         } catch (e: Exception) {
             android.util.Log.e(TAG, "queryEvents failed: ${e.message}")
-            null
         }
     }
 
@@ -105,8 +100,10 @@ class ForegroundAppDetector(context: Context) {
 
     private companion object {
         const val TAG = "FG_DETECTOR"
-        const val ACCESSIBILITY_FRESHNESS_MS = 5_000L
-        const val USAGE_EVENTS_WINDOW_MS = 60_000L
+        const val FIRST_READ_MS = 60L * 60 * 1000
+        /** Events are stamped a moment before they can be read. Reading one twice changes nothing. */
+        const val OVERLAP_MS = 2_000L
+        const val CLOCK_STEP_MS = 2_000L
         const val USAGE_STATS_LOOKBACK_MS = 5L * 60 * 1000
     }
 }

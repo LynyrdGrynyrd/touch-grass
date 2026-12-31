@@ -1,0 +1,156 @@
+package com.andebugulin.nfcguard.service
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import androidx.annotation.MainThread
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.andebugulin.nfcguard.Box
+import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ScreenWindow
+import com.andebugulin.nfcguard.WindowPlan
+import com.andebugulin.nfcguard.data.AppLogger
+import com.andebugulin.nfcguard.ui.GrassPalette
+
+/**
+ * Opaque windows over the visible parts of blocked apps. They take every touch meant for the app.
+ *
+ * Android does not count this type of window when it works out which apps are in view, so a covered
+ * app stays in the window list. An ordinary overlay would hide it and make the cover flicker.
+ */
+@MainThread
+internal class BlockCovers(private val context: Context, private val onTouch: () -> Unit) {
+
+    /** One app can need several rectangles, for example around the notification shade. */
+    private data class Key(val display: Int, val app: String, val leaving: Boolean, val host: String?)
+    private enum class Content { PLAIN, MARK, PANEL }
+    private class Shown(val view: View, val content: Content, val windows: WindowManager, var box: Box)
+
+    private var shown = emptyMap<Key, List<Shown>>()
+    private val otherDisplays = HashMap<Int, Context>()
+
+    /** Returns false when Android refused one of the windows. */
+    fun show(covers: List<WindowPlan.Cover>, reason: (app: String) -> BlockReason?): Boolean {
+        var complete = true
+        val previous = shown
+        // Put new windows up before taking old ones down, so nothing shows through in between.
+        shown = covers.groupBy { Key(it.display, it.app, it.leaving, it.host) }.mapValues { (key, group) ->
+            group.flatMap { it.area }.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
+                val cover = place(key, box, largest = i == 0, previous[key]?.getOrNull(i))
+                if (cover == null) complete = false
+                (cover?.view as? BlockerPanel)?.showReason(reason(key.app))
+                cover
+            }
+        }
+        val kept = shown.values.flatten().toSet()
+        previous.values.flatten().filterNot { it in kept }.forEach(::remove)
+        return complete
+    }
+
+    fun clear() {
+        shown.values.flatten().forEach(::remove)
+        shown = emptyMap()
+    }
+
+    private fun place(key: Key, box: Box, largest: Boolean, current: Shown?): Shown? {
+        val display = contextFor(key.display) ?: return null
+        val density = display.resources.displayMetrics.density
+        val content = when {
+            // HOME takes a moment. The card that follows says what happened.
+            key.leaving || !largest -> Content.PLAIN
+            minOf(box.right - box.left, box.bottom - box.top) >= PANEL_DP * density -> Content.PANEL
+            else -> Content.MARK
+        }
+        val params = params(box, key.leaving)
+        return try {
+            if (current != null && current.content == content) {
+                if (current.box != box) current.windows.updateViewLayout(current.view, params)
+                current.box = box
+                current
+            } else {
+                val view = when (content) {
+                    Content.PANEL -> BlockerPanel(display, onTouch)
+                    Content.MARK, Content.PLAIN -> CoverView(display, marked = content == Content.MARK)
+                }
+                val windows = display.getSystemService(WindowManager::class.java)
+                windows.addView(view, params)
+                Shown(view, content, windows, box)
+            }
+        } catch (e: RuntimeException) {
+            // The accessibility service or the display went away. The next check tries again.
+            AppLogger.log("SERVICE", "Cover refused: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private fun remove(cover: Shown) {
+        runCatching { cover.windows.removeView(cover.view) }
+    }
+
+    private fun contextFor(display: Int): Context? {
+        if (display == ScreenWindow.MAIN_DISPLAY) return context
+        return otherDisplays[display] ?: context.getSystemService(DisplayManager::class.java).getDisplay(display)
+            ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
+    }
+
+    private fun params(box: Box, leaving: Boolean) = WindowManager.LayoutParams(
+        box.right - box.left, box.bottom - box.top, box.left, box.top,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.OPAQUE
+    ).apply {
+        // Window bounds are absolute, so START would mirror them in right-to-left languages.
+        gravity = Gravity.TOP or Gravity.LEFT
+        if (leaving) windowAnimations = R.style.BlockCoverLeaving
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
+    }
+
+    private companion object {
+        /** Smaller than this and the panel's text would need scrolling to be read at all. */
+        const val PANEL_DP = 280
+    }
+}
+
+/** A quiet surface, with the lock in the middle when there is no room for words. */
+internal class CoverView(context: Context, private val marked: Boolean) : View(context) {
+    private val scope = CanvasDrawScope()
+
+    init {
+        setBackgroundColor(GrassPalette.Night.toArgb())
+    }
+
+    @Suppress("ClickableViewAccessibility") // Touches end here. There is nothing to press.
+    override fun onTouchEvent(event: MotionEvent) = true
+
+    override fun onDraw(canvas: Canvas) {
+        if (!marked) return
+        val density = resources.displayMetrics.density
+        // The seal is drawn on a 360-unit wide stage, centered on (180, 77) with a radius of 36.
+        val radius = minOf(36f * density, minOf(width, height) * .3f)
+        val zoom = radius / 36f
+        scope.draw(Density(density), LayoutDirection.Ltr,
+            androidx.compose.ui.graphics.Canvas(canvas), Size(360f * zoom, 154f * zoom)) {
+            translate(width / 2f - 180f * zoom, height / 2f - 77f * zoom) { drawBlockSeal(1f) }
+        }
+    }
+}

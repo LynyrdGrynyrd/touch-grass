@@ -2,22 +2,28 @@ package com.andebugulin.nfcguard.service
 
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.data.AppStateRepository
+import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
+import com.andebugulin.nfcguard.testing.windowEvent
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Regression tests for issue #10 (force-stop bypass on OneUI).
@@ -39,12 +45,9 @@ class ForegroundDetectorServiceTest {
         shadowOf(app).clearStartedServices()
     }
 
-    private fun connectAccessibilityService() {
-        val service = Robolectric.buildService(ForegroundDetectorService::class.java).create().get()
-        // onServiceConnected is protected in AccessibilityService.
-        val m = ForegroundDetectorService::class.java.getDeclaredMethod("onServiceConnected")
-        m.isAccessible = true
-        m.invoke(service)
+    @After fun tearDown() {
+        ForegroundDetectorService.onWindowsChanged = null
+        ForegroundDetectorService.watchWindows(false)
     }
 
     private fun lastStartedService(): android.content.Intent? {
@@ -53,23 +56,42 @@ class ForegroundDetectorServiceTest {
         return last
     }
 
-    @Test fun `the block card cannot masquerade as opening Touch Grass`() {
-        val service = Robolectric.buildService(ForegroundDetectorService::class.java).create()
-        try {
-            fun report(pkg: String, type: String) {
-                val event = AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-                event.packageName = pkg
-                event.className = type
-                service.get().onAccessibilityEvent(event)
-            }
-            report("example.home", "Launcher")
-            report(app.packageName, BlockSplashCard::class.java.name)
-            assertEquals("example.home", ForegroundDetectorService.lastDetectedPackage)
-            report(app.packageName, "MainActivity")
-            assertEquals(app.packageName, ForegroundDetectorService.lastDetectedPackage)
-        } finally {
-            service.destroy()
+    /** Robolectric has no system side to ask for the current info. This is what the service sent. */
+    private fun ForegroundDetectorService.requestedInfo(): AccessibilityServiceInfo =
+        ReflectionHelpers.getField(this, "mInfo")
+
+    @Test fun `every window event asks for a check at once`() {
+        val service = connectAccessibilityService()
+        var checks = 0
+        ForegroundDetectorService.onWindowsChanged = { checks++ }
+        service.get().onAccessibilityEvent(windowEvent(1, "example.home"))
+        service.get().onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
+        assertEquals(2, checks)
+        service.destroy()
+        assertEquals("losing the service needs another way of looking", 3, checks)
+    }
+
+    @Test fun `the window list is requested only while something is blocked`() {
+        val service = connectAccessibilityService()
+        fun listsWindows() = service.get().requestedInfo().run {
+            val both = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            val asked = flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS != 0
+            assertEquals(if (asked) both else AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, eventTypes)
+            assertEquals(if (asked) 0L else 100L, notificationTimeout)
+            asked
         }
+        assertFalse(listsWindows())
+        ForegroundDetectorService.watchWindows(true)
+        assertTrue(listsWindows())
+        ForegroundDetectorService.watchWindows(false)
+        assertFalse(listsWindows())
+        service.destroy()
+
+        // Focus can start before Android connects the service.
+        ForegroundDetectorService.watchWindows(true)
+        val late = connectAccessibilityService()
+        assertTrue(late.get().requestedInfo().flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS != 0)
+        late.destroy()
     }
 
     @Test fun `reconnecting restores blocking for the persisted active mode`() {

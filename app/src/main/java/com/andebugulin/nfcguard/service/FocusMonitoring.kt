@@ -14,9 +14,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * One worker handles foreground checks. Screen changes, new rules and overlay
- * touches wake it immediately, even when a previous check is still finishing.
- * When there's nothing to enforce it waits without a periodic timeout.
+ * One worker handles foreground checks. Window and screen changes, new rules and
+ * overlay touches wake it immediately, even when a previous check is still finishing.
+ * Each check says how long it can wait for the next one if nothing happens.
+ * When there's nothing to enforce it waits without a timeout.
  */
 internal class ForegroundMonitor {
     private val requests = Channel<Unit>(Channel.CONFLATED)
@@ -25,14 +26,11 @@ internal class ForegroundMonitor {
         requests.trySend(Unit)
     }
 
-    suspend fun run(checkAndShouldPoll: suspend () -> Boolean) {
+    suspend fun run(check: suspend () -> Long?) {
         requests.receive()
         while (currentCoroutineContext().isActive) {
-            if (checkAndShouldPoll()) {
-                withTimeoutOrNull(500L) { requests.receive() }
-            } else {
-                requests.receive()
-            }
+            val wait = check()
+            if (wait != null) withTimeoutOrNull(wait) { requests.receive() } else requests.receive()
         }
     }
 }

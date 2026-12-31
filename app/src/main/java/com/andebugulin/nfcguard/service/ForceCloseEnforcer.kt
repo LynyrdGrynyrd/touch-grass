@@ -1,12 +1,12 @@
 package com.andebugulin.nfcguard.service
 
-import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.data.AppLogger
 
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 
 /**
  * Request HOME. Android may leave the app running and visible in Recents.
@@ -17,46 +17,43 @@ import android.os.Build
  * (b) the SYSTEM_ALERT_WINDOW overlay races badly with accessibility's
  * own window-state events on Samsung and some MIUI builds.
  *
- * Owns a 3-second cooldown so we don't spam HOME + feedback every polling
- * tick while accessibility catches up (~3-4s of stale events).
+ * HOME takes a few hundred milliseconds to move an app out of view. It is
+ * repeated only when the app is still there after [SETTLE_MS].
  */
 class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
-    private var lastClosedApp: String? = null
-    private var lastCloseTime: Long = 0L
-    private var lastHomeAccepted = false
+    private var app: String? = null
+    private var sentAt = 0L
+    private var accepted = false
 
-    // A stale window event can still confirm the previous action, but must never replay its UI.
+    /** How often HOME was asked to remove the app that is in view now. */
+    internal var tries = 0
+        private set
+
     internal enum class HomeResult { SENT, ALREADY_SENT, FAILED }
 
     override suspend fun block(packageName: String): Boolean = sendHome(packageName) != HomeResult.FAILED
 
     internal fun sendHome(packageName: String): HomeResult {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (lastClosedApp == packageName && (now - lastCloseTime) < COOLDOWN_MS) {
-            android.util.Log.d(TAG, "Home cooldown active")
-            // Suppress duplicate launches without turning a failed launch into success.
-            return if (lastHomeAccepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
-        }
-        lastHomeAccepted = forceClose(packageName)
-        lastClosedApp = packageName
-        lastCloseTime = now
-        return if (lastHomeAccepted) HomeResult.SENT else HomeResult.FAILED
+        if (packageName != app) forget()
+        if (settling() > 0) return if (accepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
+        app = packageName
+        sentAt = SystemClock.elapsedRealtime()
+        tries++
+        accepted = forceClose(packageName)
+        return if (accepted) HomeResult.SENT else HomeResult.FAILED
     }
 
-    override suspend fun onAllowed(currentApp: String, isLauncher: Boolean) {
-        // Only reset cooldown when the user is in a REAL app — not the
-        // launcher and not a critical system app. The launcher is a
-        // transient state during HOME animation; clearing the cooldown
-        // there means the next spurious a11y event for the blocked app
-        // triggers another force-close and ejects the user from whatever
-        // they opened next.
-        val isCritical = currentApp in BlockDecider.CRITICAL_SYSTEM_APPS
-        if (lastClosedApp != null && !isLauncher && !isCritical) {
-            android.util.Log.d(TAG, "Home cooldown reset")
-            lastClosedApp = null
-            lastCloseTime = 0L
-        }
+    /** Milliseconds until HOME had its time to work, or 0 when it can be sent again. */
+    internal fun settling(): Long =
+        if (tries == 0) 0L else (SETTLE_MS - (SystemClock.elapsedRealtime() - sentAt)).coerceAtLeast(0L)
+
+    override suspend fun onAllowed() = forget()
+
+    /** The app has left the screen. Opening it again is met with HOME at once. */
+    internal fun forget() {
+        app = null
+        tries = 0
     }
 
     override fun onDestroy() {
@@ -102,6 +99,6 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
     private companion object {
         const val TAG = "FORCE_CLOSE_ENFORCER"
-        const val COOLDOWN_MS = 3_000L
+        const val SETTLE_MS = 500L
     }
 }

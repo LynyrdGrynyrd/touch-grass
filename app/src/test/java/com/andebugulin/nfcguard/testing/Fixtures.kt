@@ -5,7 +5,18 @@ import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
 
 import android.content.Context
+import android.graphics.Rect
+import android.graphics.Region
+import android.os.Build
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityRecord
+import android.view.accessibility.AccessibilityWindowInfo
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Robolectric-only harness helpers for the `:app` unit suite.
@@ -29,10 +40,9 @@ fun resetAppStateRepository() {
 }
 
 /**
- * `ForegroundDetectorService.isRunning` / `lastDetectedTime` are `private set`,
- * so tests that need to pose as "accessibility is (not) bound" write the
- * backing field directly. Which enforcer `BlockerService` picks, and which of
- * `ForegroundAppDetector`'s three strategies runs, both hang off these.
+ * `ForegroundDetectorService.isRunning` is `private set`, so tests that need
+ * to pose as "accessibility is (not) bound" write the backing field directly.
+ * Which way `BlockerService` looks for blocked apps hangs off it.
  */
 fun setDetectorState(name: String, value: Any?) {
     val field = ForegroundDetectorService::class.java.getDeclaredField(name)
@@ -93,3 +103,44 @@ fun cancelViewModel(vm: androidx.lifecycle.ViewModel) {
         clear.invoke(vm)
     }
 }
+
+/** Bind the accessibility service the way Android does. Destroy the controller to unbind it. */
+fun connectAccessibilityService(): ServiceController<ForegroundDetectorService> {
+    val controller = Robolectric.buildService(ForegroundDetectorService::class.java).create()
+    // onServiceConnected is protected in AccessibilityService.
+    ForegroundDetectorService::class.java.getDeclaredMethod("onServiceConnected")
+        .apply { isAccessible = true }.invoke(controller.get())
+    return controller
+}
+
+/** One entry of the window list Android gives an accessibility service. */
+fun openWindow(
+    id: Int, bounds: Rect, type: Int = AccessibilityWindowInfo.TYPE_APPLICATION, layer: Int = id,
+    pip: Boolean = false, focused: Boolean = false, root: AccessibilityNodeInfo? = null, display: Int = 0
+): AccessibilityWindowInfo {
+    val info = AccessibilityWindowInfo.obtain()
+    shadowOf(info).apply {
+        setId(id)
+        setType(type)
+        setLayer(layer)
+        setBoundsInScreen(bounds)
+        setPictureInPicture(pip)
+        setFocused(focused)
+        setRoot(root)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        shadowOf(info).setDisplayId(display)
+        // Robolectric's shadow does not know the region.
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            info, "setRegionInScreen", ReflectionHelpers.ClassParameter.from(Region::class.java, Region(bounds))
+        )
+    }
+    return info
+}
+
+/** What an app sends when its window comes into view. This is how the service learns whose it is. */
+fun windowEvent(id: Int, app: String): AccessibilityEvent =
+    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+        packageName = app
+        ReflectionHelpers.setField(AccessibilityRecord::class.java, this, "mSourceWindowId", id)
+    }

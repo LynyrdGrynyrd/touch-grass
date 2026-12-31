@@ -13,35 +13,26 @@ import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
 
 /**
- * Lightweight AccessibilityService that only listens for TYPE_WINDOW_STATE_CHANGED
- * to reliably detect which app is in the foreground.
+ * Tells [BlockerService] which app windows are open. Usage stats cannot do that: they miss
+ * recents→app transitions on some phones and know nothing about split screen, pop-ups or
+ * picture-in-picture.
  *
- * This exists because UsageStatsManager is blind to recents→app transitions
- * on Pixel (and possibly other AOSP-based) devices. The accessibility service
- * gets real-time window change events regardless of navigation mode.
- *
- * The service does NOT read window content, text, or any user data.
- * It only stores the package name of the most recently focused window.
+ * It reads which windows are open, whose they are and where. Not their titles, text or anything
+ * else inside them.
  */
 class ForegroundDetectorService : AccessibilityService() {
 
     // The accessibility window token belongs to this service, never the background worker.
     private val splash = BlockSplash(this)
+    private var enforcer: WindowEnforcer? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppLogger.init(this)
-        val info = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            // No package filter — we need to see all app switches
-            notificationTimeout = 100
-            // We do NOT need window content
-            flags = 0
-        }
-        serviceInfo = info
+        enforcer = WindowEnforcer(this, requestCheck = { onWindowsChanged?.invoke() }).also { it.stopNodeEvents() }
         instance = this
         isRunning = true
+        listen()
         android.util.Log.d("FG_DETECTOR", "ForegroundDetectorService connected")
         AppLogger.log("SERVICE", "ForegroundDetectorService connected")
 
@@ -59,23 +50,28 @@ class ForegroundDetectorService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = event.packageName?.toString() ?: return
-            // Ignore system UI overlays (keyboard, status bar, etc.)
-            if (pkg == "com.android.systemui") return
-            // NOTE: We intentionally do NOT filter our own package here.
-            // BlockerService.checkCurrentApp() already has `currentApp == packageName → ALLOW`.
-            // Filtering here would cause lastDetectedPackage to go stale when the user
-            // is inside nfcGuard, eventually falling through to UsageStatsManager which
-            // can return a previously-blocked app → spurious force-close.
-            // The non-focusable block card is never a foreground app.
-            if (pkg == packageName && event.className?.toString() == BlockSplashCard::class.java.name) return
-            if (pkg != lastDetectedPackage) BlockerService.observedWindow(pkg, packageName)
-            lastDetectedPackage = pkg
-            lastDetectedTime = System.currentTimeMillis()
-            healIfDue(lastDetectedTime)
+    /** Android only works out the window list while someone asks for it, so stop asking between sessions. */
+    private fun listen() {
+        serviceInfo = AccessibilityServiceInfo().apply {
+            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            // No package filter. Every app switch matters.
+            if (watching) {
+                eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+                flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                notificationTimeout = 0
+            } else {
+                notificationTimeout = 100
+            }
         }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.let { enforcer?.observed(event.windowId, it.toString()) }
+            healIfDue(System.currentTimeMillis())
+        }
+        onWindowsChanged?.invoke()
     }
 
     /**
@@ -108,6 +104,8 @@ class ForegroundDetectorService : AccessibilityService() {
         if (instance === this) {
             instance = null
             isRunning = false
+            enforcer?.close()
+            onWindowsChanged?.invoke()
         }
     }
 
@@ -130,13 +128,20 @@ class ForegroundDetectorService : AccessibilityService() {
         @Volatile
         private var lastHealAt = 0L
 
-        @Volatile
-        var lastDetectedPackage: String? = null
-            private set
+        /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
+        @Volatile internal var onWindowsChanged: (() -> Unit)? = null
 
-        @Volatile
-        var lastDetectedTime: Long = 0L
-            private set
+        /** What sees every window, or null while accessibility is off. Main thread only. */
+        internal val windows: WindowEnforcer? get() = instance?.enforcer
+
+        private var watching = false
+
+        /** Main thread only. */
+        internal fun watchWindows(watch: Boolean) {
+            if (watching == watch) return
+            watching = watch
+            instance?.listen()
+        }
 
         @Volatile
         var isRunning: Boolean = false

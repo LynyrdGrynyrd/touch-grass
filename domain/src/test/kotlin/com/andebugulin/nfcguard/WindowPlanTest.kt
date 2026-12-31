@@ -31,10 +31,10 @@ class WindowPlanTest {
         essential: Set<String> = emptySet(),
         visiting: String? = null,
         locked: Boolean = false,
-        canGoHome: Boolean = true,
+        stuck: Set<Int> = emptySet(),
         sites: Map<Int, BlockedSite> = emptyMap()
-    ) = WindowPlanner.plan(windows.toList(), rule, setOf("home"), essential, mapOf(0 to screen, 2 to screen),
-        visiting, locked, canGoHome, sites)
+    ) = WindowPlanner.plan(windows.toList(), rule, screen, setOf("home"), essential,
+        visiting, locked, stuck, sites)
 
     private fun WindowPlan.covers(x: Int, y: Int, display: Int = 0) = covers.any { cover ->
         cover.display == display && cover.area.any { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
@@ -103,10 +103,12 @@ class WindowPlanTest {
 
     @Test fun `once Home has failed only the app itself is covered`() {
         val popup = Box(100, 300, 700, 1200)
-        val plan = plan(window(1, "home", screen, 1), window(2, "social", popup, 2), canGoHome = false)
+        val plan = plan(window(1, "home", screen, 1), window(2, "social", popup, 2), stuck = setOf(2))
         assertNull(plan.home)
         assertEquals(listOf(Cover(2, "social", 0, listOf(popup))), plan.covers)
         assertFalse(plan.covers(50, 50))
+        val next = plan(window(1, "video", screen, 1), window(2, "social", popup, 2), stuck = setOf(2))
+        assertEquals(Home(1, "video"), next.home)
     }
 
     // Sharing the screen

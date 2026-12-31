@@ -115,7 +115,8 @@ internal class WindowEnforcer(
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
         val sites = pages.blocked(listed, windows, rule, exempt)
         val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
-        fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, visit, locked, stuck, sites)
+        fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
+            phone.chosen, visit, locked, stuck, sites)
         var plan = plan()
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })

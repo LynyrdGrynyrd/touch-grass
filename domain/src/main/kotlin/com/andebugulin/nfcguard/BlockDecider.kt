@@ -20,12 +20,35 @@ object BlockDecider {
     enum class Decision { BLOCK, ALLOW }
 
     /**
+     * Phone calls, call screens and emergency help under the names phone makers use.
+     * The current default phone app is added at run time.
+     */
+    val CALL_APPS: Set<String> = setOf(
+        "com.android.phone",
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.android.emergency",
+        "com.android.server.telecom",
+        "com.android.incallui",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.samsung.android.emergency",
+        "com.sec.android.emergencylauncher",
+        "com.sec.android.app.safetyassurance",
+        "com.google.android.apps.safetyhub",
+        "com.android.sos",
+        "com.oplus.sos",
+        "com.oppo.sos",
+        "com.huawei.sos"
+    )
+
+    /**
      * Apps that must never be blocked. The list is shared with the mode
      * editor UI so users can't accidentally pick a system package and
      * lock themselves out (e.g. blocking Settings would prevent them
      * from un-blocking Settings).
      */
-    val CRITICAL_SYSTEM_APPS: Set<String> = setOf(
+    val CRITICAL_SYSTEM_APPS: Set<String> = CALL_APPS + setOf(
         "com.android.settings",
         "com.android.systemui",
         "com.google.android.gms",
@@ -42,25 +65,7 @@ object BlockDecider {
         "com.miui.global.packageinstaller",
         // Android 14 moved the share sheet out of "android".
         "com.android.intentresolver",
-        "com.android.phone",
         "com.android.contacts",
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.android.emergency",
-        // Phone calls, call screens and emergency help under the names phone makers use.
-        // The current default phone app is added at run time.
-        "com.android.server.telecom",
-        "com.android.incallui",
-        "com.samsung.android.dialer",
-        "com.samsung.android.incallui",
-        "com.samsung.android.emergency",
-        "com.sec.android.emergencylauncher",
-        "com.sec.android.app.safetyassurance",
-        "com.google.android.apps.safetyhub",
-        "com.android.sos",
-        "com.oplus.sos",
-        "com.oppo.sos",
-        "com.huawei.sos",
         "com.android.cellbroadcastreceiver",
         "com.android.cellbroadcastreceiver.module",
         "com.google.android.cellbroadcastreceiver",

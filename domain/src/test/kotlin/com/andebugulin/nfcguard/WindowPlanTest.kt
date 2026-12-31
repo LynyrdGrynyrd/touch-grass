@@ -29,11 +29,13 @@ class WindowPlanTest {
         vararg windows: ScreenWindow,
         rule: BlockDecider.Rule = blockList,
         essential: Set<String> = emptySet(),
+        dialers: Set<String> = emptySet(),
+        chosen: Set<String> = emptySet(),
         visiting: String? = null,
         locked: Boolean = false,
         stuck: Set<Int> = emptySet(),
         sites: Map<Int, BlockedSite> = emptyMap()
-    ) = WindowPlanner.plan(windows.toList(), rule, screen, setOf("home"), essential,
+    ) = WindowPlanner.plan(windows.toList(), rule, screen, setOf("home"), essential, dialers, chosen,
         visiting, locked, stuck, sites)
 
     private fun WindowPlan.covers(x: Int, y: Int, display: Int = 0) = covers.any { cover ->
@@ -199,6 +201,33 @@ class WindowPlanTest {
         assertEquals(listOf(Box(900, 500, 1000, 600)), plan.covers.single().area)
         assertNull(plan.home)
         assertUntouched(plan(window(1, "notes", screen, 1), head, rule = allowList))
+    }
+
+    @Test fun `an allow list covers the floating windows of installed apps and leaves the phone's own`() {
+        val notes = window(1, "notes", screen, 1)
+        val player = window(2, "video", Box(500, 500, 1000, 800), 5, Kind.SYSTEM)
+        val alarm = window(3, "maker.clock", Box(0, 1000, 1000, 1300), 6, Kind.SYSTEM)
+        val plan = plan(notes, player, alarm, statusBar, rule = allowList, chosen = setOf("video", "notes"))
+        assertEquals(listOf(Cover(2, "video", 0, player.area)), plan.covers)
+        assertEquals(listOf("video"), plan.blocked)
+        assertNull(plan.home)
+        val allowed = window(2, "maps", Box(500, 500, 1000, 800), 5, Kind.SYSTEM)
+        assertUntouched(plan(notes, allowed, rule = allowList, chosen = setOf("maps")))
+    }
+
+    /** Nobody can drag a covered chat head off the keypad or the answer button. */
+    @Test fun `a floating window over the phone app is left alone`() {
+        val head = window(2, "social", Box(900, 500, 1000, 600), 5, Kind.SYSTEM)
+        val call = window(1, "com.samsung.android.incallui", screen, 1)
+        val keypad = window(1, "my.dialer", screen, 1)
+        assertUntouched(plan(call, head))
+        assertUntouched(plan(keypad, head, essential = setOf("my.dialer"), dialers = setOf("my.dialer")))
+        assertUntouched(plan(call, head, rule = allowList, chosen = setOf("social")))
+
+        val settings = window(1, "com.android.settings", screen, 1)
+        assertEquals("only calls are worth that gap", listOf("social"), plan(settings, head).blocked)
+        val split = plan(window(1, "com.android.dialer", bottom, 1), window(3, "notes", top, 2), head)
+        assertEquals("it lies over the other half", listOf("social"), split.blocked)
     }
 
     @Test fun `an open bubble is blocked although the bubble frame lies over it`() {

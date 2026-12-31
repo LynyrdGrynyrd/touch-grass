@@ -5,13 +5,16 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val size: Long
         get() = if (right <= left || bottom <= top) 0L else (right - left).toLong() * (bottom - top)
 
+    fun overlaps(other: Box): Boolean =
+        maxOf(left, other.left) < minOf(right, other.right) && maxOf(top, other.top) < minOf(bottom, other.bottom)
+
     /** What stays in view when [other] lies on top. */
     operator fun minus(other: Box): List<Box> {
+        if (!overlaps(other)) return listOf(this)
         val l = maxOf(left, other.left)
         val t = maxOf(top, other.top)
         val r = minOf(right, other.right)
         val b = minOf(bottom, other.bottom)
-        if (l >= r || t >= b) return listOf(this)
         return listOf(
             Box(left, top, right, t), Box(left, t, l, b), Box(r, t, right, b), Box(left, b, right, bottom)
         ).filter { it.size > 0L }
@@ -77,6 +80,8 @@ object WindowPlanner {
      * @param screen the full size of the main display.
      * @param launchers home screens. They are never covered on their own and never keep us from going Home.
      * @param essential other apps this phone relies on, such as the phone app and the keyboard.
+     * @param dialers phone apps besides [BlockDecider.CALL_APPS].
+     * @param chosen apps the person installed. Only these have floating windows an allow list can block.
      * @param visiting the app of a gentle visit.
      * @param locked the lock screen is up. Only apps the user picked by name are covered there, so an
      *   allow list never hides an alarm, the camera or an incoming call.
@@ -89,6 +94,8 @@ object WindowPlanner {
         screen: Box,
         launchers: Set<String> = emptySet(),
         essential: Set<String> = emptySet(),
+        dialers: Set<String> = emptySet(),
+        chosen: Set<String> = emptySet(),
         visiting: String? = null,
         locked: Boolean = false,
         stuck: Set<Int> = emptySet(),
@@ -96,13 +103,20 @@ object WindowPlanner {
     ): WindowPlan {
         if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
         val exempt = launchers + essential
+        /** Nobody can drag a covered window off the keypad or the answer button. */
+        fun liesOverAPhoneApp(window: ScreenWindow) = windows.any { below ->
+            (below.app in BlockDecider.CALL_APPS || below.app in dialers) &&
+                below.display == window.display && below.layer < window.layer &&
+                below.area.any { a -> window.area.any(a::overlaps) }
+        }
         fun blocked(window: ScreenWindow): Boolean {
             val app = window.app ?: return false
             if (app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
             return when (window.kind) {
                 ScreenWindow.Kind.APP -> true
-                // An allow list cannot tell a chat bubble from a part of the phone's own interface.
-                ScreenWindow.Kind.SYSTEM -> rule.blockMode == BlockMode.BLOCK_SELECTED
+                // An allow list does not name the phone's own floating controls, so leave those alone.
+                ScreenWindow.Kind.SYSTEM ->
+                    (rule.blockMode == BlockMode.BLOCK_SELECTED || app in chosen) && !liesOverAPhoneApp(window)
                 ScreenWindow.Kind.KEYBOARD, ScreenWindow.Kind.OWN -> false
             }
         }

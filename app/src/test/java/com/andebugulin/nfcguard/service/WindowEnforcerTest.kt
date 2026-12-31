@@ -57,6 +57,7 @@ class WindowEnforcerTest {
     private val notes = "example.notes"
     private val home = "example.home"
     private var visiting: String? = null
+    private var chosen = emptySet<String>()
     private var checks = 0
 
     @Before fun setUp() {
@@ -80,7 +81,7 @@ class WindowEnforcerTest {
         locked: Boolean = false
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
-        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName)), locked,
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked,
             visiting = { visiting }, reason = { null })
     }
 
@@ -260,6 +261,20 @@ class WindowEnforcerTest {
         assertEquals(1, added.size)
         covers.clear()
         assertTrue(added.isEmpty())
+    }
+
+    @Test fun `an allow list covers the chat head of an installed app`() {
+        chosen = setOf(social)
+        val head = Rect(320, 300, 400, 380)
+        opened(1, notes)
+        opened(2, social)
+        val look = requireNotNull(look(
+            openWindow(1, screen), openWindow(2, head, AccessibilityWindowInfo.TYPE_SYSTEM),
+            rule = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, setOf(notes))
+        ))
+        assertEquals(listOf(social), look.blocked)
+        assertEquals(head, covers().single().bounds())
+        assertEquals(0, homes())
     }
 
     // Names Android has not sent

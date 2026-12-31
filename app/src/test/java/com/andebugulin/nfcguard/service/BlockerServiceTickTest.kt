@@ -14,12 +14,14 @@ import android.os.PowerManager
 import android.telecom.TelecomManager
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
+import com.andebugulin.nfcguard.testing.installApp
 import com.andebugulin.nfcguard.testing.openWindow
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.setDetectorState
@@ -326,6 +328,21 @@ class BlockerServiceTickTest {
         usageEventsReport(dialer)
         tick(service)
         assertFalse(sentHome() || overlayShowing(service))
+    }
+
+    @Test fun `under an allow list the chat head of an installed app is covered`() {
+        installApp(blocked)
+        shadowOf(app.packageManager).addIntentFilterForActivity(ComponentName(blocked, "$blocked.Main"),
+            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        val service = service(blockedApps = setOf("com.example.notes"), blockMode = BlockMode.ALLOW_SELECTED)
+        windowsOf("com.example.notes")
+        val bound = requireNotNull(accessibility).get()
+        bound.onAccessibilityEvent(windowEvent(7, blocked))
+        shadowOf(bound).setWindows(bound.windows +
+            openWindow(7, Rect(280, 100, 320, 140), AccessibilityWindowInfo.TYPE_SYSTEM, layer = 9))
+        tick(service)
+        assertTrue(covered())
+        assertFalse(sentHome())
     }
 
     // ---------------- the lock screen ----------------

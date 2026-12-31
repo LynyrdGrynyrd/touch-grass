@@ -22,4 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "nfcGuard"
 include(":app")
 include(":domain")
- 
+include(":escape:targets", ":escape:probe")

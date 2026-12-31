@@ -263,6 +263,11 @@ Known limits:
   longer be dragged off the keypad or the answer button.
 - **Without accessibility, picture-in-picture is not seen.** Neither are websites,
   chat heads or the exact halves of a split screen.
+- **With an allow list, a site stays open when none of its apps is installed.** So
+  removing the app opens its website. A block list covers the site either way.
+- **Only the address bars in `AddressBar` are read.** Any other browser can show a
+  blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
+  checked in Tor itself.
 - **A web app is recognized only while it opens.** If its page was already open when
   accessibility connected, or a browser not built from Chrome shows it, its site is
   not known.

@@ -79,6 +79,11 @@ object ScheduleClock {
     fun isRunning(schedule: Schedule, day: Int, minuteOfDay: Int): Boolean =
         occurrenceAt(schedule, day, minuteOfDay) != null
 
+    /** Also true for a session that a clock change has moved outside its hours. */
+    fun isRunning(state: AppState, schedule: Schedule, day: Int, minuteOfDay: Int): Boolean =
+        (schedule.id in state.heldScheduleEnds && ScheduleTransitions.isOn(state, schedule)) ||
+            isRunning(schedule, day, minuteOfDay)
+
     /**
      * End of the occurrence running now as minute of day, or null when the
      * schedule is not running or has no end time. Used for "UNTIL hh:mm".
@@ -94,11 +99,18 @@ object ScheduleClock {
      * first end alarm deactivates the mode, so with several running
      * schedules the soonest end wins, counted across midnight.
      */
-    fun modeHeldUntil(state: AppState, modeId: String, moment: Moment): Int? =
+    fun modeHeldUntil(
+        state: AppState, modeId: String, moment: Moment, timeZone: TimeZone = TimeZone.getDefault()
+    ): Int? =
         state.schedules
             .filter { modeId in it.linkedModeIds }
             .mapNotNull { schedule ->
                 if (!schedule.hasEndTime) return@mapNotNull null
+                if (!isRunning(state, schedule, moment.day, moment.minuteOfDay)) return@mapNotNull null
+                // To the nearest minute: a held end can land just short of one.
+                state.heldScheduleEnds[schedule.id]?.let {
+                    return@mapNotNull momentOf(it + 30_000, timeZone).minuteOfDay
+                }
                 val slot = occurrenceAt(schedule, moment.day, moment.minuteOfDay)?.slot ?: return@mapNotNull null
                 val startDay = moment.epochDay?.let { if (slot.day == moment.day) it else it - 1 }
                 slot.endMinuteOfDay.takeIf { endApplies(state, schedule.id, modeId, startDay) }

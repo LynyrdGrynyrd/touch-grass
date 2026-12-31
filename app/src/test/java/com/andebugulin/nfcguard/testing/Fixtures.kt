@@ -38,15 +38,14 @@ fun resetAppStateRepository() {
  * change, so [ahead] says how far that clock is from the true one: write state with
  * one value, then change it to move the clock.
  */
-fun setDeviceClock(ahead: Long = 0, boot: Int = 1, elapsed: Long = REAL_TIME_UP, networkTime: Boolean = false) {
+fun setDeviceClock(ahead: Long = 0, boot: Int = 1, bootedAt: Long = FIRST_BOOT, networkTime: Boolean = false) {
     DeviceClock.read = {
         val real = System.currentTimeMillis()
-        ClockReading(boot, elapsed + (System.nanoTime() - TESTS_BEGAN) / 1_000_000, real + ahead,
+        ClockReading(boot, elapsed = real - bootedAt, wall = real + ahead,
             TimeZone.getDefault().id, if (networkTime) real else null)
     }
 }
-private val TESTS_BEGAN = System.nanoTime()
-private const val REAL_TIME_UP = 60 * 60_000L
+val FIRST_BOOT = System.currentTimeMillis() - 60 * 60_000L
 
 /**
  * `ForegroundDetectorService.isRunning` / `lastDetectedTime` are `private set`,

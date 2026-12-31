@@ -7,6 +7,7 @@ import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.data.ConfigManager
 import com.andebugulin.nfcguard.service.BlockerService
+import com.andebugulin.nfcguard.testing.FIRST_BOOT
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
@@ -152,7 +153,7 @@ class ClockChangeTest {
             Intent("com.andebugulin.nfcguard.DEACTIVATE_SCHEDULE").putExtra("schedule_id", "s1").putExtra("day", day))
         assertEquals(setOf("m1"), repo.current.activeModes)
 
-        setDeviceClock(elapsed = hour + passed)
+        setDeviceClock(bootedAt = FIRST_BOOT - passed)
         alarm("END_HELD_SCHEDULE")
         assertTrue(repo.current.activeModes.isEmpty())
         assertTrue(repo.current.heldScheduleEnds.isEmpty())
@@ -195,9 +196,9 @@ class ClockChangeTest {
         setDeviceClock(ahead = -3 * hour)
         seed(timed(-3 * hour))
         resetAppStateRepository()
-        setDeviceClock(ahead = -3 * hour, boot = 2, elapsed = 0)
+        setDeviceClock(ahead = -3 * hour, boot = 2, bootedAt = System.currentTimeMillis())
         BootClockReceiver().onReceive(app, Intent(Intent.ACTION_LOCKED_BOOT_COMPLETED))
-        setDeviceClock(boot = 2, elapsed = minute)
+        setDeviceClock(boot = 2, bootedAt = System.currentTimeMillis() - minute)
         system(Intent.ACTION_BOOT_COMPLETED)
         // The reading is a minute old on the phone's elapsed clock. That minute is not a jump.
         assertInFuture(hour - minute, repo.current.timedModeDeactivations["m1"])
@@ -207,7 +208,7 @@ class ClockChangeTest {
         setDeviceClock(ahead = -3 * hour, networkTime = true)
         seed(timed(-3 * hour))
         resetAppStateRepository()
-        setDeviceClock(boot = 2, elapsed = 0, networkTime = true)
+        setDeviceClock(boot = 2, bootedAt = System.currentTimeMillis(), networkTime = true)
         system(Intent.ACTION_BOOT_COMPLETED)
         assertInFuture(hour, repo.current.timedModeDeactivations["m1"])
     }

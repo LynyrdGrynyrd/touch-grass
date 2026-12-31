@@ -171,6 +171,7 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 12 | critical-app / launcher / polarity decisions |
+| `SiteRulesTest` | 22 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
 
@@ -206,6 +207,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `BlockerServiceLifecycleTest` | 11 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 4 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 3 | accessibility reconnect restores blocking |
+| `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
 listed here as effectively untestable on the grounds that starting the service

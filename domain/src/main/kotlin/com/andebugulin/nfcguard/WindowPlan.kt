@@ -90,6 +90,7 @@ object WindowPlanner {
      *   allow list never hides an alarm, the camera or an incoming call.
      * @param stuck windows HOME has proved unable to remove. They stay covered where they are.
      * @param sites browser windows showing a blocked site, by window ID.
+     * @param left windows that are listed but no longer on the screen. See [outOfFocus].
      */
     fun plan(
         windows: List<ScreenWindow>,
@@ -102,7 +103,8 @@ object WindowPlanner {
         visiting: String? = null,
         locked: Boolean = false,
         stuck: Set<Int> = emptySet(),
-        sites: Map<Int, BlockedSite> = emptyMap()
+        sites: Map<Int, BlockedSite> = emptyMap(),
+        left: Set<Int> = emptySet()
     ): WindowPlan {
         if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
         val exempt = launchers + essential
@@ -114,7 +116,7 @@ object WindowPlanner {
         }
         fun blocked(window: ScreenWindow): Boolean {
             val app = window.app ?: return false
-            if (app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
+            if (window.id in left || app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
             return when (window.kind) {
                 ScreenWindow.Kind.APP -> true
                 // An allow list does not name the phone's own floating controls, so leave those alone.
@@ -182,6 +184,31 @@ object WindowPlanner {
         val inUseFirst = seen.sortedWith(compareByDescending<Pair<ScreenWindow, String>> { it.first.focused }
             .thenByDescending { it.first.layer })
         return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct())
+    }
+
+    /**
+     * Apps listed over the one that has the focus, hiding all of it. Android gives the focus to what is in
+     * front, so they are on their way in or out. One that stays like this is not on the screen at all.
+     *
+     * @param before what this returned last time. It still holds while nothing has the focus.
+     */
+    fun outOfFocus(windows: List<ScreenWindow>, before: Set<Int>): Set<Int> {
+        val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
+        return apps.filter { window ->
+            val inUse = apps.find { it.focused && it.display == window.display }
+            when {
+                window.focused || window.pip -> false
+                inUse == null -> window.id in before
+                inUse.layer > window.layer -> false
+                else -> {
+                    // Older apps stop at the system bars, where the home screen goes on.
+                    val betweenBars = windows
+                        .filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == window.display && it.layer > inUse.layer }
+                        .fold(inUse.area) { left, bar -> left.uncoveredBy(bar) }
+                    window.area.fold(betweenBars) { left, box -> left - box }.isEmpty()
+                }
+            }
+        }.mapTo(HashSet()) { it.id }
     }
 
     /**

@@ -1,5 +1,6 @@
 """Turn a probe run into how long an app was usable, as a lower and an upper bound."""
 
+from bisect import bisect_left
 import re
 from statistics import median
 
@@ -112,7 +113,7 @@ class Timeline:
     def touched(self, app):
         """(lower, upper) spans in which an app received the taps."""
         lower, upper = [], []
-        sent = [t for t, _ in self.taps]
+        sent = [t for t, *_ in self.taps]
         groups = []
         for touch in sorted(t for a, e, t in self.log if a == app and e == "touch"):
             if groups and touch - groups[-1][-1] <= TOUCH_GAP_MS:
@@ -156,7 +157,7 @@ class Timeline:
         with_still = merged(clipped(self.visible(lambda f: f.blocked, still=True)[1], self.start, self.end))
         steps = [b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
                  if a.blocked >= SHOWING and b.blocked >= SHOWING and a.stamp >= self.start]
-        taps = [t for t, _ in self.taps if t >= self.start]
+        taps = [t for t, *_ in self.taps if t >= self.start]
         compared, missed = self.checks()
         return {
             "longest_ms": longest(lower), "longest_upper_ms": max(longest(upper), self.unknown_ms()),
@@ -171,11 +172,15 @@ class Timeline:
         }
 
     def touch_share(self, app):
-        """Of the taps sent while the app was plainly showing, the share it received."""
+        """Of the taps sent while the app was plainly showing, the share it received, at the best tap point."""
         spans = self.visible(lambda f: f.blocked)[0]
-        sent = sum(any(a <= t <= b for a, b in spans) for t, _ in self.taps)
-        got = sum(any(a <= t <= b + 100 for a, b in spans) for _, e, t in self.log if e == "touch" and _ == app)
-        return got / sent if sent else 0
+        touches = sorted(t for a, e, t in self.log if a == app and e == "touch")
+        points = {}
+        for (at, _, x, y), later in zip(self.taps, self.taps[1:]):
+            if any(a <= at <= b for a, b in spans):
+                first = bisect_left(touches, at)
+                points.setdefault((x, y), []).append(first < len(touches) and touches[first] < later[0])
+        return max((sum(got) / len(got) for got in points.values()), default=0)
 
     def kept(self, app, least, settle_ms=2_500):
         """Whether an allowed app keeps at least this share of the screen, and its touches, to the end."""

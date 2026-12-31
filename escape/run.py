@@ -43,6 +43,11 @@ class Device:
         try:
             done = subprocess.run([*self.adb, *args], input=stdin, capture_output=True,
                                   text=not binary, timeout=timeout)
+            if done.returncode and b"device offline" in (done.stderr if binary else done.stderr.encode()):
+                # The hosted emulator drops its connection now and then.
+                subprocess.run([*self.adb, "wait-for-device"], timeout=60)
+                done = subprocess.run([*self.adb, *args], input=stdin, capture_output=True,
+                                      text=not binary, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise RigError(f"adb timed out: {' '.join(args)[:200]}") from None
         if check and done.returncode:
@@ -75,6 +80,18 @@ class Device:
             raise RigError(f"No task for {app}")
         return found[1]
 
+    def windowing(self, app):
+        """How Android itself says the app's task is shown."""
+        dump = self.activities()
+        if self.api <= 28:
+            stack = re.search(rf"TaskRecord\{{\S+ #\d+ A={re.escape(app)} U=0 StackId=(\d+)", dump)
+            return {"1": "fullscreen", "2": "freeform", "3": "split", "4": "pinned"}.get(stack and stack[1])
+        mode = None
+        for line in dump.splitlines():
+            mode = (re.search(r"^ *(?:\* Task\{|Stack #).* mode=(\S+)", line) or [None, mode])[1]
+            if re.search(rf"\* Task(?:Record)?\{{.*{re.escape(app)}[ }}]", line):
+                return mode
+
     def start(self, app, options="", screen=SCREEN):
         self.sh(f"am start {options} -n {app}/{screen}")
 
@@ -86,6 +103,14 @@ class Device:
         self.sh('read up idle < /proc/uptime; log -p i -t TGEscape "rig mark ${up%.*}${up#*.}0"')
 
     def prepare(self, helpers, freeform):
+        if freeform:
+            # Read at boot only.
+            wanted = ("enable_freeform_support", "force_resizable_activities")
+            for name in wanted:
+                self.sh(f"settings put global {name} 1")
+            self.reboot()
+            if any(self.sh(f"settings get global {name}") != "1" for name in wanted):
+                raise RigError("The pop-up window settings didn't survive the reboot")
         self.sh("settings put global hide_error_dialogs 1")
         self.sh("settings put system screen_off_timeout 1800000")
         self.sh("svc power stayon true")
@@ -95,21 +120,22 @@ class Device:
             for app in (BLOCKED, ALLOWED, OTHER):
                 self.sh(f"pm grant {app} android.permission.POST_NOTIFICATIONS")
         self.sh(f"appops set {PROBE} PROJECT_MEDIA allow")
-        if freeform:
-            self.sh("settings put global enable_freeform_support 1")
-            self.sh("settings put global force_resizable_activities 1")
-            self.reboot()
         self.sh("logcat -G 16M")
         self.sh("wm dismiss-keyguard")
+        # Work left over from booting slows everything, the blocker included.
+        end = time.monotonic() + 150
+        while float(self.sh("cat /proc/loadavg").split()[0]) > 5 and time.monotonic() < end:
+            time.sleep(5)
 
     def reboot(self):
-        self.run("reboot")
-        time.sleep(10)
-        self.run("wait-for-device", timeout=240)
-        self.wait("the reboot", lambda: self.sh("getprop sys.boot_completed", check=False) == "1", timeout=240)
+        """An orderly restart. adb reboot drops settings that haven't been written yet."""
+        before = self.sh("cat /proc/sys/kernel/random/boot_id")
+        self.sh("svc power reboot", check=False)
+        self.wait("the reboot", lambda: self.sh("cat /proc/sys/kernel/random/boot_id", check=False)
+                  not in ("", before), timeout=240, every=2)
+        self.wait("the system", lambda: self.sh("getprop sys.boot_completed", check=False) == "1", timeout=240)
         self.sh("wm dismiss-keyguard")
-        self.wait("the launcher", lambda: "launcher" in (self.top() or ""), timeout=60)
-        time.sleep(10)
+        self.wait("the launcher", lambda: "launcher" in (self.top() or ""), timeout=90)
 
     def settle(self):
         """Leave the last run behind. A real app in between also ends any cooldown for the blocked one."""
@@ -128,6 +154,8 @@ class Device:
         output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
                          f"-e script {code} {PROBE}/.Probe", timeout=ms / 1000 + 90)
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
+            (self.out / f"{name}-failed.log").write_text(self.sh("logcat -d -t 3000"))
+            (self.out / f"{name}-failed.png").write_bytes(self.run("exec-out", "screencap", "-p", binary=True))
             raise RigError("Probe failed: " + output[-1500:])
         text = self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt")
         log = self.sh("logcat -d -v raw -s TGEscape:I")
@@ -169,12 +197,34 @@ class TouchGrass:
                  '<boolean name="initial_permissions_granted" value="true" />\n</map>\n')
         device.sh(f"run-as {TG} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/guardian_prefs.xml'", stdin=prefs)
         if self.accessibility:
-            device.sh(f"settings put secure enabled_accessibility_services {DETECTOR}")
-            device.sh("settings put secure accessibility_enabled 1")
-            device.wait("the accessibility service", lambda: "ForegroundDetectorService" in self.services())
+            self.connect()
         device.start(TG, screen=f"{CODE}.ui.MainActivity")
         if state.get("activeModes"):
             device.wait("the blocker service", lambda: "BlockerService" in self.services())
+
+    def connect(self):
+        for _ in range(4):
+            self.device.sh(f"settings put secure enabled_accessibility_services {DETECTOR}")
+            self.device.sh("settings put secure accessibility_enabled 1")
+            # On a busy emulator the force-stop above can arrive late and take the service away again.
+            time.sleep(3)
+            if self.ready():
+                return
+            self.explain("accessibility-off")
+        raise RigError("The accessibility service doesn't stay on")
+
+    def explain(self, name):
+        """Keep what Android says about the service, for when it goes missing."""
+        print(name, flush=True)
+        (self.device.out / f"{name}.log").write_text("\n".join([
+            self.device.sh("settings get secure enabled_accessibility_services"),
+            self.device.sh(f"dumpsys activity services {TG}"),
+            self.device.sh("dumpsys accessibility", timeout=30)[:20_000],
+            self.device.sh("logcat -d -t 2500")]))
+
+    def ready(self):
+        """Accessibility is as this run claims it is."""
+        return ("ForegroundDetectorService" in self.services()) == self.accessibility
 
     def focus(self, state):
         """Load an active session and prove it blocks before anything is timed."""
@@ -303,23 +353,28 @@ def attempt(work):
 
 
 class Route:
-    def __init__(self, play, proof="resume", allowed=None, own_state=False, note=None):
+    def __init__(self, play, proof="resume", opened="resume", allowed=None, allowed_touched=True,
+                 touch=True, own_state=False, note=None):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
+        self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
         self.allowed = allowed      # Least share of the screen the allowed app has to keep, in thousandths.
+        self.allowed_touched = allowed_touched  # Whether the route also taps the allowed app.
+        self.touch = touch          # Whether the blocked app can be touched at all this way.
         self.own_state = own_state  # Loads its own session, so the group's is loaded again afterwards.
         self.note = note
 
 
+PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 ROUTES = {
     "cold_open": Route(cold_open),
     "quick_reopen": Route(quick_reopen),
-    "split_blocked_top": Route(split(True), allowed=300),
-    "split_blocked_bottom": Route(split(False), allowed=300),
-    "popup": Route(popup, allowed=300),
-    "pip_on_leaving": Route(pip_on_leaving, proof="pip"),
-    "pip_before_focus": Route(pip_before_focus, proof=None, own_state=True,
-                              note="Timed from the blocker service starting, which includes its start-up."),
+    "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=300),
+    "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=300),
+    "popup": Route(popup, proof="windowed", opened="windowed", allowed=300, allowed_touched=False),
+    "pip_on_leaving": Route(pip_on_leaving, proof="pip", touch=False, note=PIP),
+    "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, touch=False, own_state=True,
+                              note=PIP + " Timed from the blocker service starting, which includes its start-up."),
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
@@ -341,13 +396,25 @@ class Rig:
             time.sleep(3)
 
     def play(self, key, suffix):
+        """One run that kept its accessibility service from start to end."""
+        for _ in range(3):
+            if not self.app.ready():
+                self.load()
+            run = self.play_once(key, suffix)
+            if self.app.ready():
+                return run
+            self.app.explain(f"{self.build}-{key}-{suffix}-lost")
+        raise RigError("Touch Grass kept losing its accessibility service")
+
+    def play_once(self, key, suffix):
         route = ROUTES[key]
         self.device.settle()
         name = f"{self.build}-{key}-{suffix}"
         timeline = route.play(self, name)
         run = timeline.blocked(BLOCKED)
-        run["opened"] = any(timeline.events(BLOCKED, e) for e in ("resume", "focus", "touch")) \
-            or any(frame.blocked >= SHOWING for frame in timeline.frames)
+        run["windowing"] = self.device.windowing(BLOCKED)
+        run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
+            else any(frame.blocked >= SHOWING for frame in timeline.frames)
         run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
         if route.allowed:
             run["allowed"] = timeline.kept(ALLOWED, route.allowed)
@@ -372,7 +439,8 @@ class Rig:
 
 def verdict(route, control, runs):
     notes = [route.note] if route.note else []
-    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]
+    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and (
+        run["allowed"]["touched_at_end"] or not route.allowed_touched)
     allowed = None
     if route.allowed:
         if kept(control):
@@ -383,7 +451,7 @@ def verdict(route, control, runs):
         status = "not_reproduced"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
-        notes.append("In at least one run the blocked app never started.")
+        notes.append("In at least one run the blocked app never opened this way.")
     elif any(run["longest_ms"] > LIMIT_MS for run in runs):
         status = "escaped"
     elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
@@ -391,16 +459,16 @@ def verdict(route, control, runs):
     else:
         status = "unclear"
     touch = control["touch_share"] >= TOUCH_SHARE
-    if not touch:
+    if route.touch and not touch:
         notes.append(f"Touch evidence absent: the control received {control['touch_share']:.0%} of the taps.")
-    slow = max((run["sample_max_ms"] or 0) for run in [control, *runs])
-    notes.append(f"Slowest frame while the app showed: {slow} ms. "
-                 f"Load (emulator, runner): {', '.join('/'.join(map(str, run['load'])) for run in runs)}.")
+    lost = max(run["unknown_ms"] for run in [control, *runs])
+    notes.append(f"Frames may be missing for up to {lost} ms." if lost else "Every frame was recorded.")
+    notes.append(f"Load (emulator, runner): {', '.join('/'.join(map(str, run['load'])) for run in runs)}.")
     misses, checks = (sum(run[key] for run in [control, *runs]) for key in ("check_misses", "checks"))
     if misses:
         notes.append(f"{misses} of {checks} screenshots disagree with the recorded frames.")
     return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": allowed,
-            "touch_evidence": touch, "status": status, "note": " ".join(notes)}
+            "touch_evidence": touch and route.touch, "status": status, "note": " ".join(notes)}
 
 
 def main():
@@ -420,6 +488,7 @@ def main():
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Only a disposable emulator: this replaces Touch Grass and its data")
 
+    began = time.monotonic()
     args.out.mkdir(parents=True, exist_ok=True)
     device = Device(args.serial, args.out)
     device.prepare(sorted(args.helpers.glob("*.apk")), freeform=args.group == "popup")
@@ -431,12 +500,15 @@ def main():
     keys, outcomes = GROUPS[args.group], {}
     for focused in (False, True):
         rig.focused = focused
-        rig.load()
+        failed = attempt(rig.load)
+        if failed:
+            outcomes = dict.fromkeys(keys, failed)
         for key in keys:
             if isinstance(outcomes.get(key), RigError):
                 continue
             outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
                 outcomes[key], [rig.play(key, str(n + 1)) for n in range(args.repeats)]))
+        print(f"Focus {'on' if focused else 'off'} done after {time.monotonic() - began:.0f} s", flush=True)
     results = [
         rig.common | {"route": key, "status": "rig_error", "note": str(outcome)[-1000:], "runs": []}
         if isinstance(outcome, RigError) else rig.result(key, *outcome)

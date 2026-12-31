@@ -4,7 +4,7 @@
     <application android:label="Escape probe">
         <activity
             android:name=".Consent"
-            android:exported="false"
+            android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 

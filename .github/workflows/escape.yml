@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: ['26', '29', '34', '37.0']
+        api: ['26', '29', '31', '34', '36', '37.0']
         build: [old]
         group: [reopen, windows, popup]
     runs-on: ubuntu-latest
@@ -77,6 +77,9 @@ jobs:
           python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
             --group "${{ matrix.group }}" --helpers apks/helpers --out results
+      - name: Keep the emulator log
+        if: failure()
+        run: mkdir -p results && cp emulator.log results/
       - uses: actions/upload-artifact@v4
         if: always()
         with:

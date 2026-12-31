@@ -61,6 +61,13 @@ public class Screen extends Activity {
     protected void onResume() {
         super.onResume();
         log("resume");
+        if (isInMultiWindowMode()) log("windowed");
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean entered, Configuration configuration) {
+        super.onMultiWindowModeChanged(entered, configuration);
+        if (entered) log("windowed");
     }
 
     @Override

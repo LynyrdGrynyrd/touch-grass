@@ -45,12 +45,14 @@ import java.util.concurrent.TimeUnit;
  * SystemClock.elapsedRealtime. Lines in the timeline:
  *   F stamp,arrival,run,blocked,phase,allowed,other   a frame, with each app's share in thousandths
  *   S before,after,blocked                            a screenshot, to check the frames against
- *   T before,took                                     a tap sent
+ *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
  */
 public final class Probe extends Instrumentation {
     private static final int BLOCKED = 0, ALLOWED = 1, OTHER = 2;
     private static final int COLUMNS = 24, ROWS = 48;
+    /** Rows of the grid behind the status and navigation bars. Nobody can use an app there. */
+    private static final int BARS = 2;
     private static final int FRAME_WIDTH = 180;
     /** Frames that can wait in the queue. The run count of a frame shows how close it came to that. */
     private static final int QUEUE = 12;
@@ -177,8 +179,8 @@ public final class Probe extends Instrumentation {
                     "escape", reader.getWidth(), reader.getHeight(), 160, reader.getSurface(), flags);
         }
         // The shell identity can't record there. Take the way a screen recorder app does.
-        getContext().startActivity(new Intent(getContext(), Consent.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        // The shell opens it, because an app in the background may not from API 29.
+        shell("am start -n " + getContext().getPackageName() + "/.Consent");
         Intent grant = Consent.GRANTS.poll(10, TimeUnit.SECONDS);
         if (grant == null) throw new IllegalStateException("No screen recording grant");
         MediaProjection projection = getContext().getSystemService(MediaProjectionManager.class)
@@ -259,7 +261,7 @@ public final class Probe extends Instrumentation {
             long after = SystemClock.elapsedRealtime();
             if (shot != null) {
                 int seen = 0;
-                for (int r = 0; r < ROWS; r++) {
+                for (int r = BARS; r < ROWS - BARS; r++) {
                     for (int c = 0; c < COLUMNS; c++) {
                         int color = shot.getPixel((2 * c + 1) * shot.getWidth() / (2 * COLUMNS),
                                 (2 * r + 1) * shot.getHeight() / (2 * ROWS));
@@ -277,7 +279,7 @@ public final class Probe extends Instrumentation {
         Look look = new Look();
         int[] phases = new int[256];
         int[] count = new int[3], x = new int[3], y = new int[3];
-        for (int r = 0; r < ROWS; r++) {
+        for (int r = BARS; r < ROWS - BARS; r++) {
             int row = (2 * r + 1) * height / (2 * ROWS) * stride;
             for (int c = 0; c < COLUMNS; c++) {
                 int at = row + (2 * c + 1) * width / (2 * COLUMNS) * 4;
@@ -339,7 +341,7 @@ public final class Probe extends Instrumentation {
         inject(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, px, py, 0));
         SystemClock.sleep(8);
         inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py, 0));
-        write("T " + before + ',' + (SystemClock.elapsedRealtime() - before));
+        write("T " + before + ',' + (SystemClock.elapsedRealtime() - before) + ',' + x + ',' + y);
     }
 
     /** From API 29 UiAutomation holds a touch until window animations end, which a finger doesn't. */

@@ -12,6 +12,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
@@ -177,15 +179,38 @@ class WindowEnforcerTest {
         val look = requireNotNull(look(openWindow(1, top), openWindow(2, bottom)))
         assertTrue(look.applied && look.otherApp && !look.sentHome)
         assertEquals(0, homes())
-        val panel = covers().single()
-        assertTrue(panel is BlockerPanel)
-        assertEquals(top, panel.bounds())
+        val cover = covers().single()
+        assertEquals(top, cover.bounds())
+        assertTrue("words take time to draw, so the plain cover goes up first", cover.panels().isEmpty())
+        main.idleFor(Duration.ofSeconds(1))
+        val panel = cover.panels().single()
 
         val larger = Rect(0, 0, 400, 500)
         look(openWindow(1, larger), openWindow(2, Rect(0, 510, 400, 800)))
-        assertSame(panel, covers().single())
-        assertEquals(larger, panel.bounds())
+        assertSame(cover, covers().single())
+        assertSame(panel, cover.panels().single())
+        assertEquals(larger, cover.bounds())
+
+        look(openWindow(1, Rect(0, 0, 400, 100)), openWindow(2, Rect(0, 110, 400, 800)))
+        assertFalse("no room for words", panel.isVisible)
+        look(openWindow(1, top), openWindow(2, bottom))
+        assertTrue(panel.isVisible)
     }
+
+    /** Two windows would leave a gap: the first is gone before the second has drawn. */
+    @Test fun `one window covers a blocked app from full screen into split screen`() {
+        opened(1, social)
+        opened(2, notes)
+        look(openWindow(1, screen))
+        val cover = covers().single()
+        look(openWindow(1, top), openWindow(2, bottom))
+        assertSame(cover, covers().single())
+        assertEquals(top, cover.bounds())
+        main.idleFor(Duration.ofSeconds(1))
+        assertEquals(1, cover.panels().size)
+    }
+
+    private fun View.panels() = (this as ViewGroup).children.filterIsInstance<BlockerPanel>().toList()
 
     @Test fun `a cover too small for words shows the lock and takes touches`() {
         opened(1, notes)

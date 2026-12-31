@@ -7,8 +7,8 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.isVisible
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ScreenWindow
@@ -33,9 +34,8 @@ import com.andebugulin.nfcguard.ui.GrassPalette
 internal class BlockCovers(private val context: Context, private val onTouch: () -> Unit) {
 
     /** One app can need several rectangles, for example around the notification shade. */
-    private data class Key(val display: Int, val app: String, val leaving: Boolean, val host: String?)
-    private enum class Content { PLAIN, MARK, PANEL }
-    private class Shown(val view: View, val content: Content, val windows: WindowManager, var box: Box)
+    private data class Key(val display: Int, val app: String, val host: String?)
+    private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var leaving: Boolean)
 
     private var shown = emptyMap<Key, List<Shown>>()
     private val otherDisplays = HashMap<Int, Context>()
@@ -45,11 +45,13 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
-        shown = covers.groupBy { Key(it.display, it.app, it.leaving, it.host) }.mapValues { (key, group) ->
+        shown = covers.groupBy { Key(it.display, it.app, it.host) }.mapValues { (key, group) ->
+            val leaving = group.any { it.leaving }
             group.flatMap { it.area }.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
-                val cover = place(key, box, largest = i == 0, previous[key]?.getOrNull(i))
+                val cover = place(key, box, leaving, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
-                (cover?.view as? BlockerPanel)?.showReason(reason(key.app), site = key.host)
+                // HOME takes a moment. The card that follows says what happened.
+                cover?.view?.say(words = i == 0 && !leaving) { it.showReason(reason(key.app), site = key.host) }
                 cover
             }
         }
@@ -63,29 +65,22 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         shown = emptyMap()
     }
 
-    private fun place(key: Key, box: Box, largest: Boolean, current: Shown?): Shown? {
+    private fun place(key: Key, box: Box, leaving: Boolean, current: Shown?): Shown? {
         val display = contextFor(key.display) ?: return null
-        val density = display.resources.displayMetrics.density
-        val content = when {
-            // HOME takes a moment. The card that follows says what happened.
-            key.leaving || !largest -> Content.PLAIN
-            minOf(box.right - box.left, box.bottom - box.top) >= PANEL_DP * density -> Content.PANEL
-            else -> Content.MARK
-        }
-        val params = params(box, key.leaving)
+        val params = params(box, leaving)
         return try {
-            if (current != null && current.content == content) {
-                if (current.box != box) current.windows.updateViewLayout(current.view, params)
-                current.box = box
+            if (current != null) {
+                if (current.box != box || current.leaving != leaving) {
+                    current.windows.updateViewLayout(current.view, params)
+                    current.box = box
+                    current.leaving = leaving
+                }
                 current
             } else {
-                val view = when (content) {
-                    Content.PANEL -> BlockerPanel(display, onTouch)
-                    Content.MARK, Content.PLAIN -> CoverView(display, marked = content == Content.MARK)
-                }
+                val view = CoverView(display, onTouch)
                 val windows = display.getSystemService(WindowManager::class.java)
                 windows.addView(view, params)
-                Shown(view, content, windows, box)
+                Shown(view, windows, box, leaving)
             }
         } catch (e: RuntimeException) {
             // The accessibility service or the display went away. The next check tries again.
@@ -124,19 +119,53 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
     }
-
-    private companion object {
-        /** Smaller than this and the panel's text would need scrolling to be read at all. */
-        const val PANEL_DP = 280
-    }
 }
 
-/** A quiet surface, with the lock in the middle when there is no room for words. */
-internal class CoverView(context: Context, private val marked: Boolean) : View(context) {
+/**
+ * A plain dark surface, because every millisecond until it is on the screen counts. What it says follows:
+ * the panel, or only the lock when there is no room for words. Building the panel takes far longer than
+ * drawing this, and Android shows a new window only once the main thread has reported its first frame.
+ */
+internal class CoverView(context: Context, private val onTouch: () -> Unit) : FrameLayout(context) {
     private val scope = CanvasDrawScope()
+    private var panel: BlockerPanel? = null
+    private var words: ((BlockerPanel) -> Unit)? = null
+    private var marked = false
+    private var ready = false
 
     init {
         setBackgroundColor(GrassPalette.Night.toArgb())
+        setWillNotDraw(false)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        postDelayed({
+            ready = true
+            update()
+        }, FIRST_FRAME_MS)
+    }
+
+    /** @param words whether this rectangle explains the block. Others around it stay plain. */
+    fun say(words: Boolean, fill: (BlockerPanel) -> Unit) {
+        this.words = fill.takeIf { words }
+        if (ready) update()
+    }
+
+    private fun update() {
+        val roomy = minOf(layoutParams.width, layoutParams.height) >= PANEL_DP * resources.displayMetrics.density
+        val fill = words.takeIf { roomy }
+        if (fill != null) fill(panel ?: addPanel())
+        panel?.isVisible = fill != null
+        val mark = words != null && !roomy
+        if (mark != marked) invalidate()
+        marked = mark
+    }
+
+    private fun addPanel() = BlockerPanel(context, onTouch).also {
+        panel = it
+        addView(it)
+        it.requestApplyInsets()
     }
 
     @Suppress("ClickableViewAccessibility") // Touches end here. There is nothing to press.
@@ -152,5 +181,11 @@ internal class CoverView(context: Context, private val marked: Boolean) : View(c
             androidx.compose.ui.graphics.Canvas(canvas), Size(360f * zoom, 154f * zoom)) {
             translate(width / 2f - 180f * zoom, height / 2f - 77f * zoom) { drawBlockSeal(1f) }
         }
+    }
+
+    private companion object {
+        /** Smaller than this and the panel's text would need scrolling to be read at all. */
+        const val PANEL_DP = 280
+        const val FIRST_FRAME_MS = 100L
     }
 }

@@ -1,8 +1,8 @@
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-index 5f00e00..4dae6cf 100644
+index d8a0fd0..262962d 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-@@ -84,7 +84,23 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -89,7 +89,23 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
              } else {
                  val view = CoverView(display, onTouch)
                  val windows = display.getSystemService(WindowManager::class.java)
@@ -26,16 +26,16 @@ index 5f00e00..4dae6cf 100644
                  Shown(view, windows, box, leaving)
              }
          } catch (e: RuntimeException) {
-@@ -96,6 +112,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
- 
+@@ -102,6 +118,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      private fun remove(cover: Shown) {
-         runCatching { cover.windows.removeView(cover.view) }
+         // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
+         runCatching { cover.windows.removeViewImmediate(cover.view) }
 +        Trace.log("cover removed leaving=${cover.leaving} " +
 +            "${cover.box.left},${cover.box.top},${cover.box.right},${cover.box.bottom}")
      }
  
      private fun contextFor(display: Int): Context? {
-@@ -148,7 +166,10 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+@@ -157,7 +175,10 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
          super.onAttachedToWindow()
          postDelayed({
              ready = true
@@ -47,10 +47,18 @@ index 5f00e00..4dae6cf 100644
      }
  
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-index 4d1a94f..e46ddd7 100644
+index 4d1a94f..593bb13 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-@@ -414,7 +414,9 @@ class BlockerService : Service() {
+@@ -75,6 +75,7 @@ class BlockerService : Service() {
+ 
+     override fun onCreate() {
+         super.onCreate()
++        Trace.watchMain()
+         AppLogger.init(this)
+         mutableIdle.value = false
+         mutableRunning.value = true
+@@ -414,7 +415,9 @@ class BlockerService : Service() {
      ): Found? {
          if (!ForegroundDetectorService.isRunning) return null
          val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
@@ -61,10 +69,18 @@ index 4d1a94f..e46ddd7 100644
              if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
                  !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-index 915dd4e..2297111 100644
+index 915dd4e..c7b9c61 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-@@ -85,6 +85,10 @@ class ForegroundDetectorService : AccessibilityService() {
+@@ -30,6 +30,7 @@ class ForegroundDetectorService : AccessibilityService() {
+ 
+     override fun onServiceConnected() {
+         super.onServiceConnected()
++        Trace.watchMain()
+         AppLogger.init(this)
+         enforcer = WindowEnforcer(
+             this,
+@@ -85,6 +86,10 @@ class ForegroundDetectorService : AccessibilityService() {
              enforcer?.contentChanged(event.windowId)
              return
          }
@@ -75,7 +91,7 @@ index 915dd4e..2297111 100644
          if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
              event.packageName?.let { enforcer?.observed(event.windowId, it.toString(), event.className?.toString()) }
              healIfDue(SystemClock.elapsedRealtime())
-@@ -177,7 +181,7 @@ class ForegroundDetectorService : AccessibilityService() {
+@@ -177,7 +182,7 @@ class ForegroundDetectorService : AccessibilityService() {
           */
          fun goHome(): Boolean {
              return try {
@@ -86,19 +102,24 @@ index 915dd4e..2297111 100644
                  false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
 new file mode 100644
-index 0000000..fe95549
+index 0000000..93caef0
 --- /dev/null
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,56 @@
 +package com.andebugulin.nfcguard.service
 +
++import android.os.Looper
 +import android.os.SystemClock
 +import android.util.Log
++import kotlin.concurrent.thread
 +
 +/** For the emulator rig only. Never merge this: it logs app names. */
 +internal object Trace {
 +    private var last = ""
 +    var woken = 0L
++
++    /** The message the main thread is on, and since when. */
++    @Volatile private var running: Pair<Long, String>? = null
 +
 +    fun log(what: String) {
 +        Log.i("TGEscape", "trace ${SystemClock.elapsedRealtime()} $what")
@@ -108,12 +129,44 @@ index 0000000..fe95549
 +        if (what != last) log(what)
 +        last = what
 +    }
++
++    /** Logs each main-thread message over 30 ms, and what it was doing every 25 ms from then on. */
++    fun watchMain() {
++        if (running != null) return
++        val main = Looper.getMainLooper()
++        running = SystemClock.elapsedRealtime() to "start"
++        main.setMessageLogging { line ->
++            val now = SystemClock.elapsedRealtime()
++            if (line.startsWith(">")) {
++                running = now to line.removePrefix(">>>>> Dispatching to ")
++            } else {
++                running?.let { (since, what) -> if (now - since > SLOW_MS) log("main busy=${now - since} $what") }
++                running = null
++            }
++        }
++        thread(isDaemon = true, name = "trace") {
++            while (true) {
++                Thread.sleep(25)
++                val (since, _) = running ?: continue
++                val busy = SystemClock.elapsedRealtime() - since
++                if (busy <= SLOW_MS) continue
++                val stack = main.thread.stackTrace
++                // Where it is now, and the calls of our own that led there.
++                val ours = stack.filter { it.className.startsWith("com.andebugulin") }.take(3)
++                log("main at=$busy " + (stack.take(3) + ours).distinct().joinToString(" < ") {
++                    "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
++                })
++            }
++        }
++    }
++
++    private const val SLOW_MS = 30
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index a6d92c2..f316998 100644
+index 18ef03d..cae60bc 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -100,8 +100,12 @@ internal class WindowEnforcer(
+@@ -112,8 +112,12 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -126,7 +179,7 @@ index a6d92c2..f316998 100644
              clear()
              return null
          }
-@@ -146,7 +150,20 @@ internal class WindowEnforcer(
+@@ -163,7 +167,20 @@ internal class WindowEnforcer(
              }
          }
  
@@ -147,7 +200,7 @@ index a6d92c2..f316998 100644
          // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
          val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
              leaving = it.window
-@@ -243,6 +260,7 @@ internal class WindowEnforcer(
+@@ -260,6 +277,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -155,7 +208,7 @@ index a6d92c2..f316998 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -257,7 +275,10 @@ internal class WindowEnforcer(
+@@ -274,7 +292,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {

@@ -64,6 +64,9 @@ jobs:
       matrix:
         api: ['26', '29', '34']
         group: [split, reopen]
+        include:
+          # A cover that stays up too long there doesn't show every time.
+          - {api: '37.0', group: pip, repeats: 3}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -78,7 +81,7 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Trace the routes
         run: |
-          python3 -B escape/run.py --serial emulator-5554 --apk apks/trace.apk --build trace --repeats 1 \
+          python3 -B escape/run.py --serial emulator-5554 --apk apks/trace.apk --build trace --repeats ${{ matrix.repeats || 1 }} \
             --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
             --helpers apks/helpers --out trace
           # Tracing slows the app down, so its times are no results.
@@ -103,9 +106,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The first key varies slowest and runners are few, so the newest fixes come first.
+        build: [new, old]
         group: [reopen, split, pip, floating, chat_head --allow, return, allowed, website, clock, restart, update]
         api: ['26', '29', '31', '34', '36', '37.0']
-        build: [old, new]
         include:
           # Whether Android's core also goes down there without Touch Grass.
           - {api: '26', build: none, group: reopen --repeats 5}

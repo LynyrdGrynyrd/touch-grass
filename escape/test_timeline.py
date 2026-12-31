@@ -88,6 +88,12 @@ class TimelineTest(unittest.TestCase):
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
 
+    def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
+        half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288
+        run = Timeline(f"X 9000 left\nM 1000,{nothing},{more}\nM 1300,{more},{nothing}", f"{APP} resume 900")
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{half}", f"{APP} resume 900")
+        self.assertEqual(run.hidden(APP, control.places(APP), "own"), 0)
+
     def test_a_cover_may_be_up_before_the_app_logs_anything(self):
         screen, nothing = "f" * 288, "0" * 288
         run = Timeline(f"X 1000 sh am start -n blocked/x\nX 9000 left\nM 1100,{screen},{nothing}\nM 2500,{nothing},{nothing}",

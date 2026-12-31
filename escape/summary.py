@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Print the results in a folder as a Markdown table: python3 escape/summary.py results"""
 
+from itertools import product
 import json
 from pathlib import Path
 from statistics import median
@@ -33,11 +34,13 @@ def row(result):
 def main():
     results = [result for path in sorted(Path(sys.argv[1]).rglob("*.json"))
                if not path.name.startswith("cost") for result in json.loads(path.read_text())]
-    for allow, accessibility in ((False, True), (True, True), (False, False), (True, False)):
-        chosen = [r for r in results if (r["block_mode"] == "allow", r["accessibility"]) == (allow, accessibility)]
+    for release, allow, accessibility in product((False, True), (False, True), (True, False)):
+        chosen = [r for r in results if (r["build"].endswith("-release"), r["block_mode"] == "allow",
+                                         r["accessibility"]) == (release, allow, accessibility)]
         if not chosen:
             continue
-        print(f"\n### {'Allow list' if allow else 'Block list'}, accessibility {'on' if accessibility else 'off'}\n")
+        print(f"\n### {'Allow list' if allow else 'Block list'}, accessibility {'on' if accessibility else 'off'}, "
+              f"{'release' if release else 'debug'} builds\n")
         print("Times are in ms, as a range from what was surely usable to what may have been. "
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "

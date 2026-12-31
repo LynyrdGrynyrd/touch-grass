@@ -37,10 +37,11 @@ TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing to
 
 
 # Played after every attempt: close the blocked app, look at the home screen, then open an allowed app.
+# The taps go high up, because Android 8 may keep the allowed app in the top fifth of a split screen.
 LEAVE_MS = 8_000
 SERVICE = f"service {TG} ForegroundDetectorService"
 LEAVE = [SERVICE, "activities", "left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed",
-         f"watch {TG} 2500", f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,25", "taps on", f"watch {TG} 3000"]
+         f"watch {TG} 2500", f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,15", "taps on", f"watch {TG} 3000"]
 
 
 class RigError(Exception):
@@ -227,6 +228,9 @@ class Device:
     def settle(self):
         """Leave the last run behind. A real app in between also ends any cooldown for the blocked one."""
         self.home()
+        if self.api <= 28:
+            # Otherwise the upper half stays docked, and takes in whatever was open before.
+            self.sh("am stack remove 3", check=False)
         self.sh(f"am force-stop {BLOCKED}; am force-stop {ALLOWED}")
         time.sleep(0.5)
         self.start(ALLOWED)
@@ -276,6 +280,19 @@ class TouchGrass:
         device.sh(f"dumpsys deviceidle whitelist +{TG}")
         if device.api >= 33:
             device.sh(f"pm grant {TG} android.permission.POST_NOTIFICATIONS")
+        self.debuggable = device.sh(f"run-as {TG} echo yes", check=False) == "yes"
+        if not self.debuggable:
+            self.compile()
+
+    def compile(self):
+        """Compile a release build by the profile it ships with, if it has one, as installing from a store does."""
+        said = self.device.sh(f"am broadcast -f 0x20 -a androidx.profileinstaller.action.INSTALL_PROFILE "
+                              f"{TG}/androidx.profileinstaller.ProfileInstallReceiver")
+        said += "\n" + self.device.sh(f"cmd package compile -m speed-profile -f {TG}", timeout=180)
+        said += "\n" + self.device.sh(f"dumpsys package dexopt | grep -A 6 -F '[{TG}]'", check=False)
+        print(said, flush=True)
+        if "Success" not in said:
+            raise RigError(f"The release build wasn't compiled: {said}")
 
     def services(self):
         dump = self.device.sh(f"dumpsys activity services {TG}")
@@ -291,7 +308,13 @@ class TouchGrass:
                  f'<string name="app_state">{xml(json.dumps(state), {chr(34): "&quot;"})}</string>\n'
                  '<boolean name="has_seen_onboarding" value="true" />\n'
                  '<boolean name="initial_permissions_granted" value="true" />\n</map>\n')
-        device.sh(f"run-as {TG} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/guardian_prefs.xml'", stdin=prefs)
+        write = "mkdir -p shared_prefs && cat > shared_prefs/guardian_prefs.xml"
+        if self.debuggable:
+            device.sh(f"run-as {TG} sh -c '{write}'", stdin=prefs)
+        else:
+            # Root writes instead. The app needs its own user and label on the files to change them later.
+            device.sh(f"su 0 sh -c 'cd /data/data/{TG} && {write} && chown -R $(stat -c %u:%g .) shared_prefs "
+                      "&& set -- $(ls -Zd .) && chcon -R $1 shared_prefs'", stdin=prefs)
         if self.accessibility:
             self.connect()
         device.start(TG, screen=f"{CODE}.ui.MainActivity")
@@ -743,8 +766,9 @@ PIP = "Picture-in-picture takes no touches, so use means that it plays on screen
 ROUTES = {
     "cold_open": Route(cold_open),
     "quick_reopen": Route(quick_reopen),
-    "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=300),
-    "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=300),
+    # Android may give the allowed app as little as a quarter of a split screen.
+    "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
+    "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
     "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
     "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
     "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
@@ -972,7 +996,7 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, help="Touch Grass. Leave out to see what Android does without it")
     parser.add_argument("--before", type=Path, help="The Touch Grass to update from, for the update group")
-    parser.add_argument("--build", required=True, help="old, new or none")
+    parser.add_argument("--build", required=True, help="old, new or none, with -release added for a release build")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--group", required=True, choices=GROUPS)

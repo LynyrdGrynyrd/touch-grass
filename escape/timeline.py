@@ -7,6 +7,7 @@ from statistics import median
 LIMIT_MS = 500      # Usable for longer than this in one stretch is an escape.
 SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
 COVERING = 50       # Least share of the screen, in thousandths, of a cover over something else that counts.
+NEARLY_ALL = 800    # Share of the screen from which an app counts as filling it. The bars take the rest.
 FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
 STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
 QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
@@ -247,10 +248,15 @@ class Timeline:
     def hidden(self, app, places, own):
         """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
 
-        That is any part of the cover outside the place where the app sat with focus off, and all of
-        it while the app's own log says that it isn't open. Touch Grass's own screen has the colour of a
+        That is any part of the cover outside the place where the app sat with focus off, or in this run,
+        since a split can end up elsewhere. While the app's own log says that it isn't open, it is all of it. Touch Grass's own screen has the colour of a
         cover, so the time in which it is open doesn't count."""
         states, own_screen = self.states(app), self.states(own)
+        for at, _, blocked in self.cells:
+            # On its way into a window an app can fill the screen for a moment. That isn't its place.
+            if at < self.end and (value_at(states, at) or "whole") == "whole" and \
+                    blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:
+                places = places | {"whole": places.get("whole", 0) | grown(blocked)}
         covers = [(at, cover) for at, cover, _ in self.cells]
         since, worst = None, 0
         for at in sorted({at for at, _ in covers + states + own_screen if at < self.end}) + [self.end]:

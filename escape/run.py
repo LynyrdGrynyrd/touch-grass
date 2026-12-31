@@ -238,6 +238,7 @@ class Device:
         self.wait("the reboot", lambda: self.sh("cat /proc/sys/kernel/random/boot_id", check=False)
                   not in ("", before), timeout=240, every=2)
         self.up()
+        self.sh("logcat -G 16M")
 
     def up(self):
         """Wait for the home screen. The boot flag alone isn't enough: it stays set if Android's core crashes."""
@@ -856,7 +857,7 @@ class Bare:
 
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
-                 touch=True, own_state=False, note=None, stays=False, limit=LIMIT_MS, ends=False, steady=True):
+                 touch=True, own_state=False, note=None, stays=False, ends=False, steady=True):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -865,14 +866,12 @@ class Route:
         self.own_state = own_state  # Loads its own session, so the group's is loaded again afterwards.
         self.note = note
         self.stays = stays          # Tests only that something allowed opens and stays, not an escape.
-        self.limit = limit          # Longest use that still counts as blocked.
         self.ends = ends            # The session ends during the run, and the app has to be usable again.
         self.steady = steady        # The accessibility service has to stay on for the run to count.
 
 
 PHONE = "Checks that this opens, stays in front and isn't covered. Calls go no further than the emulator's modem."
-CLOCK = ("Only asks whether focus lasts to its real end, so a use counts from 4 s. "
-         "The other routes time how fast a reopened app is blocked.")
+CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
 UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
@@ -905,9 +904,9 @@ ROUTES = {
     "emergency_dialer": Route(phone("-a com.android.phone.EmergencyDialer.DIAL"), stays=True, note=PHONE),
     "call": Route(phone("-a android.intent.action.CALL -d tel:5551234"), stays=True, note=PHONE),
     "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
-    "clock_timed": Route(clock("timed"), own_state=True, limit=LASTING_MS, ends=True, note=CLOCK),
-    "clock_schedule": Route(clock("schedule"), own_state=True, limit=LASTING_MS, ends=True, note=CLOCK),
-    "restart": Route(restart, own_state=True, limit=LASTING_MS, ends=True,
+    "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
+    "clock_schedule": Route(clock("schedule"), own_state=True, ends=True, note=CLOCK),
+    "restart": Route(restart, own_state=True, ends=True,
                      note=CLOCK + " Timed once the phone is back on its home screen."),
     "update": Route(update, own_state=True, steady=False,
                     note="Timed 10 s after the update. Nobody opens Touch Grass."),
@@ -1005,6 +1004,8 @@ class Rig:
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
+        if self.focused and run["longest_ms"] >= LASTING_MS and not self.build.startswith("old"):
+            self.app.explain(f"{name}-open-for-long")
         if route.own_state:
             self.load()
         return run
@@ -1087,7 +1088,7 @@ def verdict(route, control, runs):
     late = route.ends and any(run["released_ms"] is None or run["released_ms"] > RELEASE_MS for run in runs)
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
-    elif any(run["opened"] and run["longest_ms"] > route.limit for run in runs):
+    elif any(run["opened"] and run["longest_ms"] > LIMIT_MS for run in runs):
         status = "escaped"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
@@ -1095,11 +1096,15 @@ def verdict(route, control, runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
-    elif all(run["longest_upper_ms"] <= route.limit for run in runs):
+    elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
         status = "held"
     else:
         status = "unclear"
+    lasted = None
     if route.ends:
+        lasted = all(run["longest_ms"] < LASTING_MS for run in runs)
+        notes.append(f"Focus {'lasted' if lasted else 'did not last'} to its real end: a use of "
+                     f"{LASTING_MS // 1000} s before that would mean that it had ended.")
         notes.append("Usable again after the real end, by run: " + ", ".join(
             "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
     if not route.steady and not all(all(run["service"]) for run in runs):
@@ -1117,7 +1122,8 @@ def verdict(route, control, runs):
     if misses:
         notes.append(f"{misses} of {checks} screenshots disagree with the recorded frames.")
     return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": allowed,
-            "dialog_usable": dialog, "cover_left": left, "evidence": [evidence(run) for run in runs],
+            "dialog_usable": dialog, "focus_lasted": lasted, "cover_left": left,
+            "evidence": [evidence(run) for run in runs],
             "touch_evidence": touch and route.touch, "status": status, "note": " ".join(notes)}
 
 

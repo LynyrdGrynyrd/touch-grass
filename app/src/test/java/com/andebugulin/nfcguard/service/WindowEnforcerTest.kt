@@ -10,6 +10,8 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.AnimationUtils
+import android.view.animation.Transformation
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.children
@@ -120,6 +122,21 @@ class WindowEnforcerTest {
         val gone = requireNotNull(look(openWindow(2, screen)))
         assertTrue(gone.blocked.isEmpty() && !gone.otherApp)
         assertTrue(covers().isEmpty())
+    }
+
+    /** Android drops the window from its list first, and then slides it down for 225 ms. */
+    @Test fun `the full cover fades only after the app has slid away`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        val style = (covers().single().layoutParams as WindowManager.LayoutParams).windowAnimations
+        val attributes = app.obtainStyledAttributes(style, intArrayOf(android.R.attr.windowExitAnimation))
+        val exit = AnimationUtils.loadAnimation(app, attributes.getResourceId(0, 0))
+        attributes.recycle()
+        fun alpha(at: Long) = Transformation().also { exit.getTransformation(at, it) }.alpha
+        exit.startTime = 0
+        assertEquals(1f, alpha(0))
+        assertEquals(1f, alpha(225))
+        assertEquals(0f, alpha(350))
     }
 
     @Test fun `reopening at once is met with Home at once`() {

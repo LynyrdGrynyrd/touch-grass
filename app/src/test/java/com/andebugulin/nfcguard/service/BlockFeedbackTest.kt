@@ -82,6 +82,25 @@ class BlockFeedbackTest {
         assertNull(shown)
     }
 
+    /** Someone who reopens a blocked app at once needs the next cover, not another copy of the same card. */
+    @Test fun theSameBlockKeepsTheCardThatIsUpAndRestartsItsTimers() {
+        show()
+        val first = requireNotNull(shown)
+        main.idleFor(Duration.ofMillis(2700))
+        first.alpha = .4f // Halfway through fading out.
+        first.translationY = -3f
+        show()
+        assertSame(first, shown)
+        assertEquals(1f, first.alpha)
+        assertEquals(0f, first.translationY)
+        main.idleFor(Duration.ofMillis(2700))
+        assertSame(first, shown)
+        main.idleFor(Duration.ofMillis(100))
+        assertNull(shown)
+        show()
+        assertNotSame("One that is gone is not brought back", first, shown)
+    }
+
     @Test fun cancellationDropsQueuedAndVisibleCardsAndInvalidResultsNeverFallBackToAToast() {
         feedback.show(false) { true }
         feedback.clear()

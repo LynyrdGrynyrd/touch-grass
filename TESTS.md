@@ -207,7 +207,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `WindowEnforcerTest` | 28 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 38 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -753,7 +753,7 @@ Use the [field scorecard](docs/phone-pilot.html) and [safety checklist](docs/bet
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 
-- With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME, then one **App blocked** card and a single lock animation. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
+- With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME, then one **App blocked** card on the home screen and a single lock animation. Reopen the app while the card is up. The same card should stay and play its lock again. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
 - With Accessibility connected, put a blocked test app in split screen, a pop-up window, a bubble and picture-in-picture, and open one over the lock screen. Check that only its own area is covered, the allowed app next to it stays usable and picture-in-picture closes. Reopen a blocked app ten times quickly. Place and receive a call during each.
 - Repeat with Gentle focus. Check **App paused**, then open Touch Grass and verify the visit still requires a deliberate pause. Add an overlapping strict mode and check that the visit invitation disappears. With Accessibility off, confirm the same lock animation on the full blocking panel, its working buttons and a still closed lock with motion off.
 - Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.

@@ -35,13 +35,14 @@ internal class BlockFeedback(
         main.post {
             main.removeCallbacks(fade)
             main.removeCallbacks(hide)
-            hide.run()
-            if (!stillValid()) return@post
-            active = true
+            val valid = stillValid()
             val window = host()
-            if (window != null && window.show(gentle)) {
-                splash = window
-            } else {
+            // Keep a card that is up. Building it again takes the main thread just when the next cover needs it.
+            if (!valid || window == null || window !== splash) hide.run()
+            if (!valid) return@post
+            active = true
+            splash = window?.takeIf { it.show(gentle) }
+            if (splash == null) {
                 // A disconnect or an OEM window refusal must not interrupt enforcement.
                 runCatching {
                     val title = context.getString(if (gentle) R.string.splash_paused else R.string.splash_blocked)
@@ -77,6 +78,12 @@ internal class BlockSplash(
     private var card: BlockSplashCard? = null
 
     fun show(gentle: Boolean): Boolean {
+        card?.let {
+            if (it.gentle == gentle) {
+                it.renew()
+                return true
+            }
+        }
         dismiss()
         return try {
             val margin = (16 * context.resources.displayMetrics.density).roundToInt()

@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 
 /** No names, personal intentions or actions over the launcher. Details stay in Touch Grass. */
 internal class BlockSplashCard @JvmOverloads constructor(
-    context: Context, gentle: Boolean = false
+    context: Context, val gentle: Boolean = false
 ) : LinearLayout(context) {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
@@ -51,6 +51,14 @@ internal class BlockSplashCard @JvmOverloads constructor(
 
     fun fadeOut(duration: Long) {
         if (meadow.motionEnabled) animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(duration).start()
+    }
+
+    /** The same block again: undo a fade that has begun and play the lock once more. */
+    fun renew() {
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        meadow.newBlock()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

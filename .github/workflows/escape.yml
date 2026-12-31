@@ -133,6 +133,8 @@ jobs:
         include:
           - {build: trace, api: '34', group: restart, repeats: 3, copy: '-1'}
           - {build: trace, api: '34', group: restart, repeats: 3, copy: '-2'}
+          - {build: trace, api: '29', group: pip}
+          - {build: trace, api: '36', group: pip}
           - {build: trace, api: '37.0', group: pip, repeats: 5}
           - {build: trace-release, api: '29', group: reopen}
           - {build: trace-release, api: '34', group: reopen}

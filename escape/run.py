@@ -528,23 +528,29 @@ def chat_head(rig, name):
                             taps="aim|10,30")
 
 
-def overlay_modal(rig, name):
-    """A see-through window of another app lies over everything and takes every touch.
+def overlay_modal(first):
+    def play(rig, name):
+        """A see-through window of another app lies over everything and takes every touch.
 
-    Accessibility services don't hear of the windows below it. An allowed app opens first, then the blocked one."""
-    under = f"sh am start -n {ALLOWED}/{SCREEN}"
-    timeline = rig.device.probe(name, 19_000, [
-        "taps off", "wait 500", f"sh am broadcast -n {OTHER}/{MODAL}", "wait 1500", "taps on", "mark", under, "wait 5000",
-        OPEN, "wait 10000", f"sh am force-stop {OTHER}"], taps="50,67")
-    opened, closed = timeline.step(OPEN), timeline.step(f"sh am force-stop {OTHER}")
-    touches = [t for t in timeline.events(OTHER, "touch") if t < closed]
-    timeline.under = {
-        # Its touches go to the window above, so only its place on the screen counts.
-        "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 500, timeline.step(under) + 2_500, opened),
-                    "touched_at_end": True},
-        "dialog": {"hidden_ms": timeline.lost(lambda f: f.other, SHOWING, timeline.start, closed),
-                   "taken": bool(touches) and closed - touches[-1] < 1_500}}
-    return timeline
+        Accessibility services don't hear of the windows below it. An allowed app opens first, then the blocked
+        one. The window opens before Touch Grass's process starts, or when focus has been on for a while."""
+        show, under = f"am broadcast -n {OTHER}/{MODAL}", f"sh am start -n {ALLOWED}/{SCREEN}"
+        if first:
+            rig.device.sh(show)
+            rig.app.load(session(rig.allow, active=rig.focused))
+        timeline = rig.device.probe(name, 19_000, [
+            "taps off", "wait 500", *([] if first else [f"sh {show}"]), "wait 1500", "taps on", "mark", under,
+            "wait 5000", OPEN, "wait 10000", f"sh am force-stop {OTHER}"], taps="50,67")
+        opened, closed = timeline.step(OPEN), timeline.step(f"sh am force-stop {OTHER}")
+        touches = [t for t in timeline.events(OTHER, "touch") if t < closed]
+        timeline.under = {
+            # Its touches go to the window above, so only its place on the screen counts.
+            "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 500, timeline.step(under) + 2_500, opened),
+                        "touched_at_end": True},
+            "dialog": {"hidden_ms": timeline.lost(lambda f: f.other, SHOWING, timeline.start, closed),
+                       "taken": bool(touches) and closed - touches[-1] < 1_500}}
+        return timeline
+    return play
 
 
 def system_dialog(rig, name):
@@ -899,7 +905,9 @@ ROUTES = {
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
     "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
-    "overlay_modal": Route(overlay_modal, allowed=500, touch=False, note=UNDER),
+    "overlay_modal": Route(overlay_modal(False), allowed=500, touch=False, note=UNDER),
+    "overlay_modal_first": Route(overlay_modal(True), allowed=500, touch=False, own_state=True,
+                                 note=UNDER + " The window was open before Touch Grass started."),
     "system_dialog": Route(system_dialog, allowed=300, touch=False, own_state=True, note=UNDER),
     "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
     "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
@@ -934,7 +942,7 @@ GROUPS = {
     "floating": ["popup", "chat_head"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
-    "dialogs": ["overlay_modal", "system_dialog"],
+    "dialogs": ["overlay_modal", "overlay_modal_first", "system_dialog"],
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
     "website": ["website"],

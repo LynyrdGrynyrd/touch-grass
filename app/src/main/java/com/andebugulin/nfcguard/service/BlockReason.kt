@@ -68,6 +68,7 @@ internal fun blockReason(
         val end = state.schedules.mapNotNull scheduleEnd@{ schedule ->
             if (schedule.id !in state.activeSchedules || schedule.id in state.deactivatedSchedules ||
                 !schedule.hasEndTime || mode.id !in schedule.linkedModeIds) return@scheduleEnd null
+            ScheduleClock.heldEnd(state, schedule.id)?.let { return@scheduleEnd it }
             val occurrence = ScheduleClock.occurrenceAt(schedule, moment.day, moment.minuteOfDay)
                 ?: return@scheduleEnd null
             ScheduleClock.nextTrigger(occurrence.slot, end = true, nowMillis = now, timeZone = zone)

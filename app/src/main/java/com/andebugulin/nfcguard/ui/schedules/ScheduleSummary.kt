@@ -49,14 +49,14 @@ internal fun timeLabel(range: TimeRange): String {
 
 @Composable
 internal fun transitionLabel(
-    schedule: Schedule, active: Boolean, now: Long, skipped: Set<Long> = emptySet()
+    schedule: Schedule, active: Boolean, now: Long, skipped: Set<Long> = emptySet(), heldEnd: Long? = null
 ): String? {
     if (active && !schedule.hasEndTime) return null
     val moment = ScheduleClock.momentOf(now)
     val current = ScheduleClock.occurrenceAt(schedule, moment.day, moment.minuteOfDay)
-    val next = if (active && current != null) {
-        ScheduleClock.nextTrigger(current.slot, end = true, nowMillis = now)
-    } else SchedulePlan.nextStart(schedule, now, skipping = skipped) ?: return null
+    val end = if (!active) null
+        else heldEnd ?: current?.let { ScheduleClock.nextTrigger(it.slot, end = true, nowMillis = now) }
+    val next = end ?: SchedulePlan.nextStart(schedule, now, skipping = skipped) ?: return null
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val then = Instant.ofEpochMilli(next).atZone(zone)
@@ -68,6 +68,6 @@ internal fun transitionLabel(
             android.text.format.DateFormat.getBestDateTimePattern(locale, "EMMMd"), locale
         ))
     }
-    val label = if (active && current != null) R.string.schedule_end else R.string.schedule_next
+    val label = if (end != null) R.string.schedule_end else R.string.schedule_next
     return stringResource(label, date, ScheduleClock.format(then.hour * 60 + then.minute))
 }

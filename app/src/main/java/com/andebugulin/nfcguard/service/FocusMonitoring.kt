@@ -74,6 +74,7 @@ private fun AppState.nextDeadlineAfter(now: Long): Long? {
     }
     timedModeDeactivations.values.forEach(::consider)
     timedModeReactivations.values.forEach(::consider)
+    heldScheduleEnds.values.forEach(::consider)
     for (schedule in schedules) {
         for (slot in schedule.timeSlot.dayTimes) {
             if (slot.day !in 1..7) continue

@@ -1,10 +1,13 @@
 package com.andebugulin.nfcguard.testing
 
+import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.data.AppStateRepository
+import com.andebugulin.nfcguard.data.DeviceClock
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
 
 import android.content.Context
+import java.util.TimeZone
 import org.robolectric.shadows.ShadowSettings
 
 /**
@@ -18,15 +21,32 @@ import org.robolectric.shadows.ShadowSettings
 /**
  * Both view model repositories are process-wide singletons. Robolectric hands each test a
  * fresh Application, so a stale INSTANCE would keep a dead Context and leak
- * state between tests. Clear it in @Before.
+ * state between tests. Clear it in @Before. The clock runs steadily until a test
+ * changes it: Robolectric's own elapsed time does not follow the wall clock.
  */
 fun resetAppStateRepository() {
+    setDeviceClock()
     for (repository in listOf(AppStateRepository::class.java, StatsRepository::class.java)) {
         val field = repository.getDeclaredField("INSTANCE")
         field.isAccessible = true
         field.set(null, null)
     }
 }
+
+/**
+ * The clock the app sees. App code reads the JVM's wall clock, which a test cannot
+ * change, so [ahead] says how far that clock is from the true one: write state with
+ * one value, then change it to move the clock.
+ */
+fun setDeviceClock(ahead: Long = 0, boot: Int = 1, elapsed: Long = REAL_TIME_UP, networkTime: Boolean = false) {
+    DeviceClock.read = {
+        val real = System.currentTimeMillis()
+        ClockReading(boot, elapsed + (System.nanoTime() - TESTS_BEGAN) / 1_000_000, real + ahead,
+            TimeZone.getDefault().id, if (networkTime) real else null)
+    }
+}
+private val TESTS_BEGAN = System.nanoTime()
+private const val REAL_TIME_UP = 60 * 60_000L
 
 /**
  * `ForegroundDetectorService.isRunning` / `lastDetectedTime` are `private set`,

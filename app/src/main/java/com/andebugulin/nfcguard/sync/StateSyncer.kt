@@ -21,7 +21,7 @@ import android.content.Context
  *   2. Cancel retired weekdays and re-arm current schedule alarms via
  *      [ScheduleAlarmReceiver.syncScheduleAlarms].
  *   3. Diff per-mode `timedModeDeactivations` and `timedModeReactivations`
- *      against the previous state and schedule/cancel alarms via
+ *      and per-schedule `heldScheduleEnds` against the previous state and schedule/cancel alarms via
  *      [TimedAlarms] for each map entry that changed.
  *   4. Refresh widget(s) via [GuardianWidget.notifyAllWidgets].
  *

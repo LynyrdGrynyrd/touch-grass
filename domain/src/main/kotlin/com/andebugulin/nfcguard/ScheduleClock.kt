@@ -107,15 +107,19 @@ object ScheduleClock {
             .mapNotNull { schedule ->
                 if (!schedule.hasEndTime) return@mapNotNull null
                 if (!isRunning(state, schedule, moment.day, moment.minuteOfDay)) return@mapNotNull null
-                // To the nearest minute: a held end can land just short of one.
-                state.heldScheduleEnds[schedule.id]?.let {
-                    return@mapNotNull momentOf(it + 30_000, timeZone).minuteOfDay
-                }
+                heldEnd(state, schedule.id)?.let { return@mapNotNull momentOf(it, timeZone).minuteOfDay }
                 val slot = occurrenceAt(schedule, moment.day, moment.minuteOfDay)?.slot ?: return@mapNotNull null
                 val startDay = moment.epochDay?.let { if (slot.day == moment.day) it else it - 1 }
                 slot.endMinuteOfDay.takeIf { endApplies(state, schedule.id, modeId, startDay) }
             }
             .minByOrNull { (it - moment.minuteOfDay + MINUTES_PER_DAY) % MINUTES_PER_DAY }
+
+    /**
+     * The end of a session held through a clock change, for display. The exact
+     * end can fall a few milliseconds short of the minute people expect.
+     */
+    fun heldEnd(state: AppState, scheduleId: String): Long? =
+        state.heldScheduleEnds[scheduleId]?.let { (it + 30_000).floorDiv(60_000L) * 60_000 }
 
     /** A skipped start cannot claim a mode running under another schedule. */
     internal fun endApplies(state: AppState, scheduleId: String, modeId: String, startDay: Long?): Boolean =

@@ -103,7 +103,7 @@ object SchedulePlan {
             val active = schedule.id in state.activeSchedules && schedule.id !in state.deactivatedSchedules
             val linked = state.modes.any { it.id in schedule.linkedModeIds }
             if (!linked) continue
-            val held = state.heldScheduleEnds[schedule.id]?.takeIf { active }
+            val held = ScheduleClock.heldEnd(state, schedule.id)?.takeIf { active }
             if (active && (!schedule.hasEndTime || held != null)) {
                 state.scheduleLastStartedAt[schedule.id]?.takeIf { it <= now }?.let {
                     windows += Window(schedule, it, held, skipped = false)

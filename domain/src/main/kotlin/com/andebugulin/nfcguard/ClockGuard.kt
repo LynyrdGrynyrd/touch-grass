@@ -36,7 +36,12 @@ data class ClockAnchor(
     val moved: Long = 0,
     /** Wall time at which it left home. */
     val leftAt: Long = 0
-)
+) {
+    /** True when only time has passed, so there is nothing new to save. */
+    fun isSameClock(other: ClockAnchor): Boolean =
+        copy(seenAt = 0, networkOffset = null) == other.copy(seenAt = 0, networkOffset = null) &&
+            (networkOffset == null) == (other.networkOffset == null)
+}
 
 /**
  * Keeps sessions on real time when the clock or time zone changes.

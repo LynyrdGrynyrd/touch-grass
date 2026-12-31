@@ -27,17 +27,18 @@ def over(device, work):
     after, took = used(device), time.monotonic() - began
     if any(before[name][0] != after[name][0] for name in before):
         raise RigError("A process restarted while its processor time was measured")
-    return {"touch_grass_ms": after[TG][1] - before[TG][1],
-            "system_server_ms": after["system_server"][1] - before["system_server"][1], "seconds": round(took, 1)}
+    own, system = (after[name][1] - before[name][1] for name in (TG, "system_server"))
+    return {"both_ms": own + system, "touch_grass_ms": own, "system_server_ms": system, "seconds": round(took, 1)}
 
 
-def switching(device, seconds):
+def switching(device, seconds, every):
+    """Open two apps in turn, one every so many seconds."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         for app in (OTHER, ALLOWED):
             began = time.monotonic()
             device.start(app)
-            time.sleep(max(0, 2 - (time.monotonic() - began)))
+            time.sleep(max(0, every - (time.monotonic() - began)))
 
 
 def main():
@@ -66,15 +67,16 @@ def main():
             device.start(ALLOWED)
             time.sleep(10)
             run = {"idle": over(device, lambda: time.sleep(60)),
-                   "switching": over(device, lambda: switching(device, 60))}
+                   "switching_2_a_minute": over(device, lambda: switching(device, 60, 30)),
+                   "switching": over(device, lambda: switching(device, 60, 2))}
             if not app.ready():
                 raise RigError("The accessibility service went away while measuring")
             results[build]["runs"].append(run)
             print(build, turn + 1, json.dumps(run), flush=True)
     for build, result in results.items():
         result["median"] = {phase: {name: median(run[phase][name] for run in result["runs"])
-                                    for name in ("touch_grass_ms", "system_server_ms")}
-                            for phase in ("idle", "switching")}
+                                    for name in ("both_ms", "touch_grass_ms", "system_server_ms")}
+                            for phase in result["runs"][0]}
     (args.out / f"cost-{args.image}.json").write_text(json.dumps(list(results.values()), indent=1))
 
 

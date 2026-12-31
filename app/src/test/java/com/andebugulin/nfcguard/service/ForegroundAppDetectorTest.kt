@@ -95,6 +95,17 @@ class ForegroundAppDetectorTest {
         assertEquals(listOf("com.latest"), detector.visible())
     }
 
+    @Test fun `an app that is only the most recently used is not in front`() {
+        shadowOf(usm).addUsageStats(UsageStatsManager.INTERVAL_DAILY,
+            org.robolectric.shadows.ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
+                .setPackageName("com.left").setFirstTimeStamp(now - 60_000).setLastTimeStamp(now).setLastTimeUsed(now - 500).build())
+        assertEquals(emptyList<String>(), detector.inFront())
+        addEvent("com.app", now - 400, ACTIVITY_RESUMED)
+        assertEquals(listOf("com.app"), detector.inFront())
+        addEvent("com.app", now - 300, ACTIVITY_PAUSED)
+        assertEquals(emptyList<String>(), detector.inFront())
+    }
+
     @Test fun `reports nothing when no source has data`() {
         assertEquals(emptyList<String>(), detector.visible())
     }

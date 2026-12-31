@@ -330,6 +330,31 @@ class WindowPlanTest {
         assertUntouched(plan(window(1, "social", screen, 1), shade))
     }
 
+    /** It may show the app below it. It may also be an alarm or a caller, so it is never covered. */
+    @Test fun `a window that an app floats over everything does not keep the app below it open`() {
+        val floated = window(3, "clock", screen, 9, Kind.SYSTEM, focused = true)
+        val plan = plan(window(1, "social", screen, 1), floated)
+        assertEquals(Home(1, "social"), plan.home)
+        assertTrue(plan.covers.all { it.area.isEmpty() })
+        assertEquals(listOf("social"), plan.blocked)
+        for (caller in listOf(plan(window(1, "social", screen, 1), floated.copy(app = "caller"), dialers = setOf("caller"),
+            essential = setOf("caller")), plan(window(1, "social", screen, 1), floated.copy(app = "com.android.incallui")))) {
+            assertUntouched(caller)
+        }
+        assertUntouched(plan(window(1, "social", screen, 1), window(2, "notes", screen, 2), floated))
+    }
+
+    @Test fun `only a system window that fills the screen hides every app`() {
+        val shade = window(3, "com.android.systemui", screen, 9, Kind.SYSTEM, focused = true)
+        fun hidden(vararg windows: ScreenWindow) = WindowPlanner.isHidden(windows.toList(), screen, setOf("home"))
+        assertTrue(hidden(shade))
+        assertTrue("we may not know its name yet", hidden(shade.copy(app = null), statusBar))
+        assertFalse(hidden(statusBar, navigation))
+        assertFalse(hidden(statusBar, window(4, "android", Box(100, 800, 900, 1200), 8, Kind.SYSTEM, focused = true)))
+        assertFalse(hidden(shade.copy(app = "clock")))
+        assertFalse(hidden(shade.copy(display = 1)))
+    }
+
     @Test fun `the keyboard stays usable`() {
         val keyboard = window(3, null, Box(0, 1300, 1000, 2000), 8, Kind.KEYBOARD)
         val plan = plan(window(1, "notes", top, 1), window(2, "social", bottom, 2), keyboard)

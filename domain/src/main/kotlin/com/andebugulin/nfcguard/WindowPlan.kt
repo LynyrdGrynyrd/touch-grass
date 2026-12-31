@@ -146,8 +146,10 @@ object WindowPlanner {
                 val (dividers, inTheWay) = stack
                     .filter { it.layer > window.layer && it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
                     .partition { it.kind == ScreenWindow.Kind.DIVIDER }
-                val visible = inTheWay.fold(window.area) { left, above -> left.uncoveredBy(above) }
-                if (visible.isEmpty()) continue
+                val (floated, hiding) = inTheWay.partition { it.isFloatedByApp(exempt) }
+                val behindFloated = hiding.fold(window.area) { left, above -> left.uncoveredBy(above) }
+                if (behindFloated.isEmpty()) continue
+                val visible = floated.fold(behindFloated) { left, above -> left.uncoveredBy(above) }
 
                 val app = site?.app ?: requireNotNull(window.app)
                 seen += window to app
@@ -188,6 +190,18 @@ object WindowPlanner {
             .thenByDescending { it.first.layer })
         return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct())
     }
+
+    /** The notification shade, the power menu or the like fills the main display, so nobody sees an app. */
+    fun isHidden(windows: List<ScreenWindow>, screen: Box, exempt: Set<String>): Boolean = windows
+        .filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY && !it.isFloatedByApp(exempt) }
+        .fold(listOf(screen)) { left, above -> left.uncoveredBy(above) }.isEmpty()
+
+    /**
+     * An app with permission to draw over others can fill the screen and still show what is below. We can't
+     * tell, and it can be an alarm. So it never hides an app from us, and it is never covered to hide one.
+     */
+    private fun ScreenWindow.isFloatedByApp(exempt: Set<String>) = kind == ScreenWindow.Kind.SYSTEM &&
+        app != null && app !in BlockDecider.CRITICAL_SYSTEM_APPS && app !in exempt
 
     /**
      * Apps listed over the one that has the focus, hiding all of it. Android gives the focus to what is in

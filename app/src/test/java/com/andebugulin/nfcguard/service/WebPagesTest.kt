@@ -98,7 +98,7 @@ class WebPagesTest {
     private fun look(vararg windows: AccessibilityWindowInfo = arrayOf(openWindow(1, screen))): WindowEnforcer.Look {
         shadowOf(service.get()).setWindows(windows.toList())
         return requireNotNull(enforcer.enforce(
-            rule, PhonePackages.Found(setOf("example.home"), setOf(app.packageName)), false, visiting) { reason })
+            rule, PhonePackages.Found(setOf("example.home"), setOf(app.packageName)), false, null, visiting) { reason })
     }
 
     private fun shows(host: String?, editing: Boolean = false, window: Int = 1) {
@@ -287,7 +287,7 @@ class WebPagesTest {
             service.get().onAccessibilityEvent(windowEvent(id, name))
             shadowOf(service.get()).setWindows(listOf(openWindow(id, screen)))
             requireNotNull(ForegroundDetectorService.windows).enforce(
-                rule, PhonePackages.Found(emptySet(), emptySet()), false, { null }, { null })
+                rule, PhonePackages.Found(emptySet(), emptySet()), false, null, { null }, { null })
         }
         assertFalse(reportsContent())
         lookFromService(1, browser)

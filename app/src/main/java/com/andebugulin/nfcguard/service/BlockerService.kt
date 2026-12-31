@@ -52,6 +52,8 @@ class BlockerService : Service() {
     private var blockedInView = emptySet<String>()
     /** The blocked app that was sent Home and has yet to go. Only the worker uses it. */
     private var goingHome: String? = null
+    /** The window list has had no app for a while. Set by one check for the next. */
+    private var askUsage = false
 
     // A repeated set of mode IDs can belong to a *new* tap. Only a check made
     // for the latest service command can acknowledge it to the UI.
@@ -339,7 +341,9 @@ class BlockerService : Service() {
 
     /** What a check found, whichever way it looked. */
     private class Found(
-        val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long
+        val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long,
+        /** Nothing was found in front, not even the home screen. */
+        val noApp: Boolean = false
     )
 
     /** Return how long the next check can wait if nothing happens, or null to wait for a request. */
@@ -391,7 +395,7 @@ class BlockerService : Service() {
         // takes the main thread, which has a cover to take down first. Never wait for its UI on this worker.
         if (top != null) {
             goingHome = top.takeIf { found.sentHome || it == goingHome }
-        } else goingHome?.let { app ->
+        } else if (!found.noApp) goingHome?.let { app ->
             goingHome = null
             if (found.otherApp || confirmed == null || command != checkingCommand || command != latestCommand) return@let
             val gentle = blockReason(repository.current, app, enforcement = confirmed)?.gentle == true
@@ -422,17 +426,19 @@ class BlockerService : Service() {
     ): Found? {
         if (!ForegroundDetectorService.isRunning) return null
         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
+        val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
         return withContext(Dispatchers.Main) {
             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
                 !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
             val state = repository.current
             val look = ForegroundDetectorService.windows?.enforce(
-                rule, packages, locked,
+                rule, packages, locked, inFront,
                 visiting = { if (it == null) visits.current() else visits.visiting(it, packageName in it) },
                 reason = { blockReason(state, it, enforcement = Enforcement(modes, rule)) }
             )
-            look?.run { Found(blocked, applied, sentHome, otherApp, nextLook) }
+            askUsage = look?.askUsage == true
+            look?.run { Found(blocked, applied, sentHome, otherApp, nextLook, noApp) }
         }
     }
 

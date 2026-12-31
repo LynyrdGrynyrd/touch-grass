@@ -51,7 +51,11 @@ internal class WindowEnforcer(
         /** An allowed app is in view, not counting home screens. */
         val otherApp: Boolean,
         /** Look again after this long, even if no window changes. */
-        val nextLook: Long
+        val nextLook: Long,
+        /** No app was found on the main display, so a blocked one may still be there. */
+        val noApp: Boolean,
+        /** For a while now the list has had no app, though one could be seen. Find out which app is in front. */
+        val askUsage: Boolean
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -76,6 +80,9 @@ internal class WindowEnforcer(
 
     private class Closing(val at: Long, val tries: Int, val area: List<Box>)
     private val closing = HashMap<Int, Closing>()
+
+    /** Since when the list has had no app, though one could be seen. */
+    private var noAppSince: Long? = null
 
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
@@ -102,6 +109,8 @@ internal class WindowEnforcer(
     fun contentChanged(window: Int) = pages.contentChanged(window)
 
     /**
+     * @param inFront the apps in front according to usage events, or null if they were not asked.
+     *   Counts only as long as [Look.askUsage] holds.
      * @param visiting names the app of a gentle visit, given the apps in view, or null while that is unclear.
      * @return null when Android has no window list for us, so the caller must look some other way.
      */
@@ -109,6 +118,7 @@ internal class WindowEnforcer(
         rule: BlockDecider.Rule,
         phone: PhonePackages.Found,
         locked: Boolean,
+        inFront: List<String>?,
         visiting: (inView: Set<String>?) -> String?,
         reason: (app: String) -> BlockReason?
     ): Look? {
@@ -128,7 +138,14 @@ internal class WindowEnforcer(
             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
         }
         val left = outOfFocus.filterValues { it.left }.keys
-        val windows = seen.map { window ->
+        val noApp = seen.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
+        val couldBeSeen = noApp && !locked && !WindowPlanner.isHidden(seen, screen(), exempt)
+        noAppSince = if (couldBeSeen) noAppSince ?: now else null
+        val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
+        // Android leaves out every app below a window that takes all touches, such as "isn't responding".
+        val unlisted = inFront?.singleOrNull()?.takeIf { app -> askUsage && seen.none { it.app == app } }
+            ?.let { ScreenWindow(UNLISTED, it, listOf(screen()), layer = -1) }
+        val windows = listOfNotNull(unlisted) + seen.map { window ->
             // Android makes a picture-in-picture window full size before it takes it away.
             closing[window.id]?.takeIf { !window.pip && !window.focused && now - it.at < CLOSE_WAIT_MS }
                 ?.let { window.copy(pip = true, area = it.area) } ?: window
@@ -149,6 +166,8 @@ internal class WindowEnforcer(
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
+        // The app that HOME was sent for has made it into the list.
+        if (leaving == UNLISTED && unlisted == null) leaving = plan.home?.window
         if (leaving !in covered) {
             leaving = null
             home.forget()
@@ -176,14 +195,19 @@ internal class WindowEnforcer(
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
-            CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } }
+            CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
+            noAppSince?.let {
+                if (!askUsage) it + NO_APP_WAIT_MS - now else if (inFront == null) 0L else NO_APP_WAIT_MS
+            }
         )
         return Look(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1,
             otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
-            nextLook = waits.min()
+            nextLook = waits.min(),
+            noApp = noApp && unlisted == null,
+            askUsage = askUsage
         )
     }
 
@@ -195,6 +219,7 @@ internal class WindowEnforcer(
         stuck.clear()
         outOfFocus.clear()
         closing.clear()
+        noAppSince = null
     }
 
     fun close() {
@@ -297,6 +322,13 @@ internal class WindowEnforcer(
         /** Longer than apps take to open or close. */
         const val OUT_OF_FOCUS_MS = 500L
         const val MAX_HOME_TRIES = 3
+        /**
+         * While one app makes way for another, the list has none for up to 400 ms. By this time usage events
+         * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.
+         */
+        const val NO_APP_WAIT_MS = 200L
+        /** Stands for the window of an app that Android left out of the list. */
+        const val UNLISTED = -1
         const val MAX_CLOSE_TRIES = 3
     }
 }

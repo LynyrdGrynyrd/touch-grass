@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.service
 
+import android.app.AppOpsManager
 import android.app.Application
 import android.app.KeyguardManager
 import android.app.usage.UsageEvents
@@ -11,6 +12,7 @@ import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.telecom.TelecomManager
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -397,6 +399,35 @@ class BlockerServiceTickTest {
         assertFalse(sentHome())
     }
 
+    /** Android lists no app below a dialog that takes every touch. */
+    @Test fun `usage events name the app when the window list has none`() {
+        val service = service()
+        val bound = requireNotNull(accessibility).get()
+        fun dialogOver(inFront: String) {
+            usageEvents(inFront)
+            bound.onAccessibilityEvent(windowEvent(91, "android"))
+            shadowOf(bound).setWindows(listOf(
+                openWindow(91, Rect(20, 100, 300, 300), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)))
+            tick(service)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            repeat(2) { tick(service) }
+        }
+        dialogOver("com.example.notes")
+        assertFalse(covered() || sentHome())
+        dialogOver(blocked)
+        assertTrue(covered() && sentHome())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        windowsOf("com.example.notes")
+        tick(service)
+        assertFalse(covered() || sentHome())
+
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, AppOpsManager.MODE_IGNORED)
+        dialogOver(blocked)
+        assertFalse(covered() || sentHome())
+        assertEquals("without usage access it must not ask without pause", 200L, tick(service))
+    }
+
     // ---------------- the lock screen ----------------
 
     @Test fun `a listed app over the lock screen is covered but not confirmed`() {
@@ -463,6 +494,12 @@ class BlockerServiceTickTest {
         see(blocked)
         assertTrue(covered())
         assertNull(card())
+        // On Android 14 the list has no app at all for up to 400 ms before the home screen appears in it.
+        shadowOf(requireNotNull(accessibility).get()).setWindows(listOf(
+            openWindow(90, Rect(0, 0, 320, 20), AccessibilityWindowInfo.TYPE_SYSTEM)))
+        tick(service)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        assertNull("the blocked app may still be there", card())
         see(launcher)
         assertFalse(covered())
         val first = card()

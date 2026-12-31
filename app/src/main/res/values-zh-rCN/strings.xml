@@ -169,7 +169,7 @@
     <string name="onb_lock">锁住</string>
     <string name="onb_lost_your_tag">丢失了标签？</string>
     <string name="onb_next">下一步</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass 需要知道哪个应用在前台，才能屏蔽正确的应用。它看不到你应用内部的任何内容。</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass 需要知道哪个应用在前台，才能屏蔽正确的应用。使用情况访问权限不会显示你应用内部的内容。</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass 使用 Android 的无障碍 API 只是为了屏蔽你选择的应用及其网站。\n\nTouch Grass 会查看哪些应用窗口处于打开状态。在浏览器中，它还会读取地址栏以识别被屏蔽的网站。它从不存储或发送这些信息。它不会读取屏幕上的任何其他内容。</string>
     <string name="onb_notifications">通知</string>
     <string name="onb_open">打开</string>

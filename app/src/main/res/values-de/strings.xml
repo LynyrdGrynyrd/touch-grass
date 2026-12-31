@@ -169,7 +169,7 @@
     <string name="onb_lock">SPERRE</string>
     <string name="onb_lost_your_tag">TAG VERLOREN?</string>
     <string name="onb_next">WEITER</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass muss wissen, welche App im Vordergrund ist, um die richtige zu sperren. Es sieht nichts innerhalb deiner Apps.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass muss wissen, welche App im Vordergrund ist, um die richtige zu sperren. Der Nutzungszugriff zeigt nicht, was in deinen Apps zu sehen ist.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass nutzt die Bedienungshilfen-API von Android nur, um die von dir gewählten Apps und ihre Websites zu sperren.\n\nTouch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste, um gesperrte Websites zu erkennen. Es speichert oder sendet diese Daten nie. Sonst liest es nichts auf dem Bildschirm.</string>
     <string name="onb_notifications">BENACHRICHTIGUNGEN</string>
     <string name="onb_open">ÖFFNEN</string>

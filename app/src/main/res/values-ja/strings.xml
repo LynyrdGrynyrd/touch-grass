@@ -169,7 +169,7 @@
     <string name="onb_lock">ロック</string>
     <string name="onb_lost_your_tag">タグを紛失した場合</string>
     <string name="onb_next">次へ</string>
-    <string name="onb_nfcguard_needs_to_know_which">正しいアプリをブロックするため、Touch Grass はどのアプリが前面にあるかを知る必要があります。アプリの中身は一切見えません。</string>
+    <string name="onb_nfcguard_needs_to_know_which">正しいアプリをブロックするため、Touch Grass はどのアプリが前面にあるかを知る必要があります。使用状況へのアクセスでは、アプリの中身は見えません。</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass が Android のユーザー補助 API を使うのは、選んだアプリとそのウェブサイトをブロックするためだけです。\n\nTouch Grass は、どのアプリのウィンドウが開いているかを確認します。ブラウザでは、ブロック中のサイトを見つけるためにアドレスバーも読み取ります。この情報を保存したり送信したりすることは一切ありません。画面上のそれ以外の内容は読み取りません。</string>
     <string name="onb_notifications">通知</string>
     <string name="onb_open">開く</string>

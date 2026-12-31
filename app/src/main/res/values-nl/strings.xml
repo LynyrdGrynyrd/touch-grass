@@ -169,7 +169,7 @@
     <string name="onb_lock">VERGRENDEL</string>
     <string name="onb_lost_your_tag">TAG KWIJT?</string>
     <string name="onb_next">VOLGENDE</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass moet weten welke app op de voorgrond staat om de juiste te blokkeren. Het ziet niets binnen je apps.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass moet weten welke app op de voorgrond staat om de juiste te blokkeren. Gebruikstoegang laat niet zien wat er in je apps staat.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass gebruikt de toegankelijkheids-API van Android alleen om de apps die je kiest en hun websites te blokkeren.\n\nTouch Grass ziet welke appvensters open zijn. In een browser leest het ook de adresbalk om geblokkeerde sites te herkennen. Het bewaart of verstuurt dit nooit. Verder leest het niets op het scherm.</string>
     <string name="onb_notifications">MELDINGEN</string>
     <string name="onb_open">OPENEN</string>

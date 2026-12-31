@@ -172,7 +172,7 @@
     <string name="onb_lock">LOCK</string>
     <string name="onb_lost_your_tag">LOST YOUR TAG?</string>
     <string name="onb_next">NEXT</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass needs to know which app is in the foreground to block the right one. It cannot see anything inside your apps.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass needs to know which app is in the foreground to block the right one. Usage access doesn\'t show what\'s inside your apps.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass uses Android\'s Accessibility API only to block the apps you choose and their websites.\n\nTouch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this. It reads nothing else on the screen.</string>
     <string name="onb_notifications">NOTIFICATIONS</string>
     <string name="onb_open">OPEN</string>

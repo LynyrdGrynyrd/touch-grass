@@ -169,7 +169,7 @@
     <string name="onb_lock">KİLİTLE</string>
     <string name="onb_lost_your_tag">ETİKETİ Mİ KAYBETTİNİZ?</string>
     <string name="onb_next">İLERİ</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass\'ın doğru uygulamayı engellemesi için hangisinin ön planda olduğunu bilmesi gerekir. Uygulamalarınızın içinde hiçbir şey göremez.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass\'ın doğru uygulamayı engellemesi için hangisinin ön planda olduğunu bilmesi gerekir. Kullanım erişimi, uygulamalarınızın içinde ne olduğunu göstermez.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass, Android erişilebilirlik API\'sini yalnızca seçtiğiniz uygulamaları ve onların web sitelerini engellemek için kullanır.\n\nTouch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda, engellenen siteleri fark etmek için adres çubuğunu da okur. Bu bilgileri asla saklamaz veya göndermez. Ekrandaki başka hiçbir şeyi okumaz.</string>
     <string name="onb_notifications">BİLDİRİMLER</string>
     <string name="onb_open">AÇ</string>

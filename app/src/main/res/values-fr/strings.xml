@@ -169,7 +169,7 @@
     <string name="onb_lock">VERROUILLEZ</string>
     <string name="onb_lost_your_tag">TAG PERDU ?</string>
     <string name="onb_next">SUIVANT</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass doit savoir quelle appli est au premier plan pour bloquer la bonne. Il ne voit rien à l\'intérieur de vos applis.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass doit savoir quelle appli est au premier plan pour bloquer la bonne. L\'accès à l\'utilisation ne montre pas ce qu\'il y a dans vos applis.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass utilise l\'API d\'accessibilité d\'Android uniquement pour bloquer les applis que vous choisissez et leurs sites web.\n\nTouch Grass voit quelles fenêtres d\'applis sont ouvertes. Dans un navigateur, il lit aussi la barre d\'adresse pour repérer les sites bloqués. Il n\'enregistre et n\'envoie jamais ces informations. Il ne lit rien d\'autre à l\'écran.</string>
     <string name="onb_notifications">NOTIFICATIONS</string>
     <string name="onb_open">OUVRIR</string>

@@ -294,7 +294,7 @@ orphan tag cleanup, tag↔mode linking, and the NFC unlock round-trip.
 | `ModesScreenTest` | 13 | empty state, listing, both polarities, active badge, delete dialog (incl. naming affected schedules), activation dialog |
 | `UnlockDurationDialogTest` | 7 | uncapped unlock paths, multi-mode selection, the last mode not being deselectable |
 | `NfcTagsScreenTest` | 8 | empty state, listing, unlinked-tag notice, delete dialog |
-| `OnboardingFlowTest` | 11 | the tour, the safety page, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
+| `OnboardingFlowTest` | 19 | the tour, the safety page, the accessibility promise in every language, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
 | `SchedulesScreenTest` | 5 | "create modes first" gate, creation once a mode exists, listing |
 | `ConfigFileTransferTest` | 10 | export/import file I/O and the YAML-vs-JSON heuristic |
 | `LogViewerDialogTest` | 6 | the event log behind a bug report, and the share hand-off |

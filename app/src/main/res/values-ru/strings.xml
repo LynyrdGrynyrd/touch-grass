@@ -169,7 +169,7 @@
     <string name="onb_lock">ЗАПРИТЕ</string>
     <string name="onb_lost_your_tag">ПОТЕРЯЛИ МЕТКУ?</string>
     <string name="onb_next">ДАЛЕЕ</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass нужно знать, какое приложение на экране, чтобы блокировать нужное. Он не видит ничего внутри ваших приложений.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass нужно знать, какое приложение на экране, чтобы блокировать нужное. Доступ к истории использования не показывает, что внутри ваших приложений.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass использует API специальных возможностей Android только чтобы блокировать выбранные вами приложения и их сайты.\n\nTouch Grass видит, какие окна приложений открыты. В браузере он также читает адресную строку, чтобы распознавать заблокированные сайты. Он никогда не сохраняет и не отправляет эти данные. Больше ничего на экране он не читает.</string>
     <string name="onb_notifications">УВЕДОМЛЕНИЯ</string>
     <string name="onb_open">ОТКРЫТЬ</string>

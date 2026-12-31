@@ -169,7 +169,7 @@
     <string name="onb_lock">잠금</string>
     <string name="onb_lost_your_tag">태그를 잃어버렸나요?</string>
     <string name="onb_next">다음</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass가 올바른 앱을 차단하려면 어떤 앱이 앞에 있는지 알아야 합니다. 앱 안의 내용은 전혀 볼 수 없습니다.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass가 올바른 앱을 차단하려면 어떤 앱이 앞에 있는지 알아야 합니다. 사용 기록 접근으로는 앱 안의 내용을 볼 수 없습니다.</string>
     <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass는 선택한 앱과 해당 웹사이트를 차단하기 위해서만 Android 접근성 API를 사용합니다.\n\nTouch Grass는 어떤 앱 창이 열려 있는지 확인합니다. 브라우저에서는 차단된 사이트를 찾기 위해 주소창도 읽습니다. 이 정보를 저장하거나 전송하는 일은 절대 없습니다. 화면의 다른 내용은 읽지 않습니다.</string>
     <string name="onb_notifications">알림</string>
     <string name="onb_open">열기</string>

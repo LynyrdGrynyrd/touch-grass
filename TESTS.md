@@ -207,10 +207,10 @@ self-chaining, boot restore, service-restart re-sync.
 | `WindowEnforcerTest` | 18 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 36 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
-| `ForegroundDetectorServiceTest` | 5 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
 | `WebPagesTest` | 15 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
 | `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 

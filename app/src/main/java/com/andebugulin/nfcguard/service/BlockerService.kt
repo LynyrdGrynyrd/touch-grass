@@ -463,6 +463,8 @@ class BlockerService : Service() {
      */
     private fun recordAttempts(blocked: List<String>) {
         val now = android.os.SystemClock.elapsedRealtime()
+        // Checks can be seconds apart, so an app that has just left was in view until now.
+        for (app in blockedInView) blockedSeenAt[app] = now
         for (app in blocked) {
             val seen = blockedSeenAt.put(app, now)
             if (app !in blockedInView && (seen == null || now - seen > ATTEMPT_GAP_MS)) {

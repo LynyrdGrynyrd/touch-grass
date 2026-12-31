@@ -19,12 +19,16 @@ import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.data.AppStateRepository
+import com.andebugulin.nfcguard.receiver.BootReceiver
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.installApp
 import com.andebugulin.nfcguard.testing.openWindow
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.setDetectorState
+import com.andebugulin.nfcguard.testing.setDeviceClock
 import com.andebugulin.nfcguard.testing.windowEvent
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
@@ -219,10 +223,11 @@ class BlockerServiceTickTest {
         } || fresh
     }
 
-    private fun covered() = accessibility?.let {
+    private fun coverViews() = accessibility?.let {
         Shadow.extract<ShadowWindowManagerImpl>(it.get().getSystemService(WindowManager::class.java)).views
-            .any { view -> view !is BlockSplashCard }
-    } == true
+            .filter { view -> view !is BlockSplashCard }
+    }.orEmpty()
+    private fun covered() = coverViews().isNotEmpty()
 
     private fun overlayShowing(service: BlockerService): Boolean {
         val enforcerField = BlockerService::class.java.getDeclaredField("overlayEnforcer")
@@ -305,9 +310,53 @@ class BlockerServiceTickTest {
         assertTrue(covered())
         assertEquals(blocked, BlockerService.recentBlock.value)
         assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
-        val attempts = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app).log.value.days.values
-            .sumOf { it.attemptCount }
-        assertEquals("one visit, however long it stays in view", 1, attempts)
+        assertEquals("one visit, however long it stays in view", 1, attempts())
+        for (away in listOf(1L, 6L)) {
+            windowsOf(launcher)
+            tick(service)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(away))
+            windowsOf(blocked)
+            tick(service)
+        }
+        assertEquals("only the later return is a new attempt", 2, attempts())
+    }
+
+    private fun attempts() = com.andebugulin.nfcguard.data.StatsRepository.getInstance(app).log.value.days.values
+        .sumOf { it.attemptCount }
+
+    @Test fun `a clock change restarts the service command without a gap in the cover`() {
+        val hour = 60 * 60_000L
+        setDeviceClock(ahead = 3 * hour)
+        val repository = AppStateRepository.getInstance(app)
+        runBlocking {
+            repository.update {
+                it.copy(modes = listOf(Mode("m1", "Deep Work", listOf(blocked))), activeModes = setOf("m1"),
+                    manuallyActivatedModes = setOf("m1"),
+                    timedModeDeactivations = mapOf("m1" to System.currentTimeMillis() + 4 * hour))
+            }
+        }
+        val service = service()
+        windowsOf("com.example.notes", blocked)
+        tick(service)
+        val cover = coverViews().single()
+        shadowOf(app).clearStartedServices()
+
+        setDeviceClock()
+        BootReceiver().onReceive(app, Intent(Intent.ACTION_TIME_CHANGED))
+        assertEquals("Android has not delivered the command yet", listOf(cover), coverViews())
+        tick(service)
+        assertEquals(listOf(cover), coverViews())
+
+        val restart = requireNotNull(shadowOf(app).nextStartedService) { "the deadline did not move" }
+        service.onStartCommand(restart, 0, 2)
+        assertEquals("before the next check", listOf(cover), coverViews())
+        tick(service)
+        assertEquals(listOf(cover), coverViews())
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+
+        windowsOf(blocked)
+        tick(service)
+        assertTrue("a window that opens meanwhile", sentHome())
     }
 
     @Test fun `without accessibility a shared screen is sent Home rather than hidden`() {
@@ -460,8 +509,8 @@ class BlockerServiceTickTest {
 
     private fun confirmedGentleBlock(show: (Array<String>) -> Unit = ::windowsOf): BlockerService {
         runBlocking {
-            com.andebugulin.nfcguard.data.AppStateRepository.getInstance(app).update {
-                it.copy(modes = listOf(com.andebugulin.nfcguard.Mode(
+            AppStateRepository.getInstance(app).update {
+                it.copy(modes = listOf(Mode(
                     "m1", "Deep Work", listOf(blocked), gentle = true
                 )), activeModes = setOf("m1"))
             }

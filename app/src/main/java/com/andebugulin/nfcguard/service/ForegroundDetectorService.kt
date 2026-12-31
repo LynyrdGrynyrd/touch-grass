@@ -8,6 +8,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
@@ -86,7 +87,7 @@ class ForegroundDetectorService : AccessibilityService() {
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.let { enforcer?.observed(event.windowId, it.toString(), event.className?.toString()) }
-            healIfDue(System.currentTimeMillis())
+            healIfDue(SystemClock.elapsedRealtime())
         }
         onWindowsChanged?.invoke()
     }
@@ -143,7 +144,7 @@ class ForegroundDetectorService : AccessibilityService() {
         private const val HEAL_INTERVAL_MS = 15_000L
 
         @Volatile
-        private var lastHealAt = 0L
+        private var lastHealAt = -HEAL_INTERVAL_MS
 
         /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
         @Volatile internal var onWindowsChanged: (() -> Unit)? = null

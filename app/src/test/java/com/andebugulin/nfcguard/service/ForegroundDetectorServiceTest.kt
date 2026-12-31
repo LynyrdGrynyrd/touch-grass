@@ -6,6 +6,7 @@ import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
+import com.andebugulin.nfcguard.testing.setDetectorState
 import com.andebugulin.nfcguard.testing.windowEvent
 
 import android.accessibilityservice.AccessibilityServiceInfo
@@ -13,6 +14,7 @@ import android.app.Application
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
+import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 
 /**
@@ -112,6 +115,27 @@ class ForegroundDetectorServiceTest {
             intent!!.getStringArrayListExtra("blocked_apps")!!.toSet()
         )
         assertEquals(setOf("m1"), intent.getStringArrayListExtra("active_mode_ids")!!.toSet())
+    }
+
+    /** Only the time since the last look counts. Setting the phone's clock back must not stop this for days. */
+    @Test fun `an app switch keeps reviving a missing blocker whatever the wall clock does`() {
+        runBlocking {
+            AppStateRepository.getInstance(app).update {
+                AppState(modes = listOf(mode(id = "m1", apps = listOf("com.social"))), activeModes = setOf("m1"))
+            }
+        }
+        val service = connectAccessibilityService()
+        setDetectorState("lastHealAt", -15_000L)
+        fun revived(): Boolean {
+            shadowOf(app).clearStartedServices()
+            service.get().onAccessibilityEvent(windowEvent(1, "example.home"))
+            return shadowOf(app).nextStartedService != null
+        }
+        assertTrue(revived())
+        assertFalse("at most every 15 s", revived())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(15))
+        assertTrue(revived())
+        service.destroy()
     }
 
     @Test fun `reconnecting with nothing active does not start the blocker`() {

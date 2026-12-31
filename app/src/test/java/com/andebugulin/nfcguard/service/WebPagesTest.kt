@@ -131,7 +131,7 @@ class WebPagesTest {
     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
     private fun covered() = covers().map { it.bounds() }.toSet()
     private fun homes() = shadowOf(service.get()).globalActionsPerformed.count { it == AccessibilityService.GLOBAL_ACTION_HOME }
-    private fun words() = covers().flatMap { (it as? BlockerPanel)?.descendants.orEmpty().filterIsInstance<TextView>() }
+    private fun words() = covers().flatMap { (it as CoverView).descendants.filterIsInstance<TextView>() }
         .map { it.text.toString() }
 
     @Test fun `a blocked site is covered up to the address bar and never sent Home`() {
@@ -151,6 +151,7 @@ class WebPagesTest {
         look()
         settle()
         look()
+        settle()
         assertTrue(words().toString(), "m.instagram.com is blocked" in words())
 
         installApp(instagram)

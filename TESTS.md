@@ -193,7 +193,7 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 36 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `WindowPlanTest` | 40 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
 | `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
@@ -225,7 +225,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 18 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 20 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -259,6 +259,9 @@ screen now and an old event cannot throw anyone out of the next app. Window
 events ask for a look at once. The 5-second check is a backstop. Android calls the
 covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
 
+In split screen nothing goes Home. Each blocked half is covered, and the divider and
+the navigation bar stay free, so either one still ends it.
+
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
@@ -281,6 +284,11 @@ Known limits:
   longer be dragged off the keypad or the answer button.
 - **Without accessibility, picture-in-picture is not seen.** Neither are websites,
   chat heads or the exact halves of a split screen.
+- **With an allow list, a site stays open when none of its apps is installed.** So
+  removing the app opens its website. A block list covers the site either way.
+- **Only the address bars in `AddressBar` are read.** Any other browser can show a
+  blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
+  checked in Tor itself.
 - **A web app is recognized only while it opens.** If its page was already open when
   accessibility connected, or a browser not built from Chrome shows it, its site is
   not known.

@@ -102,7 +102,7 @@ jobs:
               add(["new"], ["restart"], ["34"], copy)
           add(["new"], escapes)
           add(["new"], ["own_screen"], some)
-          add(["new", "old"], ["killed"], ["29", "34", "36", "37.0"])
+          add(["new", "old"], ["killed", "busy_blocked", "busy_allowed"], ["29", "34", "36", "37.0"])
           add(["new-release"], ["restart"], ["34", "37.0"])
           released = ["reopen", "split", "pip", "own_screen"]
           add(["new-release"], released, some)
@@ -135,6 +135,8 @@ jobs:
         include:
           - {build: trace, api: '34', group: restart, repeats: 3, copy: '-1'}
           - {build: trace, api: '34', group: restart, repeats: 3, copy: '-2'}
+          - {build: trace, api: '34', group: busy_blocked}
+          - {build: trace, api: '34', group: busy_allowed}
           - {build: trace, api: '29', group: pip}
           - {build: trace, api: '36', group: pip}
           - {build: trace, api: '37.0', group: pip, repeats: 5}

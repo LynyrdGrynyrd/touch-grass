@@ -144,6 +144,19 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(timeline.covered((100, 600, 900, 900), 1000, 9000), 1000)
         self.assertEqual(timeline.covered((100, 600, 900, 900), 1000, 1500), 500)
 
+    def test_a_busy_main_thread_answers_late(self):
+        timeline = Timeline("X 0 mark\nX 9000 left\nQ 100,40\nQ 900,50\nQ 2000,640\nQ 4000,200\n"
+                            "M 0,0,0")
+        self.assertEqual(timeline.busy(2300), 300)
+        self.assertEqual(timeline.busy(1990), 0)
+        self.assertEqual(timeline.busy(2700), 0)
+        self.assertEqual(timeline.busy(4100), 0)  # Not late enough.
+
+    def test_an_allowed_app_has_to_keep_the_front(self):
+        timeline = Timeline("X 0 mark\nX 9000 left", "allowed resume 1100\nallowed pause 2000\n"
+                            "allowed resume 3100\nallowed pause 3200\n")
+        self.assertEqual(timeline.thrown_out("allowed", [(1000, 1900), (3000, 3900), (5000, 5900)]), 2)
+
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"
         lines += "F 2300,2300,1,0,-1,0,0,0\nW 2100,1000\nW 2400,0\n"

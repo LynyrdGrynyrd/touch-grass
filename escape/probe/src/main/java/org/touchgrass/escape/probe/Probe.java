@@ -68,6 +68,8 @@ import java.util.regex.Pattern;
  *   X time step                                       a step of the script started
  *   A time,running                                    whether the named service runs, 1 or 0
  *   N time,shows                                      whether the window to close is there, 1 or 0
+ *   Q time,took                                       a question to a service, which only the main thread
+ *                                                     of its app answers, and how long that took
  *   W time,share                                      how much of the screen, in thousandths, windows of
  *                                                     the watched app cover that take touches
  */
@@ -539,6 +541,13 @@ public final class Probe extends Instrumentation {
                     break;
                 }
                 case "close": close(rest); break;
+                case "ask":
+                    started("asker", () -> {
+                        long asked = SystemClock.elapsedRealtime();
+                        shell("dumpsys activity service " + rest);
+                        write("Q " + asked + ',' + (SystemClock.elapsedRealtime() - asked));
+                    });
+                    break;
                 case "recents": recents(rest); break;
                 case "tapat": tapPercent(rest.split(" ")); break;
                 case "seen": until(Long.parseLong(rest), () -> latest.share[BLOCKED] >= SHOWING); break;

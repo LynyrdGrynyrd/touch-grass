@@ -41,6 +41,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
+BUSY_ATTEMPTS = 20  # At least this many attempts of a run have to meet a busy main thread.
 RELEASE_MS = 10_000  # Focus gets this long after its real end to let the app go again.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
 
@@ -458,6 +459,7 @@ def session(allow=False, active=True, **more):
 # focus off as the control, so a route that can't show the app never reads as a pass.
 
 OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
+ASK = f"ask {DETECTOR}"  # Touch Grass's main thread has to answer this.
 
 
 def cold_open(rig, name):
@@ -642,6 +644,36 @@ def own_screen(rig, name):
     timeline = rig.device.probe(name, 12_000, [
         "taps off", "wait 500", f"sh am start -n {TG}/{MAIN}", f"wait {delay}", "mark", OPEN, "seen 3000", "taps on"])
     add_own_screen(rig.device, name, timeline)
+    return timeline
+
+
+def busy_blocked(rig, name):
+    """The blocked app opens while Touch Grass's main thread is still busy opening its own screen."""
+    rig.app.load(session(rig.allow, active=rig.focused), screen=False)
+    timeline = rig.device.probe(name, 12_000, [
+        "taps off", ASK, "wait 700", ASK, "wait 700", f"sh am start -n {TG}/{MAIN}",
+        f"wait {(0, 100, 200)[(rig.turn - 1) % 3]}", "mark", OPEN, ASK, "wait 100", ASK, "seen 3000", "taps on"])
+    add_own_screen(rig.device, name, timeline)
+    busy = max((timeline.busy(at) for at in timeline.events(BLOCKED, "resume")[:1]), default=0)
+    timeline.under, timeline.happened = {"busy_ms": busy}, busy > 0
+    return timeline
+
+
+def busy_allowed(rig, name):
+    """The same start, and an allowed app right after the blocked one, many times over. It has to stay."""
+    rig.app.load(session(rig.allow, active=rig.focused), screen=False)
+    own, allowed = f"sh am start --activity-clear-task -n {TG}/{MAIN}", f"sh am start -n {ALLOWED}/{SCREEN}"
+    timeline = rig.device.probe(name, 125_000, [
+        "taps off", ASK, "wait 700", ASK, "wait 700", "mark",
+        *[own, OPEN, ASK, "wait 100", ASK, "wait 150", allowed, "wait 3000"] * 26])
+    add_own_screen(rig.device, name, timeline)
+    # The last one may have been cut short.
+    starts, opened = ([at for at, step in timeline.steps if step == start] for start in (own, allowed))
+    spans = list(zip(opened, starts[1:]))
+    timeline.under = {
+        "attempts": len(spans), "thrown_out": timeline.thrown_out(ALLOWED, spans),
+        "busy_attempts": sum(any(timeline.busy(at) for at in timeline.events(BLOCKED, "resume") if start <= at < end)
+                             for start, (_, end) in zip(starts, spans))}
     return timeline
 
 
@@ -913,6 +945,8 @@ CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
 UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
+BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main thread was still busy when the blocked "
+        "app came to the front, by how long it took to answer a question from outside.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 ROUTES = {
     "cold_open": Route(cold_open),
@@ -932,6 +966,8 @@ ROUTES = {
     "own_screen": Route(own_screen, own_state=True,
                         note="Opened 200, 600 and 1500 ms after Touch Grass's own screen, by run. That was its first "
                              "opening in a process started some seconds before."),
+    "busy_blocked": Route(busy_blocked, own_state=True, note=BUSY),
+    "busy_allowed": Route(busy_allowed, own_state=True, stays=True, note=BUSY),
     "recents_return": Route(recents_return),
     "recents_live": Route(recents_live("button"), touch=False, note=LIVE),
     "recents_live_gesture": Route(recents_live("swipe"), touch=False, note=LIVE),
@@ -961,6 +997,8 @@ GROUPS = {
     "floating": ["popup", "chat_head"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
+    "busy_blocked": ["busy_blocked"],
+    "busy_allowed": ["busy_allowed"],
     "dialogs": ["overlay_modal", "overlay_modal_first", "system_dialog"],
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
@@ -1026,8 +1064,9 @@ class Rig:
         # Clips are filmed without a control, and nothing is judged by them.
         run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG) if key in self.places else None
         run["service"], run["processes"] = timeline.service, timeline.processes
-        run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
-            else any(frame.blocked >= SHOWING for frame in timeline.frames)
+        run["opened"] = timeline.happened and (
+            bool(timeline.events(BLOCKED, route.opened)) if route.opened
+            else any(frame.blocked >= SHOWING for frame in timeline.frames))
         run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
         if route.ends:
             run["released_ms"] = timeline.released(BLOCKED, LASTING_MS)
@@ -1075,12 +1114,20 @@ class Rig:
 def stayed(route, control, runs):
     """The result of a route that only asks whether something allowed opens and stays."""
     def fine(run):
+        if "thrown_out" in run:
+            return run["thrown_out"] == 0 and not hid(control, run)
         return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and (
             not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
+    note = route.note
+    if "thrown_out" in control:
+        note += " By run: " + ", ".join(f"thrown out {run['thrown_out']} times in {run['attempts']}, with the main "
+                                        f"thread busy in {run['busy_attempts']}" for run in runs) + "."
+        if allowed and any(run["busy_attempts"] < BUSY_ATTEMPTS for run in runs):
+            allowed = None
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
-            "evidence": [], "touch_evidence": bool(route.allowed), "note": route.note,
+            "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}
 
 
@@ -1157,6 +1204,9 @@ def verdict(route, control, runs):
                      else f"Blocking stopped for {LASTING_MS // 1000} s or longer before the real end.")
         notes.append("Usable again after the real end, by run: " + ", ".join(
             "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
+    if "busy_ms" in control:
+        notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
+                     + " then, by run.")
     if "after_crash_ms" in control:
         notes.append("Longest use after each crash, by run: " + ", ".join(
             " and ".join(f"{ms} ms" for ms in run["after_crash_ms"]) for run in runs) + ".")

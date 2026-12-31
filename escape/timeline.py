@@ -5,6 +5,7 @@ import re
 from statistics import median
 
 LIMIT_MS = 500      # Usable for longer than this in one stretch is an escape.
+BUSY_MS = 200      # An app that takes this much longer than usual to answer is busy.
 SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
 COVERING = 50       # Least share of the screen, in thousandths, of a cover over something else that counts.
 NEARLY_ALL = 800    # Share of the screen from which an app counts as filling it. The bars take the rest.
@@ -80,7 +81,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFMNSTXWAC"}
+        rows = {kind: [] for kind in "BFMNQSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -96,6 +97,8 @@ class Timeline:
         self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.service = [bool(int(row.split(",")[1])) for row in rows["A"]]
         self.dialog = [bool(int(row.split(",")[1])) for row in rows["N"]]
+        self.asked = [tuple(map(int, row.split(","))) for row in rows["Q"]]
+        self.happened = True  # Whether what the route needed besides the blocked app was there.
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
         self.under = {}  # What a route found out about other windows by itself.
@@ -227,6 +230,20 @@ class Timeline:
     def longest_use(self, app, start, end):
         """The longest use that surely happened between two moments."""
         return longest(merged(clipped(self.visible(lambda f: f.blocked)[0] + self.touched(app)[0], start, end)))
+
+    def busy(self, at):
+        """For how long after this moment the asked app's main thread was still busy, if it had been for
+        BUSY_MS in all. The quickest answer shows what asking takes by itself."""
+        usual = min((took for _, took in self.asked), default=0)
+        return max((asked + took - usual - at for asked, took in self.asked
+                    if asked <= at < asked + took - usual and took - usual >= BUSY_MS), default=0)
+
+    def thrown_out(self, app, spans):
+        """In how many of these stretches the app didn't come to the front, or left it again."""
+        def stayed(start, end):
+            came = [t for a, e, t in self.log if (a, e) == (app, "resume") and start <= t < end]
+            return came and not any((a, e) == (app, "pause") and came[-1] < t < end for a, e, t in self.log)
+        return sum(not stayed(*span) for span in spans)
 
     def states(self, app):
         """When the app went on or off the screen, by its own log: whole, as a card in Recents, in

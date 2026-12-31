@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS gebruikt dit om betrouwbaar te herkennen welke app op de voorgrond staat. Dat is nodig op sommige toestellen (zoals Pixel), waar de standaardmethode faalt na terugkeer uit het scherm met recente apps. TOUCH GRASS leest GEEN scherminhoud of gebruikersgegevens.</string>
+    <string name="accessibility_service_description">TOUCH GRASS gebruikt dit om betrouwbaar te herkennen welke app op de voorgrond staat. Dat is nodig op sommige toestellen (zoals Pixel), waar de standaardmethode faalt na terugkeer uit het scherm met recente apps. TOUCH GRASS ziet welke appvensters open zijn. In een browser leest het ook de adresbalk om geblokkeerde sites te herkennen. Het bewaart of verstuurt dit nooit.</string>
     <string name="widget_description">Zet TOUCH GRASS-modi snel aan vanaf je startscherm</string>
     <string name="common_cant_mix_block_and_allow">BLOKKEREN en ALLEEN TOESTAAN kunnen niet samen. Zet eerst de actieve modus uit.</string>
     <string name="common_more_information">Meer informatie</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Schema\'s op tijd.</string>
     <string name="onb_kitchen_tag">Keukentag</string>
     <string name="onb_let_it_work">LAAT HET WERKEN</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Laat Touch Grass een geblokkeerde app meteen sluiten in plaats van hem af te dekken. Touch Grass leest alleen welke app vooraan staat - nooit scherminhoud.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Laat Touch Grass een geblokkeerde app meteen sluiten in plaats van hem af te dekken. Touch Grass ziet welke appvensters open zijn. In een browser leest het ook de adresbalk om geblokkeerde sites te herkennen. Het bewaart of verstuurt dit nooit.</string>
     <string name="onb_lock">VERGRENDEL</string>
     <string name="onb_lost_your_tag">TAG KWIJT?</string>
     <string name="onb_next">VOLGENDE</string>
     <string name="onb_nfcguard_needs_to_know_which">Touch Grass moet weten welke app op de voorgrond staat om de juiste te blokkeren. Het ziet niets binnen je apps.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass gebruikt de toegankelijkheids-API van Android alleen om te zien welke app op de voorgrond staat, zodat het een geblokkeerde app meteen kan sluiten in plaats van af te dekken.\n\nHet leest, bewaart of verstuurt nooit scherminhoud, getypte tekst of andere persoonlijke gegevens - niet op dit toestel en nergens anders.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass gebruikt de toegankelijkheids-API van Android alleen om de apps die je kiest en hun websites te blokkeren.\n\nTouch Grass ziet welke appvensters open zijn. In een browser leest het ook de adresbalk om geblokkeerde sites te herkennen. Het bewaart of verstuurt dit nooit. Verder leest het niets op het scherm.</string>
     <string name="onb_notifications">MELDINGEN</string>
     <string name="onb_open">OPENEN</string>
     <string name="onb_pause_if_unused">PAUZEREN INDIEN ONGEBRUIKT</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Werktijd</string>
     <string name="onb_you_can_still_get_back">JE KOMT ER ALTIJD NOG IN</string>
     <string name="onb_see_it_working">ZIE DAT HET WERKT</string>
-    <string name="onb_your_device_has_a_detection">Je toestel heeft een herkenningsfout waardoor blokkeren zonder dit onbetrouwbaar is. Touch Grass leest alleen welke app vooraan staat - nooit scherminhoud.</string>
+    <string name="onb_your_device_has_a_detection">Je toestel heeft een herkenningsfout waardoor blokkeren zonder dit onbetrouwbaar is. Touch Grass ziet welke appvensters open zijn. In een browser leest het ook de adresbalk om geblokkeerde sites te herkennen. Het bewaart of verstuurt dit nooit.</string>
     <string name="onb_your_phone_gives_no_way">Je telefoon biedt geen manier om deze lijst te lezen, dus deze regel kan niet tonen of het gelukt is.</string>
     <string name="onb_your_phone_keeps_a_list">Je telefoon houdt een lijst bij van apps die zelf mogen starten. Touch Grass staat daar standaard niet op, dus je telefoon kan het stoppen: schema\'s starten te laat en na een herstart blokkeert niets meer.</string>
     <string name="safety_challenge_failed">TEST MISLUKT</string>
@@ -395,6 +395,7 @@
     </plurals>
     <string name="notif_channel_name">TOUCH GRASS-service</string>
     <string name="notif_channel_description">Houdt TOUCH GRASS actief</string>
+    <string name="block_app_title">%s is geblokkeerd</string>
     <string name="overlay_blocked">GEBLOKKEERD</string>
     <string name="widget_no_modes">GEEN MODI</string>
     <string name="widget_create_mode">MAAK EEN MODUS IN DE APP</string>

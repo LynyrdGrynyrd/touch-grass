@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS używa tego, aby niezawodnie rozpoznawać, która aplikacja jest na pierwszym planie. Jest to potrzebne na niektórych urządzeniach (np. Pixel), gdzie standardowa metoda zawodzi po powrocie z ekranu ostatnich aplikacji. TOUCH GRASS NIE odczytuje zawartości ekranu ani danych użytkownika.</string>
+    <string name="accessibility_service_description">TOUCH GRASS używa tego, aby niezawodnie rozpoznawać, która aplikacja jest na pierwszym planie. Jest to potrzebne na niektórych urządzeniach (np. Pixel), gdzie standardowa metoda zawodzi po powrocie z ekranu ostatnich aplikacji. TOUCH GRASS widzi, które okna aplikacji są otwarte. W przeglądarce odczytuje też pasek adresu, aby wykrywać zablokowane strony. Nigdy tego nie zapisuje ani nie wysyła.</string>
     <string name="widget_description">Szybko włączaj tryby TOUCH GRASS z ekranu głównego</string>
     <string name="common_cant_mix_block_and_allow">Nie można łączyć BLOKUJ i TYLKO ZEZWÓL. Najpierw wyłącz aktywny tryb.</string>
     <string name="common_more_information">Więcej informacji</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Harmonogramy na czas.</string>
     <string name="onb_kitchen_tag">Tag w kuchni</string>
     <string name="onb_let_it_work">NIECH DZIAŁA</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Pozwala Touch Grass natychmiast zamykać zablokowaną aplikację zamiast ją zasłaniać. Touch Grass odczytuje tylko, która aplikacja jest na wierzchu - nigdy zawartości ekranu.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Pozwala Touch Grass natychmiast zamykać zablokowaną aplikację zamiast ją zasłaniać. Touch Grass widzi, które okna aplikacji są otwarte. W przeglądarce odczytuje też pasek adresu, aby wykrywać zablokowane strony. Nigdy tego nie zapisuje ani nie wysyła.</string>
     <string name="onb_lock">ZAMKNIJ</string>
     <string name="onb_lost_your_tag">ZGUBIONY TAG?</string>
     <string name="onb_next">DALEJ</string>
     <string name="onb_nfcguard_needs_to_know_which">Touch Grass musi wiedzieć, która aplikacja jest na pierwszym planie, by zablokować właściwą. Nie widzi niczego wewnątrz twoich aplikacji.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass używa API ułatwień dostępu Androida tylko po to, by widzieć, która aplikacja jest na pierwszym planie, i natychmiast zamykać zablokowaną zamiast ją zasłaniać.\n\nNigdy nie odczytuje, nie zapisuje ani nie wysyła zawartości ekranu, wpisywanego tekstu ani żadnych innych danych osobowych - ani na tym urządzeniu, ani nigdzie indziej.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass używa API ułatwień dostępu Androida tylko po to, by blokować wybrane aplikacje i ich strony internetowe.\n\nTouch Grass widzi, które okna aplikacji są otwarte. W przeglądarce odczytuje też pasek adresu, aby wykrywać zablokowane strony. Nigdy tego nie zapisuje ani nie wysyła. Nie odczytuje niczego innego z ekranu.</string>
     <string name="onb_notifications">POWIADOMIENIA</string>
     <string name="onb_open">OTWÓRZ</string>
     <string name="onb_pause_if_unused">WSTRZYMANIE NIEUŻYWANYCH</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Godziny pracy</string>
     <string name="onb_you_can_still_get_back">NADAL MOŻESZ WRÓCIĆ</string>
     <string name="onb_see_it_working">ZOBACZ, ŻE DZIAŁA</string>
-    <string name="onb_your_device_has_a_detection">Twoje urządzenie ma błąd wykrywania, przez który bez tego blokada jest zawodna. Touch Grass odczytuje tylko, która aplikacja jest na wierzchu - nigdy zawartości ekranu.</string>
+    <string name="onb_your_device_has_a_detection">Twoje urządzenie ma błąd wykrywania, przez który bez tego blokada jest zawodna. Touch Grass widzi, które okna aplikacji są otwarte. W przeglądarce odczytuje też pasek adresu, aby wykrywać zablokowane strony. Nigdy tego nie zapisuje ani nie wysyła.</string>
     <string name="onb_your_phone_gives_no_way">Twój telefon nie pozwala odczytać tej listy, więc ten wiersz nie pokaże, czy się udało.</string>
     <string name="onb_your_phone_keeps_a_list">Telefon prowadzi listę aplikacji, które mogą uruchamiać się same. Touch Grass domyślnie na niej nie ma, więc telefon może go wyłączać: harmonogramy startują z opóźnieniem, a po restarcie blokada przestaje działać.</string>
     <string name="safety_challenge_failed">TEST NIEZALICZONY</string>
@@ -449,6 +449,7 @@
     </plurals>
     <string name="notif_channel_name">Usługa TOUCH GRASS</string>
     <string name="notif_channel_description">Utrzymuje działanie TOUCH GRASS</string>
+    <string name="block_app_title">Zablokowano: %s</string>
     <string name="overlay_blocked">ZABLOKOWANE</string>
     <string name="widget_no_modes">BRAK TRYBÓW</string>
     <string name="widget_create_mode">UTWÓRZ TRYB W APLIKACJI</string>

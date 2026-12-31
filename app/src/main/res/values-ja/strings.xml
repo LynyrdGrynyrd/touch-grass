@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS は、どのアプリが前面にあるかを確実に検出するためにこれを使用します。一部の端末（Pixel など）では、最近使ったアプリ画面から戻ると標準の検出方法が機能しないため必要です。TOUCH GRASS は画面の内容やユーザーデータを読み取りません。</string>
+    <string name="accessibility_service_description">TOUCH GRASS は、どのアプリが前面にあるかを確実に検出するためにこれを使用します。一部の端末（Pixel など）では、最近使ったアプリ画面から戻ると標準の検出方法が機能しないため必要です。TOUCH GRASS は、どのアプリのウィンドウが開いているかを確認します。ブラウザでは、ブロック中のサイトを見つけるためにアドレスバーも読み取ります。この情報を保存したり送信したりすることは一切ありません。</string>
     <string name="widget_description">ホーム画面から TOUCH GRASS のモードをすばやく有効にします</string>
     <string name="common_cant_mix_block_and_allow">「ブロック」と「許可のみ」は併用できません。先に有効なモードをオフにしてください。</string>
     <string name="common_more_information">詳細</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">スケジュールを時間どおりに。</string>
     <string name="onb_kitchen_tag">キッチンのタグ</string>
     <string name="onb_let_it_work">動かしておく</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass がブロック中のアプリを覆うのではなく、すぐに閉じられるようにします。Touch Grass が読み取るのは前面のアプリだけで、画面の内容は読み取りません。</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass がブロック中のアプリを覆うのではなく、すぐに閉じられるようにします。Touch Grass は、どのアプリのウィンドウが開いているかを確認します。ブラウザでは、ブロック中のサイトを見つけるためにアドレスバーも読み取ります。この情報を保存したり送信したりすることは一切ありません。</string>
     <string name="onb_lock">ロック</string>
     <string name="onb_lost_your_tag">タグを紛失した場合</string>
     <string name="onb_next">次へ</string>
     <string name="onb_nfcguard_needs_to_know_which">正しいアプリをブロックするため、Touch Grass はどのアプリが前面にあるかを知る必要があります。アプリの中身は一切見えません。</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass が Android のユーザー補助 API を使うのは、どのアプリが前面にあるかを確認し、ブロック中のアプリを覆うのではなくすぐに閉じるためだけです。\n\n画面の内容、入力した文字、その他の個人データを読み取ったり、記録したり、送信したりすることは一切ありません - この端末でも、他のどこでも。</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass が Android のユーザー補助 API を使うのは、選んだアプリとそのウェブサイトをブロックするためだけです。\n\nTouch Grass は、どのアプリのウィンドウが開いているかを確認します。ブラウザでは、ブロック中のサイトを見つけるためにアドレスバーも読み取ります。この情報を保存したり送信したりすることは一切ありません。画面上のそれ以外の内容は読み取りません。</string>
     <string name="onb_notifications">通知</string>
     <string name="onb_open">開く</string>
     <string name="onb_pause_if_unused">未使用時の一時停止</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">勤務時間</string>
     <string name="onb_you_can_still_get_back">それでも元に戻せます</string>
     <string name="onb_see_it_working">効いているのがわかる</string>
-    <string name="onb_your_device_has_a_detection">お使いの端末には検出の不具合があり、これがないとブロックが不安定になります。Touch Grass が読み取るのは前面のアプリだけで、画面の内容は読み取りません。</string>
+    <string name="onb_your_device_has_a_detection">お使いの端末には検出の不具合があり、これがないとブロックが不安定になります。Touch Grass は、どのアプリのウィンドウが開いているかを確認します。ブラウザでは、ブロック中のサイトを見つけるためにアドレスバーも読み取ります。この情報を保存したり送信したりすることは一切ありません。</string>
     <string name="onb_your_phone_gives_no_way">お使いのスマホではこの一覧を読み取れないため、ここで設定できたかどうかは表示できません。</string>
     <string name="onb_your_phone_keeps_a_list">スマホには自動で起動してよいアプリの一覧があります。Touch Grass は初期状態で含まれていないため、スマホに停止されることがあります。その場合スケジュールの開始が遅れ、再起動後はブロックが止まります。</string>
     <string name="safety_challenge_failed">チャレンジ失敗</string>
@@ -368,6 +368,7 @@
     </plurals>
     <string name="notif_channel_name">TOUCH GRASS サービス</string>
     <string name="notif_channel_description">TOUCH GRASS の動作を維持します</string>
+    <string name="block_app_title">%s はブロックされています</string>
     <string name="overlay_blocked">ブロック中</string>
     <string name="widget_no_modes">モードがありません</string>
     <string name="widget_create_mode">アプリでモードを作成してください</string>

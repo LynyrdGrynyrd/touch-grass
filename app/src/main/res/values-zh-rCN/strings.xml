@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS 用它来可靠地检测哪个应用位于前台。某些设备（如 Pixel）在从最近任务界面返回时标准检测方法会失效，因此需要此功能。TOUCH GRASS 不会读取任何屏幕内容或用户数据。</string>
+    <string name="accessibility_service_description">TOUCH GRASS 用它来可靠地检测哪个应用位于前台。某些设备（如 Pixel）在从最近任务界面返回时标准检测方法会失效，因此需要此功能。TOUCH GRASS 会查看哪些应用窗口处于打开状态。在浏览器中，它还会读取地址栏以识别被屏蔽的网站。它从不存储或发送这些信息。</string>
     <string name="widget_description">在主屏幕上快速启用 TOUCH GRASS 模式</string>
     <string name="common_cant_mix_block_and_allow">“屏蔽”和“仅允许”不能同时使用。请先关闭当前启用的模式。</string>
     <string name="common_more_information">更多信息</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">让计划准时运行。</string>
     <string name="onb_kitchen_tag">厨房标签</string>
     <string name="onb_let_it_work">让它工作</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">让 Touch Grass 立即关闭被屏蔽的应用，而不是遮住它。Touch Grass 只读取哪个应用在前台 - 从不读取屏幕内容。</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">让 Touch Grass 立即关闭被屏蔽的应用，而不是遮住它。Touch Grass 会查看哪些应用窗口处于打开状态。在浏览器中，它还会读取地址栏以识别被屏蔽的网站。它从不存储或发送这些信息。</string>
     <string name="onb_lock">锁住</string>
     <string name="onb_lost_your_tag">丢失了标签？</string>
     <string name="onb_next">下一步</string>
     <string name="onb_nfcguard_needs_to_know_which">Touch Grass 需要知道哪个应用在前台，才能屏蔽正确的应用。它看不到你应用内部的任何内容。</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass 使用 Android 的无障碍 API 只是为了查看哪个应用在前台，从而立即关闭被屏蔽的应用，而不是遮住它。\n\n它从不读取、记录或发送屏幕内容、输入的文字或任何其他个人数据 - 无论是在本设备上还是其他任何地方。</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass 使用 Android 的无障碍 API 只是为了屏蔽你选择的应用及其网站。\n\nTouch Grass 会查看哪些应用窗口处于打开状态。在浏览器中，它还会读取地址栏以识别被屏蔽的网站。它从不存储或发送这些信息。它不会读取屏幕上的任何其他内容。</string>
     <string name="onb_notifications">通知</string>
     <string name="onb_open">打开</string>
     <string name="onb_pause_if_unused">未使用时暂停</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">工作时间</string>
     <string name="onb_you_can_still_get_back">你仍然可以恢复</string>
     <string name="onb_see_it_working">亲眼看到效果</string>
-    <string name="onb_your_device_has_a_detection">你的设备存在检测缺陷，没有此项屏蔽会不可靠。Touch Grass 只读取哪个应用在前台 - 从不读取屏幕内容。</string>
+    <string name="onb_your_device_has_a_detection">你的设备存在检测缺陷，没有此项屏蔽会不可靠。Touch Grass 会查看哪些应用窗口处于打开状态。在浏览器中，它还会读取地址栏以识别被屏蔽的网站。它从不存储或发送这些信息。</string>
     <string name="onb_your_phone_gives_no_way">你的手机无法读取此列表，因此这里无法显示是否已生效。</string>
     <string name="onb_your_phone_keeps_a_list">手机会维护一份允许自动启动的应用列表。Touch Grass 默认不在其中，因此可能被手机关闭：计划会延迟开始，重启后屏蔽也会停止。</string>
     <string name="safety_challenge_failed">挑战失败</string>
@@ -368,6 +368,7 @@
     </plurals>
     <string name="notif_channel_name">TOUCH GRASS 服务</string>
     <string name="notif_channel_description">保持 TOUCH GRASS 运行</string>
+    <string name="block_app_title">%s 已被屏蔽</string>
     <string name="overlay_blocked">已屏蔽</string>
     <string name="widget_no_modes">没有模式</string>
     <string name="widget_create_mode">请在应用中创建模式</string>

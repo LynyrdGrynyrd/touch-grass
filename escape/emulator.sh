@@ -4,8 +4,8 @@ set -euo pipefail
 api=$1
 image="system-images/android-$api/google_apis/x86_64"
 sudo chown "$(id -u)" /dev/kvm
-yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "${image//\//;}" > sdk.log 2>&1 ||
-    { tail -20 sdk.log; exit 1; }
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "${image//\//;}" \
+    < <(yes 2>/dev/null) > sdk.log 2>&1 || { tail -c 2000 sdk.log; exit 1; }
 
 export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
 avd="$ANDROID_AVD_HOME/escape.avd"

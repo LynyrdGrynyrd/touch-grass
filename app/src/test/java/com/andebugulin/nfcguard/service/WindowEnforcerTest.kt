@@ -207,6 +207,56 @@ class WindowEnforcerTest {
         assertTrue(requireNotNull(look(openWindow(2, screen))).sentHome)
     }
 
+    /** Seen on Android 14 and 16: HOME came just after the allowed app got the focus, and closed it. */
+    @Test fun `tapping the allowed app below a pop-up does not send it Home`() {
+        opened(1, notes)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        fun popup(focused: Boolean = false) = openWindow(2, popup, focused = focused)
+        repeat(3) {
+            look(openWindow(1, screen), popup(focused = true))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+            look(openWindow(1, screen, focused = true), popup())
+            // While the allowed app moves to the front, Android leaves it out for a moment.
+            val alone = requireNotNull(look(popup()))
+            assertEquals(popup, covers().single().bounds())
+            assertEquals(500L, alone.nextLook)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertEquals(300L, requireNotNull(look(popup())).nextLook)
+            assertEquals(popup, covers().single().bounds())
+            look(popup(), openWindow(1, screen, focused = true, layer = 3))
+            assertTrue(covers().isEmpty())
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test fun `a pop-up that is really alone goes Home`() {
+        opened(1, notes)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        fun shared() = look(openWindow(1, screen, focused = true), openWindow(2, popup))
+        shared()
+        assertTrue("it has the focus", requireNotNull(look(openWindow(2, popup, focused = true))).sentHome)
+        look(openWindow(1, screen, focused = true))
+        shared()
+        repeat(2) {
+            assertFalse(requireNotNull(look(openWindow(2, popup))).sentHome)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+        }
+        assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup))).sentHome)
+        look(openWindow(1, screen, focused = true))
+        shared()
+        look(openWindow(1, screen, focused = true))
+        assertTrue("opened again", requireNotNull(look(openWindow(3, screen).also { opened(3, social) })).sentHome)
+    }
+
+    @Test fun `an app that grows as it opens over the home screen goes Home at once`() {
+        opened(1, home)
+        opened(2, social)
+        assertFalse(requireNotNull(look(openWindow(1, screen, focused = true), openWindow(2, bottom))).sentHome)
+        assertTrue(requireNotNull(look(openWindow(1, screen, focused = true), openWindow(2, screen))).sentHome)
+    }
+
     private val statusBar = Rect(0, 0, 400, 30)
     private val dialog = Rect(50, 300, 350, 500)
     private fun system(id: Int, bounds: Rect, focused: Boolean = false) =

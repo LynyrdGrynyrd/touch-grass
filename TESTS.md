@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 36 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 39 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
@@ -247,6 +247,9 @@ hides the one with the focus is given half a second to come or go, and is then i
 until it gets the focus itself. Time in which nothing has the focus does not count,
 because an app that opens slowly looks like that. HOME is not repeated while another app has the focus, and not sent at all while the
 person can see and use the home screen. A pop-up over it is covered where it is.
+Android can also leave out an allowed app while it moves to the front. So a blocked app
+that shared the screen with one stays covered in place until it gets the focus itself, or for
+half a second.
 
 Android leaves every app out of its list while a system dialog or another app's floating
 window takes all touches. When the list has had no app for 200 ms, usage events say which one

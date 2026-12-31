@@ -37,14 +37,21 @@ class ForegroundAppDetector(private val context: Context) {
 
     /** Apps in the foreground, the latest first. Empty when nothing could be found out. */
     fun visible(launchers: Set<String> = emptySet()): List<String> {
+        val inFront = inFront(launchers) ?: return emptyList()
+        return inFront.ifEmpty {
+            listOfNotNull(mostRecent ?: resolveFromUsageStatsFallback().also { mostRecent = it })
+        }
+    }
+
+    /** Like [visible] without the guess. Empty while one app makes way for another, null without usage access. */
+    fun inFront(launchers: Set<String> = emptySet()): List<String>? {
         // Without access there are no more events, so what we know would never change again.
         if (!Permissions.hasUsageStats(context)) {
             readUntil = 0L
-            return emptyList()
+            return null
         }
         readNewEvents(launchers)
-        if (resumed.isNotEmpty()) return resumed.values.sortedByDescending { it.at }.map { it.app }.distinct()
-        return listOfNotNull(mostRecent ?: resolveFromUsageStatsFallback().also { mostRecent = it })
+        return resumed.values.sortedByDescending { it.at }.map { it.app }.distinct()
     }
 
     private fun readNewEvents(launchers: Set<String>) {

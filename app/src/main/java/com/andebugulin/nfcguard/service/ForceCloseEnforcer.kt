@@ -19,6 +19,8 @@ import android.os.SystemClock
  *
  * HOME takes a few hundred milliseconds to move an app out of view. It is
  * repeated only when the app is still there after [SETTLE_MS].
+ *
+ * Can be used from any thread.
  */
 class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
@@ -27,14 +29,14 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     private var accepted = false
 
     /** How often HOME was asked to remove the app that is in view now. */
-    internal var tries = 0
+    @get:Synchronized internal var tries = 0
         private set
 
     internal enum class HomeResult { SENT, ALREADY_SENT, FAILED }
 
     override suspend fun block(packageName: String): Boolean = sendHome(packageName) != HomeResult.FAILED
 
-    internal fun sendHome(packageName: String): HomeResult {
+    @Synchronized internal fun sendHome(packageName: String): HomeResult {
         if (packageName != app) forget()
         if (settling() > 0) return if (accepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
         app = packageName
@@ -44,14 +46,16 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
         return if (accepted) HomeResult.SENT else HomeResult.FAILED
     }
 
+    @Synchronized internal fun sentFor(packageName: String) = tries > 0 && packageName == app
+
     /** Milliseconds until HOME had its time to work, or 0 when it can be sent again. */
-    internal fun settling(): Long =
+    @Synchronized internal fun settling(): Long =
         if (tries == 0) 0L else (SETTLE_MS - (SystemClock.elapsedRealtime() - sentAt)).coerceAtLeast(0L)
 
     override suspend fun onAllowed() = forget()
 
     /** The app has left the screen. Opening it again is met with HOME at once. */
-    internal fun forget() {
+    @Synchronized internal fun forget() {
         app = null
         tries = 0
     }

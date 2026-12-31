@@ -86,10 +86,11 @@ class WindowEnforcerTest {
     private fun look(
         vararg windows: AccessibilityWindowInfo,
         rule: BlockDecider.Rule = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social)),
-        locked: Boolean = false
+        locked: Boolean = false,
+        inFront: List<String>? = null
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
-        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked,
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked, inFront,
             visiting = { inView = it; visiting }, reason = { null })
     }
 
@@ -204,6 +205,118 @@ class WindowEnforcerTest {
         look(openWindow(1, screen))
         assertTrue(covers().isEmpty())
         assertTrue(requireNotNull(look(openWindow(2, screen))).sentHome)
+    }
+
+    private val statusBar = Rect(0, 0, 400, 30)
+    private val dialog = Rect(50, 300, 350, 500)
+    private fun system(id: Int, bounds: Rect, focused: Boolean = false) =
+        openWindow(id, bounds, AccessibilityWindowInfo.TYPE_SYSTEM, focused = focused)
+
+    /** Android lists no app below a dialog that takes every touch, and ignores HOME while one has the focus. */
+    @Test fun `an app that Android leaves out below a dialog is covered around it and sent Home`() {
+        opened(90, "com.android.systemui")
+        opened(91, "android")
+        val windows = arrayOf(system(90, statusBar), system(91, dialog, focused = true))
+        val first = requireNotNull(look(*windows))
+        assertFalse("such a list is normal for a moment while apps change", first.askUsage)
+        assertEquals(200L, first.nextLook)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        val second = requireNotNull(look(*windows))
+        assertTrue(second.askUsage && second.nextLook == 0L)
+        assertTrue(covers().isEmpty())
+
+        val third = requireNotNull(look(*windows, inFront = listOf(social)))
+        assertEquals(listOf(social), third.blocked)
+        assertTrue(third.sentHome && third.askUsage)
+        assertEquals(setOf(Rect(0, 30, 400, 300), Rect(0, 300, 50, 500), Rect(350, 300, 400, 500), Rect(0, 500, 400, 800)),
+            covers().map { it.bounds() }.toSet())
+        repeat(20) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            look(*windows, inFront = listOf(social))
+        }
+        assertEquals("HOME stops, the cover stays", 3, homes())
+        assertEquals(4, covers().size)
+    }
+
+    @Test fun `an app missing from the list is not blocked on a guess`() {
+        opened(90, "com.android.systemui")
+        opened(91, "android")
+        val windows = arrayOf(system(90, statusBar), system(91, dialog, focused = true))
+        look(*windows)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(199))
+        look(*windows, inFront = listOf(social))
+        assertTrue("too early", covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        for (inFront in listOf(emptyList(), listOf(notes), listOf(home), listOf(social, notes))) {
+            val look = requireNotNull(look(*windows, inFront = inFront))
+            assertTrue(look.blocked.isEmpty() && covers().isEmpty())
+            assertEquals("an app may still open below", 200L, look.nextLook)
+        }
+        // Usage events can be late. An app in the list settles it.
+        opened(3, notes)
+        assertFalse(requireNotNull(look(*windows, openWindow(3, screen), inFront = listOf(social))).askUsage)
+        assertTrue(covers().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    @Test fun `the notification shade, the power menu and the lock screen are left alone`() {
+        opened(90, "com.android.systemui")
+        for (id in listOf(90, 95)) for (locked in listOf(false, true)) {
+            repeat(3) {
+                val look = requireNotNull(look(system(id, screen, focused = true), locked = locked, inFront = listOf(social)))
+                assertFalse("asking costs battery", look.askUsage)
+                assertTrue(look.blocked.isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+        }
+        val bar = arrayOf(system(90, statusBar))
+        repeat(3) {
+            assertFalse(requireNotNull(look(*bar, locked = true, inFront = listOf(social))).askUsage)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        assertTrue(covers().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    /** It may let a video show through. It may also be an alarm, so only HOME answers it. */
+    @Test fun `a window that an app floats over everything does not hide a blocked app from us`() {
+        opened(92, "example.overlay")
+        look(system(92, screen, focused = true))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertTrue(requireNotNull(look(system(92, screen, focused = true))).askUsage)
+        assertTrue(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(social))).sentHome)
+        assertTrue(covers().isEmpty())
+        assertFalse(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(home))).blocked.isNotEmpty())
+    }
+
+    /** A window without the focus takes the touches too. The notification shade always has the focus. */
+    @Test fun `a full-screen window without a name or the focus does not hide a blocked app from us`() {
+        opened(90, "com.android.systemui")
+        val belowTheBar = Rect(0, statusBar.bottom, screen.right, screen.bottom)
+        for ((id, bounds) in listOf(92 to screen, 93 to belowTheBar)) {
+            val windows = arrayOf(system(id, bounds), system(90, statusBar))
+            look(*windows)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(*windows)).askUsage)
+            assertTrue(requireNotNull(look(*windows, inFront = listOf(social))).sentHome)
+            requireNotNull(look(*windows, inFront = listOf(home)))
+            look(openWindow(3, screen))
+        }
+        assertEquals(2, homes())
+    }
+
+    @Test fun `when the list catches up, the same HOME and the same cover count`() {
+        opened(90, "com.android.systemui")
+        look(system(90, statusBar))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(system(90, statusBar), inFront = listOf(social))
+        val cover = covers().single()
+        opened(1, social)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        val look = requireNotNull(look(system(90, statusBar), openWindow(1, screen, focused = true)))
+        assertFalse(look.sentHome || look.askUsage)
+        assertEquals(1, homes())
+        assertSame(cover, covers().single())
     }
 
     @Test fun `split screen covers one half with words and follows the divider`() {
@@ -426,6 +539,44 @@ class WindowEnforcerTest {
         assertEquals(listOf(social), look.blocked)
         assertEquals(bottom, covers().single().bounds())
         assertEquals("who it is decides whether to go Home", 0, homes())
+    }
+
+    /** After a restart of the phone or of our process nobody has told us whose window it is. */
+    @Test @Config(sdk = [28]) fun `a floating window that was open before we connected gets asked for its name`() {
+        fun full(id: Int, owner: String?) = openWindow(id, screen, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true,
+            root = owner?.let(::rootOf))
+        val overlay = full(92, "example.overlay")
+        assertEquals(100L, requireNotNull(look(overlay)).nextLook)
+        assertEquals(1, watch(overlay, 0))
+        var asked = false
+        watch(overlay, 1_000) { requireNotNull(look(overlay)).askUsage.also { asked = it } }
+        assertTrue(asked)
+        assertTrue(requireNotNull(look(overlay, inFront = listOf(social))).sentHome)
+
+        val shade = full(95, "com.android.systemui")
+        watch(shade, 1_000)
+        val before = checks
+        watch(shade, 20_000)
+        assertEquals("its name is known now", before, checks)
+        assertFalse(requireNotNull(look(shade)).askUsage)
+
+        val silent = full(96, null)
+        watch(silent, 2_000)
+        val looks = watch(silent, 60_000)
+        assertTrue("$looks looks in a minute", looks <= 13)
+        assertFalse(requireNotNull(look(silent, inFront = listOf(social))).sentHome)
+    }
+
+    /** Reading anything from a window makes older Android versions send every change in it from then on. */
+    @Test @Config(sdk = [28]) fun `a system window that hides nothing is never asked for its name`() {
+        val bar = openWindow(90, statusBar, AccessibilityWindowInfo.TYPE_SYSTEM, root = rootOf("com.android.systemui"))
+        val prompt = openWindow(91, dialog, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true, root = rootOf("android"))
+        repeat(10) {
+            look(bar, prompt)
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        assertEquals(0, checks)
     }
 
     // Picture-in-picture

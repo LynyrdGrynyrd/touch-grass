@@ -78,7 +78,7 @@ class DeviceBehaviourTest {
         val everything = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, emptySet())
         val phone = PhonePackages.Found(launchers = emptySet(), essential = emptySet())
         fun look() = requireNotNull(ForegroundDetectorService.windows).enforce(
-            everything, phone, locked = false, visiting = { null }, reason = { null })
+            everything, phone, locked = false, inFront = null, visiting = { null }, reason = { null })
         try {
             instrumentation.runOnMainSync { ForegroundDetectorService.watchWindows(true) }
             context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

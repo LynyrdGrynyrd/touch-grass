@@ -195,7 +195,7 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 44 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `WindowPlanTest` | 46 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
 | `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
@@ -227,10 +227,10 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 28 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
-| `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
+| `WindowEnforcerTest` | 36 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 38 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -271,6 +271,17 @@ until it gets the focus itself. Time in which nothing has the focus does not cou
 because an app that opens slowly looks like that. HOME is not repeated while another app has the focus, and not sent at all while the
 person can see and use the home screen. A pop-up over it is covered where it is.
 
+Android leaves every app out of its list while a system dialog or another app's floating
+window takes all touches. When the list has had no app for 200 ms, usage events say which one
+is in front. If that is a single blocked app, it goes Home and is covered around the listed
+windows. Behind the notification shade, the power menu and the lock screen nothing is asked.
+
+Starting a screen of ours can keep the main thread busy for seconds. If it has not answered
+within 200 ms, the worker asks usage events and sends HOME itself, but only for a blocked app
+that is alone in front. The look that comes too late does nothing, because Android still gives
+it the old window list. For 5 seconds after our own screen starts, the worker checks every
+200 ms, because window events wait for the main thread too.
+
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
@@ -298,6 +309,18 @@ Known limits:
 - **Only the address bars in `AddressBar` are read.** Any other browser can show a
   blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
   checked in Tor itself.
+- **A floating window that fills the screen is never covered.** It can be an alarm. If it
+  takes all touches and lets a blocked app show through, the app goes Home below it. Windows
+  made for Android 7 or older can ignore that, and the app stays visible but out of reach.
+- **A window that never says whose it is can be the notification shade.** If one fills the
+  screen and hides every app from the list, nothing below it is blocked. It is asked ten times
+  within a second and then every 5 seconds. Any window that opens while focus is on says so
+  itself, so this concerns only one that was already open when accessibility connected.
+- **While the main thread is stuck, covers stay as they are.** Only that thread can put one
+  up or take one down. Until it is free, split screens, pop-ups, picture-in-picture and
+  websites are not covered, and a focus session that starts then is not known yet.
+- **Below such a window, a split screen stays as it is.** Usage events name both apps but
+  not their places.
 - **A web app is recognized only while it opens.** If its page was already open when
   accessibility connected, or a browser not built from Chrome shows it, its site is
   not known.

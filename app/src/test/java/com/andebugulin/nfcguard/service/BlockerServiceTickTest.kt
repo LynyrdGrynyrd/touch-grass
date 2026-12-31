@@ -1,5 +1,7 @@
 package com.andebugulin.nfcguard.service
 
+import android.accessibilityservice.AccessibilityService
+import android.app.AppOpsManager
 import android.app.Application
 import android.app.KeyguardManager
 import android.app.usage.UsageEvents
@@ -11,6 +13,7 @@ import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.telecom.TelecomManager
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -30,13 +33,15 @@ import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.setDetectorState
 import com.andebugulin.nfcguard.testing.setDeviceClock
 import com.andebugulin.nfcguard.testing.windowEvent
+import com.andebugulin.nfcguard.ui.MainActivity
 import java.time.Duration
-import java.util.concurrent.CompletableFuture
-import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +62,9 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowUsageStatsManager
 import org.robolectric.shadows.ShadowWindowManagerImpl
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * One check of the monitoring loop: find the apps in view, decide, enforce.
@@ -77,6 +84,7 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalCoroutinesApi::class)
 class BlockerServiceTickTest {
 
     private val app: Application get() = ApplicationProvider.getApplicationContext()
@@ -108,6 +116,7 @@ class BlockerServiceTickTest {
 
     @After fun tearDown() {
         controller?.destroy()
+        ReflectionHelpers.setStaticField(BlockerService::class.java, "ownScreenUntil", 0L)
         disconnectAccessibility()
     }
 
@@ -179,34 +188,52 @@ class BlockerServiceTickTest {
         val controller = Robolectric.buildService(BlockerService::class.java, intent)
             .create().startCommand(0, 0).also { this.controller = it }
         // Only the test drives checks. The loop has already been told to make one.
-        val loop = BlockerService::class.java.getDeclaredField("serviceScope").apply { isAccessible = true }
-            .get(controller.get()) as CoroutineScope
-        loop.coroutineContext.job.cancelChildren()
+        val loop = (BlockerService::class.java.getDeclaredField("serviceScope").apply { isAccessible = true }
+            .get(controller.get()) as CoroutineScope).coroutineContext.job
+        loop.cancelChildren()
+        idleMainUntil { loop.children.none() }
         ShadowLooper.idleMainLooper()
         sentHome()
         return controller.get()
     }
 
-    /**
-     * Run one check on a worker, as the service does, while this thread stands in for
-     * the main thread it reads windows and puts up covers on.
-     */
-    private fun tick(service: BlockerService): Long? {
-        val result = CompletableFuture<Long?>()
-        thread {
-            try {
-                result.complete(runBlocking { service.checkCurrentApp() })
-            } catch (t: Throwable) {
-                result.completeExceptionally(t)
-            }
-        }
+    /** The worker's own clock. It moves only when a test says so, however slow the computer is. */
+    private val worker = StandardTestDispatcher()
+
+    private fun idleMainUntil(done: () -> Boolean) {
         val deadline = System.nanoTime() + 5_000_000_000
-        while (!result.isDone) {
+        while (!done()) {
             check(System.nanoTime() < deadline) { "the check did not finish" }
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(1)
         }
-        return result.get()
+    }
+
+    /** Run one check, with the main thread free to read windows and put up covers. */
+    private fun tick(service: BlockerService): Long? {
+        val check = CoroutineScope(worker).async { service.checkCurrentApp() }
+        idleMainUntil {
+            worker.scheduler.runCurrent()
+            check.isCompleted
+        }
+        return check.getCompleted()
+    }
+
+    /**
+     * Run one check while the main thread is stuck, and say how long it took to give up on it.
+     * @param meanwhile runs once the check is waiting for that thread.
+     */
+    private fun tickWithoutMain(service: BlockerService, meanwhile: () -> Unit = {}): Long {
+        val began = worker.scheduler.currentTime
+        val check = CoroutineScope(worker).async { service.checkCurrentApp() }
+        worker.scheduler.runCurrent()
+        meanwhile()
+        while (!check.isCompleted) {
+            check(worker.scheduler.currentTime - began < 10_000) { "the check waits for the main thread" }
+            worker.scheduler.advanceTimeBy(10)
+            worker.scheduler.runCurrent()
+        }
+        return worker.scheduler.currentTime - began
     }
 
     /** A force-close sends HOME; the overlay does not. That is the observable difference. */
@@ -397,6 +424,149 @@ class BlockerServiceTickTest {
         assertFalse(sentHome())
     }
 
+    /** Android lists no app below a dialog that takes every touch. */
+    @Test fun `usage events name the app when the window list has none`() {
+        val service = service()
+        val bound = requireNotNull(accessibility).get()
+        fun dialogOver(inFront: String) {
+            usageEvents(inFront)
+            bound.onAccessibilityEvent(windowEvent(91, "android"))
+            shadowOf(bound).setWindows(listOf(
+                openWindow(91, Rect(20, 100, 300, 300), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)))
+            tick(service)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            repeat(2) { tick(service) }
+        }
+        dialogOver("com.example.notes")
+        assertFalse(covered() || sentHome())
+        dialogOver(blocked)
+        assertTrue(covered() && sentHome())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        windowsOf("com.example.notes")
+        tick(service)
+        assertFalse(covered() || sentHome())
+
+        shadowOf(app.getSystemService(AppOpsManager::class.java)).setMode(
+            AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName, AppOpsManager.MODE_IGNORED)
+        dialogOver(blocked)
+        assertFalse(covered() || sentHome())
+        assertEquals("without usage access it must not ask without pause", 200L, tick(service))
+    }
+
+    // ---------------- a main thread that is stuck ----------------
+
+    private fun homes() = shadowOf(requireNotNull(accessibility).get()).globalActionsPerformed
+        .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
+
+    /** Starting our own screen can keep it for seconds. */
+    @Test fun `a blocked app goes Home while the main thread is stuck, and only once`() {
+        val service = service()
+        windowsOf(launcher)
+        usageEvents(launcher)
+        tick(service)
+        val confirmed = requireNotNull(BlockerService.enforcement.value)
+
+        usageEvents(blocked)
+        val took = tickWithoutMain(service)
+        assertTrue("took $took ms", took < 1_000)
+        assertEquals(1, homes())
+        usageEvents(launcher)
+        repeat(10) {
+            tickWithoutMain(service)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        }
+        assertEquals(1, homes())
+        assertSame("nothing says that the block has ended", confirmed, BlockerService.enforcement.value)
+
+        // Looks that were waiting are out of date: the app is still in the list they would read.
+        windowsOf(blocked)
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, homes())
+        assertFalse(covered())
+        windowsOf(launcher)
+        tick(service)
+        assertEquals(1, homes())
+        assertEquals("the card can explain it now", blocked, BlockerService.recentBlock.value)
+    }
+
+    @Test fun `once the main thread is free it counts the HOME that was already sent`() {
+        val service = service()
+        usageEvents(blocked)
+        tickWithoutMain(service)
+        assertEquals(1, homes())
+        windowsOf(blocked)
+        tick(service)
+        assertTrue(covered())
+        assertEquals("the app has yet to go", 1, homes())
+        // Usage events are ahead of the window list now.
+        usageEvents(launcher)
+        tickWithoutMain(service)
+        tick(service)
+        assertEquals("still listed, but on its way out", 1, homes())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        tick(service)
+        assertEquals("it did not go", 2, homes())
+    }
+
+    @Test fun `a gentle visit goes on while the main thread is stuck`() {
+        val service = confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        assertTrue(BlockerService.openVisit(app, pause))
+        windowsOf(blocked)
+        tick(service)
+        val before = homes()
+        usageEvents(blocked)
+        tickWithoutMain(service)
+        usageEvents() // One screen of the app makes way for another.
+        tickWithoutMain(service)
+        usageEvents(blocked)
+        tickWithoutMain(service)
+        assertEquals(before, homes())
+    }
+
+    @Test fun `without the main thread nothing is sent Home on a guess`() {
+        val service = service()
+        fun homesWith(vararg apps: String): Int {
+            usageEvents(*apps)
+            tickWithoutMain(service)
+            return homes()
+        }
+        assertEquals(0, homesWith("com.example.notes"))
+        assertNull("nobody has looked yet", BlockerService.enforcement.value)
+        assertEquals("HOME would close the allowed app too", 0, homesWith(blocked, "com.example.notes"))
+        assertEquals(0, homesWith(launcher))
+        shadowOf(usm).addUsageStats(UsageStatsManager.INTERVAL_DAILY, ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
+            .setPackageName(blocked).setLastTimeStamp(eventTime).setLastTimeUsed(eventTime).build())
+        assertEquals("the app was used last, but nothing is in front", 0, homesWith())
+        screen(interactive = true, locked = true)
+        assertEquals(0, homesWith(blocked))
+        screen(interactive = true, locked = false)
+        for ((interactive, locked) in listOf(true to true, false to false)) {
+            tickWithoutMain(service) { screen(interactive, locked) }
+            assertEquals("HOME would close the emergency dialer", 0, homes())
+            screen(interactive = true, locked = false)
+        }
+        // Focus ends, and the service hears of it only on the main thread.
+        BlockerService.stop(app)
+        assertEquals(0, homesWith(blocked))
+    }
+
+    @Test fun `while our own screen starts, checks do not wait for window events`() {
+        val service = service()
+        windowsOf(launcher)
+        assertEquals(5_000L, tick(service))
+        var woken = 0
+        val before = ForegroundDetectorService.onWindowsChanged
+        ForegroundDetectorService.onWindowsChanged = { woken++ }
+        Robolectric.buildActivity(MainActivity::class.java).create().destroy()
+        ForegroundDetectorService.onWindowsChanged = before
+        assertTrue(woken > 0)
+        assertEquals(200L, tick(service))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        assertEquals(5_000L, tick(service))
+    }
+
     // ---------------- the lock screen ----------------
 
     @Test fun `a listed app over the lock screen is covered but not confirmed`() {
@@ -463,6 +633,12 @@ class BlockerServiceTickTest {
         see(blocked)
         assertTrue(covered())
         assertNull(card())
+        // On Android 14 the list has no app at all for up to 400 ms before the home screen appears in it.
+        shadowOf(requireNotNull(accessibility).get()).setWindows(listOf(
+            openWindow(90, Rect(0, 0, 320, 20), AccessibilityWindowInfo.TYPE_SYSTEM)))
+        tick(service)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        assertNull("the blocked app may still be there", card())
         see(launcher)
         assertFalse(covered())
         val first = card()

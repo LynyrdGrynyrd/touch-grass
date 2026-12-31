@@ -26,6 +26,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,6 +53,8 @@ class BlockerService : Service() {
     private var blockedInView = emptySet<String>()
     /** The blocked app that was sent Home and has yet to go. Only the worker uses it. */
     private var goingHome: String? = null
+    /** The window list has had no app for a while. Set by one check for the next. */
+    private var askUsage = false
 
     // A repeated set of mode IDs can belong to a *new* tap. Only a check made
     // for the latest service command can acknowledge it to the UI.
@@ -266,6 +269,20 @@ class BlockerService : Service() {
         /** Usage events have to be asked for. This leaves time to cover an app within half a second. */
         private const val USAGE_POLL_MS = 200L
         private const val SLOW_POLL_MS = 500L
+        /** Main is often busy for 100 ms while apps open and close. Later than this, HOME comes too late as well. */
+        private const val MAIN_WAIT_MS = 200L
+        private const val OWN_SCREEN_MS = 5_000L
+        @Volatile private var ownScreenUntil = 0L
+
+        /**
+         * Starting a screen of ours keeps the main thread busy for up to 4 seconds. Window events wait in line
+         * behind it, so for that long the worker checks without them.
+         */
+        internal fun ownScreenStarts() {
+            ownScreenUntil = android.os.SystemClock.elapsedRealtime() + OWN_SCREEN_MS
+            ForegroundDetectorService.onWindowsChanged?.invoke()
+        }
+
         private val mutableRunning = MutableStateFlow(false)
         val running = mutableRunning.asStateFlow()
 
@@ -339,7 +356,11 @@ class BlockerService : Service() {
 
     /** What a check found, whichever way it looked. */
     private class Found(
-        val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long
+        val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long,
+        /** Nothing was found in front, not even the home screen. */
+        val noApp: Boolean = false,
+        /** The main thread was too busy to look, so this says little about what is on the screen. */
+        val unseen: Boolean = false
     )
 
     /** Return how long the next check can wait if nothing happens, or null to wait for a request. */
@@ -379,7 +400,7 @@ class BlockerService : Service() {
         // the next check and never acknowledge an action Android rejected.
         val confirmed = if (found.applied && isScreenUsable() && modes == activeModeIds &&
             rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
-        ) Enforcement(modes, rule) else null
+        ) Enforcement(modes, rule).takeIf { !found.unseen || it == mutableEnforcement.value } else null
         synchronized(confirmationLock) {
             if (command == checkingCommand && command == latestCommand && serviceScope.isActive) {
                 mutableEnforcement.value = confirmed
@@ -391,7 +412,7 @@ class BlockerService : Service() {
         // takes the main thread, which has a cover to take down first. Never wait for its UI on this worker.
         if (top != null) {
             goingHome = top.takeIf { found.sentHome || it == goingHome }
-        } else goingHome?.let { app ->
+        } else if (!found.noApp) goingHome?.let { app ->
             goingHome = null
             if (found.otherApp || confirmed == null || command != checkingCommand || command != latestCommand) return@let
             val gentle = blockReason(repository.current, app, enforcement = confirmed)?.gentle == true
@@ -401,7 +422,10 @@ class BlockerService : Service() {
                     isScreenUsable() && Settings.canDrawOverlays(this)
             }
         }
-        return minOf(found.next, visits.remainingVisit() ?: found.next)
+        return listOfNotNull(
+            found.next, visits.remainingVisit(),
+            MAIN_WAIT_MS.takeIf { android.os.SystemClock.elapsedRealtime() < ownScreenUntil }
+        ).min()
     }
 
     /** There is nothing to confirm behind the lock screen, and nothing left to explain. */
@@ -422,18 +446,53 @@ class BlockerService : Service() {
     ): Found? {
         if (!ForegroundDetectorService.isRunning) return null
         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
-        return withContext(Dispatchers.Main) {
+        val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
+        // Decides who acts. Whichever of the two comes second does nothing.
+        val taken = AtomicBoolean()
+        // Not a child of this check, which would then have to wait for it.
+        val look = serviceScope.async(Dispatchers.Main) {
+            // Events that came while Main was busy are still behind us in its queue. Until they are handled,
+            // Android gives us the window list from before.
+            if (!taken.compareAndSet(false, true)) return@async null
             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
-                !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
+                !powerManager.isInteractive) return@async Found(emptyList(), false, false, false, next = 0L)
             val state = repository.current
             val look = ForegroundDetectorService.windows?.enforce(
-                rule, packages, locked,
+                rule, packages, locked, inFront,
                 visiting = { if (it == null) visits.current() else visits.visiting(it, packageName in it) },
                 reason = { blockReason(state, it, enforcement = Enforcement(modes, rule)) }
             )
-            look?.run { Found(blocked, applied, sentHome, otherApp, nextLook) }
+            askUsage = look?.askUsage == true
+            look?.run { Found(blocked, applied, sentHome, otherApp, nextLook, noApp) }
         }
+        withTimeoutOrNull(MAIN_WAIT_MS) { look.join() }
+        if (!look.isCompleted && taken.compareAndSet(false, true)) {
+            return goHomeUnseen(command, rule, packages)
+        }
+        return look.await()
+    }
+
+    /**
+     * Starting a screen of ours can keep the main thread for seconds, and without it nothing can be covered.
+     * Usage events and HOME work from here. Only an app that is alone in front is sent Home, because we can't
+     * see what else HOME would close.
+     */
+    private fun goHomeUnseen(command: Long, rule: BlockDecider.Rule, packages: PhonePackages.Found): Found {
+        val inFront = foregroundAppDetector.inFront(packages.launchers).orEmpty()
+        // Between two apps there is none in front. That does not end a visit.
+        val visiting = if (inFront.isEmpty()) null else visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
+        val app = inFront.singleOrNull()?.takeIf {
+            // The person may have ended focus or locked the phone. The service hears of it on the main thread.
+            isScreenUsable() && command == checkingCommand && command == latestCommand &&
+                it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
+        }
+        val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)
+        return Found(
+            blocked = listOfNotNull(app), applied = home != ForceCloseEnforcer.HomeResult.FAILED,
+            sentHome = home == ForceCloseEnforcer.HomeResult.SENT, otherApp = false, next = 0L,
+            noApp = app == null, unseen = true
+        )
     }
 
     /** The other way, from usage events. It knows which apps are in front but not where they are. */

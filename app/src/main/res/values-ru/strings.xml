@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <string name="accessibility_service_description">TOUCH GRASS использует это, чтобы надёжно определять, какое приложение сейчас на экране. Это нужно на некоторых устройствах (например, Pixel), где стандартный способ не срабатывает при возврате с экрана недавних приложений. TOUCH GRASS НЕ читает содержимое экрана и пользовательские данные.</string>
+    <string name="accessibility_service_description">TOUCH GRASS использует это, чтобы надёжно определять, какое приложение сейчас на экране. Это нужно на некоторых устройствах (например, Pixel), где стандартный способ не срабатывает при возврате с экрана недавних приложений. TOUCH GRASS видит, какие окна приложений открыты. В браузере он также читает адресную строку, чтобы распознавать заблокированные сайты. Он никогда не сохраняет и не отправляет эти данные.</string>
     <string name="widget_description">Быстрое включение режимов TOUCH GRASS с главного экрана</string>
     <string name="common_cant_mix_block_and_allow">Нельзя совмещать БЛОКИРОВКУ и ТОЛЬКО РАЗРЕШЁННЫЕ. Сначала выключите активный режим.</string>
     <string name="common_more_information">Подробнее</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Расписания вовремя.</string>
     <string name="onb_kitchen_tag">Метка на кухне</string>
     <string name="onb_let_it_work">ПУСТЬ РАБОТАЕТ</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Позволяет Touch Grass мгновенно закрывать заблокированное приложение, а не накрывать его. Touch Grass видит только, какое приложение на экране, - никогда не его содержимое.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Позволяет Touch Grass мгновенно закрывать заблокированное приложение, а не накрывать его. Touch Grass видит, какие окна приложений открыты. В браузере он также читает адресную строку, чтобы распознавать заблокированные сайты. Он никогда не сохраняет и не отправляет эти данные.</string>
     <string name="onb_lock">ЗАПРИТЕ</string>
     <string name="onb_lost_your_tag">ПОТЕРЯЛИ МЕТКУ?</string>
     <string name="onb_next">ДАЛЕЕ</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass нужно знать, какое приложение на экране, чтобы блокировать нужное. Он не видит ничего внутри ваших приложений.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass использует API специальных возможностей Android только чтобы видеть, какое приложение на экране, и мгновенно закрывать заблокированное, а не накрывать его.\n\nОн никогда не читает, не записывает и не отправляет содержимое экрана, вводимый текст и любые другие личные данные - ни на этом устройстве, ни где-либо ещё.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass нужно знать, какое приложение на экране, чтобы блокировать нужное. Доступ к истории использования не показывает, что внутри ваших приложений.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass использует API специальных возможностей Android только чтобы блокировать выбранные вами приложения и их сайты.\n\nTouch Grass видит, какие окна приложений открыты. В браузере он также читает адресную строку, чтобы распознавать заблокированные сайты. Он никогда не сохраняет и не отправляет эти данные. Больше ничего на экране он не читает.</string>
     <string name="onb_notifications">УВЕДОМЛЕНИЯ</string>
     <string name="onb_open">ОТКРЫТЬ</string>
     <string name="onb_pause_if_unused">ПРИОСТАНОВКА</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Рабочее время</string>
     <string name="onb_you_can_still_get_back">ВЫ ВСЁ РАВНО СМОЖЕТЕ ВЕРНУТЬСЯ</string>
     <string name="onb_see_it_working">ВИДНО, ЧТО РАБОТАЕТ</string>
-    <string name="onb_your_device_has_a_detection">На вашем устройстве есть ошибка определения, из-за которой без этого блокировка ненадёжна. Touch Grass видит только, какое приложение на экране, - никогда не его содержимое.</string>
+    <string name="onb_your_device_has_a_detection">На вашем устройстве есть ошибка определения, из-за которой без этого блокировка ненадёжна. Touch Grass видит, какие окна приложений открыты. В браузере он также читает адресную строку, чтобы распознавать заблокированные сайты. Он никогда не сохраняет и не отправляет эти данные.</string>
     <string name="onb_your_phone_gives_no_way">Ваш телефон не позволяет прочитать этот список, поэтому здесь не видно, сработало ли.</string>
     <string name="onb_your_phone_keeps_a_list">Телефон хранит список приложений, которым можно запускаться самим. Touch Grass по умолчанию не в нём, поэтому телефон может его выключать: расписания запускаются с опозданием, а после перезагрузки блокировка перестаёт работать.</string>
     <string name="safety_challenge_failed">ПРОВЕРКА НЕ ПРОЙДЕНА</string>
@@ -449,6 +449,7 @@
     </plurals>
     <string name="notif_channel_name">Служба TOUCH GRASS</string>
     <string name="notif_channel_description">Поддерживает работу TOUCH GRASS</string>
+    <string name="block_app_title">Заблокировано: %s</string>
     <string name="overlay_blocked">ЗАБЛОКИРОВАНО</string>
     <string name="widget_no_modes">НЕТ РЕЖИМОВ</string>
     <string name="widget_create_mode">СОЗДАЙТЕ РЕЖИМ В ПРИЛОЖЕНИИ</string>

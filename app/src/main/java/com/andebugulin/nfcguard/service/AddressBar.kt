@@ -1,0 +1,165 @@
+package com.andebugulin.nfcguard.service
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.core.net.toUri
+import com.andebugulin.nfcguard.SiteRules
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Reads which site a browser shows from its address bar, and nothing else in the window.
+ *
+ * Every lookup goes through `findAccessibilityNodeInfosByViewId`, which matches the browser's own
+ * Android views on screen. Page content has no view ids there, so it is never read and cannot
+ * imitate the bar.
+ */
+object AddressBar {
+
+    /**
+     * [host] is null when the browser shows no site: a new tab, search words, its tab switcher.
+     * It is also null while [editing], when the page behind is still the previous site.
+     * [bar] is the full-width strip on screen to keep usable, so the user can go somewhere else.
+     */
+    data class Reading(val host: String?, val bar: Rect, val editing: Boolean)
+
+    private class Browser(
+        val address: List<String>,
+        /** The toolbar around the address, where its id is known. */
+        val toolbar: String? = null,
+        /** Shown instead of the address while typing, when it is a separate field. */
+        val editor: String? = null,
+        /** Shown instead of a page. */
+        val tabSwitcher: String? = null,
+        val composeToolbar: String? = null
+    )
+
+    /** Chrome, its Custom Tabs and browsers built from it. An unknown browser without these views reads as null. */
+    private val CHROMIUM = Browser(listOf("url_bar"), toolbar = "toolbar", tabSwitcher = "hub_main_container")
+
+    /** Focus and older Firefox use Android views. Newer Firefox draws its toolbar in Compose. */
+    private val MOZILLA = Browser(
+        listOf("mozac_browser_toolbar_url_view"),
+        toolbar = "mozac_browser_toolbar_origin_view",
+        editor = "mozac_browser_toolbar_edit_url_view",
+        composeToolbar = "composable_toolbar"
+    )
+
+    private const val DUCKDUCKGO = "com.duckduckgo.mobile.android"
+
+    // Samsung, Opera and Yandex publish no source. Their ids come from Bitwarden's
+    // accessibility/util/BrowserUtil.kt, the others from each browser's own layouts.
+    private val BROWSERS: Map<String, Browser> = buildMap {
+        for (name in listOf(
+            "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.fennec_fdroid",
+            "org.mozilla.focus", "org.mozilla.focus.beta", "org.mozilla.focus.nightly", "org.mozilla.klar",
+            "org.torproject.torbrowser", "org.ironfoxoss.ironfox", "io.github.forkmaintainers.iceraven"
+        )) put(name, MOZILLA)
+        for (name in listOf("com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta"))
+            put(name, Browser(listOf("location_bar_edit_text")))
+        for (name in listOf(
+            "com.opera.browser", "com.opera.browser.beta", "com.opera.mini.native", "com.opera.mini.native.beta"
+        )) put(name, Browser(listOf("url_field")))
+        for (name in listOf("com.opera.gx", "com.opera.touch")) put(name, Browser(listOf("addressbarEdit")))
+        put("com.yandex.browser", Browser(listOf("bro_omnibar_address_title_text", "bro_omnibox_collapsed_title")))
+        put(DUCKDUCKGO, Browser(
+            listOf("omnibarTextInput", "customTabDomain", "customTabDomainOnly"), toolbar = "toolbarContainer"
+        ))
+    }
+
+    // Compose test tags inside Firefox's toolbar view.
+    private const val COMPOSE_ADDRESS = "ADDRESSBAR_URL_BOX"
+    private const val COMPOSE_EDITOR = "ADDRESSBAR_SEARCH_BOX"
+
+    /** DuckDuckGo plays YouTube videos in its own player, which shows this icon and no address. */
+    private val DUCK_PLAYER_ICONS = listOf("duckPlayerIcon", "customTabDuckPlayerIcon")
+
+    /**
+     * Null when no address is on screen: the bar scrolled away, a video fills the screen, a web app
+     * hides it, or the browser is unknown. The last reading of that window still holds then.
+     */
+    fun read(root: AccessibilityNodeInfo, browserPackage: String): Reading? {
+        val browser = BROWSERS[browserPackage] ?: CHROMIUM
+        fun find(id: String): AccessibilityNodeInfo? =
+            root.findAccessibilityNodeInfosByViewId("$browserPackage:id/$id").firstOrNull()
+        fun reading(strip: AccessibilityNodeInfo, host: String? = null, editing: Boolean = false): Reading {
+            val window = root.screenBounds()
+            val bounds = strip.screenBounds()
+            return Reading(host, Rect(window.left, bounds.top, window.right, bounds.bottom), editing)
+        }
+
+        browser.address.firstNotNullOfOrNull(::find)?.let { address ->
+            val strip = browser.toolbar?.let(::find)?.takeIf { it.screenBounds().contains(address.screenBounds()) }
+                ?: address
+            if (address.isFocused && address.isEditable) return reading(strip, editing = true)
+            if (browserPackage == DUCKDUCKGO && DUCK_PLAYER_ICONS.any { find(it) != null }) {
+                return reading(strip, "youtube.com")
+            }
+            return reading(strip, address.text?.let(SiteRules::hostOf))
+        }
+        browser.editor?.let(::find)?.let { return reading(it, editing = true) }
+        browser.tabSwitcher?.let(::find)?.let { return reading(it) }
+        browser.composeToolbar?.let(::find)?.let { toolbar ->
+            toolbar.descendant(COMPOSE_ADDRESS)?.let { address ->
+                return reading(toolbar, address.contentDescription?.let(::describedHost))
+            }
+            if (toolbar.descendant(COMPOSE_EDITOR) != null) return reading(toolbar, editing = true)
+        }
+        return null
+    }
+
+    /**
+     * Firefox describes its Compose address as "title address. hint". A normal tab leaves the title
+     * empty, so the text starts with a space, and can show search words as the address. A Custom Tab
+     * puts the page's title, which may name another site, before the host.
+     */
+    private fun describedHost(description: CharSequence): String? {
+        val words = description.trim().split(' ')
+        val addresses = if (description.startsWith(' ')) words.take(1) else words.asReversed()
+        return addresses.filter { it.endsWith('.') }.firstNotNullOfOrNull(SiteRules::hostOf)
+    }
+
+    private fun AccessibilityNodeInfo.descendant(testTag: String): AccessibilityNodeInfo? {
+        for (index in 0 until childCount) {
+            val child = getChild(index) ?: continue
+            if (child.viewIdResourceName == testTag) return child
+            child.descendant(testTag)?.let { return it }
+        }
+        return null
+    }
+
+    private fun AccessibilityNodeInfo.screenBounds() = Rect().also(::getBoundsInScreen)
+
+    private val browsers = ConcurrentHashMap<String, Boolean>()
+
+    /** Whether the app opens any web address, not only links to its own site. */
+    fun isBrowser(context: Context, packageName: String): Boolean = browsers.getOrPut(packageName) {
+        // No host, so an app that lists its hosts does not match. AndroidX finds Custom Tabs
+        // providers this way. MATCH_ALL because Android otherwise returns only the default browser.
+        listOf("http://", "https://").all { address ->
+            val intent = Intent(Intent.ACTION_VIEW, address.toUri())
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(packageName)
+            context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).isNotEmpty()
+        }
+    }
+
+    private val webApkHosts = ConcurrentHashMap<String, String>()
+
+    /**
+     * The site of a web app Chrome installed on the Home screen as its own package, or null.
+     * After its splash screen the page runs in a window of the browser, without an address bar.
+     */
+    fun webApkHost(context: Context, packageName: String): String? {
+        if (!packageName.startsWith("org.chromium.webapk.")) return null
+        return webApkHosts.getOrPut(packageName) {
+            val metaData = try {
+                context.packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+            metaData?.getString("org.chromium.webapk.shell_apk.startUrl")?.let(SiteRules::hostOf).orEmpty()
+        }.ifEmpty { null }
+    }
+}

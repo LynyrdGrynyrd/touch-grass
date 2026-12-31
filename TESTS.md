@@ -172,6 +172,7 @@ what keeps these tests fast and deterministic.
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
 | `WindowPlanTest` | 33 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `SiteRulesTest` | 22 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
 
@@ -208,6 +209,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 5 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
 listed here as effectively untestable on the grounds that starting the service
@@ -297,7 +299,7 @@ orphan tag cleanup, tag↔mode linking, and the NFC unlock round-trip.
 | `ModesScreenTest` | 13 | empty state, listing, both polarities, active badge, delete dialog (incl. naming affected schedules), activation dialog |
 | `UnlockDurationDialogTest` | 7 | uncapped unlock paths, multi-mode selection, the last mode not being deselectable |
 | `NfcTagsScreenTest` | 8 | empty state, listing, unlinked-tag notice, delete dialog |
-| `OnboardingFlowTest` | 11 | the tour, the safety page, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
+| `OnboardingFlowTest` | 19 | the tour, the safety page, the accessibility promise in every language, and the permissions page — above all that a row reports the permission rather than the fact a button was pressed |
 | `SchedulesScreenTest` | 5 | "create modes first" gate, creation once a mode exists, listing |
 | `ConfigFileTransferTest` | 10 | export/import file I/O and the YAML-vs-JSON heuristic |
 | `LogViewerDialogTest` | 6 | the event log behind a bug report, and the share hand-off |

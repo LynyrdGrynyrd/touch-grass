@@ -121,6 +121,8 @@ If you lose your sticker, choose **Can’t find your puck?** under the active pu
 
 When Accessibility sends you Home, a lock closes over your meadow. The **App blocked** card disappears after a few seconds. Open Touch Grass to see the reason. If you return to Stats or Modes, choose **Why was that blocked?** or **Review a short visit** without losing your place. **App paused** means a short visit may be available through Gentle focus. The card accepts no taps. Android’s text message is the fallback if the card cannot be shown. Turning off **Animate the meadow** leaves a still lock.
 
+With Accessibility on, blocking a popular app such as Instagram or YouTube also covers its website in Chrome and browsers built from it, Samsung Internet, Firefox, Opera, Yandex and DuckDuckGo. Touch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this.
+
 When the full blocking screen appears, it lists the modes that apply and shows the end time or puck name when available. If several modes cover the same app, ending just one may leave it blocked. You can review the recent block in Touch Grass while it still applies. The recent app reference is kept in memory and cleared on lock.
 
 When the blocking overlay appears, **Go to home screen** takes you to the Android launcher and **Open Touch Grass** brings you back to the app to scan your tag. Both actions keep focus on.

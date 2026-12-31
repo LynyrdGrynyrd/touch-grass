@@ -2,6 +2,7 @@ package com.andebugulin.nfcguard.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import android.provider.Settings
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -34,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /**
  * First-run setup: a short tour, then one permissions page.
@@ -270,6 +272,24 @@ class OnboardingFlowTest {
         grant.performScrollTo().performClick()
         tap("ALLOW")
         assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, shadowOf(app).nextStartedActivity.action)
+    }
+
+    /** Compares the four texts with each other, so rewording the promise in all of them is fine. */
+    @Test fun `every language makes one promise about what accessibility sees`() {
+        val promises = mutableSetOf<String>()
+        for (locale in app.assets.locales) {
+            val local = app.createConfigurationContext(
+                Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(locale)) }
+            )
+            val shared = local.getString(R.string.onb_lets_nfcguard_close_a_blocked)
+                .commonSuffixWith(local.getString(R.string.onb_your_device_has_a_detection))
+            assertTrue("$locale rows differ: $shared", "Touch Grass" in shared)
+            val promise = shared.substring(shared.indexOf("Touch Grass"))
+            assertTrue("$locale consent", promise in local.getString(R.string.onb_nfcguard_uses_androids_accessibility_api))
+            assertTrue("$locale service", local.getString(R.string.accessibility_service_description).endsWith(promise, ignoreCase = true))
+            promises += promise
+        }
+        assertTrue("only $promises", promises.size > 1)
     }
 
     @Test

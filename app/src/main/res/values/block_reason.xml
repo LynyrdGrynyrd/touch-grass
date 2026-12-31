@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="block_app_title" translatable="false">%s is blocked</string>
+    <string name="block_app_title">%s is blocked</string>
     <string name="block_puck" translatable="false">%1$s · Tap %2$s to end</string>
     <string name="block_untimed" translatable="false">%s · Until unlocked</string>
     <string name="block_still_active" translatable="false">%s · Still active</string>

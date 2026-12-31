@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS는 어떤 앱이 화면 앞에 있는지 정확하게 감지하기 위해 이 기능을 사용합니다. 일부 기기(Pixel 등)에서는 최근 앱 화면에서 돌아올 때 기본 감지 방식이 작동하지 않아 필요합니다. TOUCH GRASS는 화면 내용이나 사용자 데이터를 읽지 않습니다.</string>
+    <string name="accessibility_service_description">TOUCH GRASS는 어떤 앱이 화면 앞에 있는지 정확하게 감지하기 위해 이 기능을 사용합니다. 일부 기기(Pixel 등)에서는 최근 앱 화면에서 돌아올 때 기본 감지 방식이 작동하지 않아 필요합니다. TOUCH GRASS는 어떤 앱 창이 열려 있는지 확인합니다. 브라우저에서는 차단된 사이트를 찾기 위해 주소창도 읽습니다. 이 정보를 저장하거나 전송하는 일은 절대 없습니다.</string>
     <string name="widget_description">홈 화면에서 TOUCH GRASS 모드를 빠르게 켜세요</string>
     <string name="common_cant_mix_block_and_allow">\'차단\'과 \'허용만\'은 함께 쓸 수 없습니다. 먼저 켜져 있는 모드를 끄세요.</string>
     <string name="common_more_information">자세한 정보</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">일정이 제시간에 시작되도록.</string>
     <string name="onb_kitchen_tag">주방 태그</string>
     <string name="onb_let_it_work">작동하게 두기</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass가 차단된 앱을 가리는 대신 즉시 종료할 수 있게 합니다. Touch Grass는 어떤 앱이 앞에 있는지만 읽으며, 화면 내용은 절대 읽지 않습니다.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass가 차단된 앱을 가리는 대신 즉시 종료할 수 있게 합니다. Touch Grass는 어떤 앱 창이 열려 있는지 확인합니다. 브라우저에서는 차단된 사이트를 찾기 위해 주소창도 읽습니다. 이 정보를 저장하거나 전송하는 일은 절대 없습니다.</string>
     <string name="onb_lock">잠금</string>
     <string name="onb_lost_your_tag">태그를 잃어버렸나요?</string>
     <string name="onb_next">다음</string>
-    <string name="onb_nfcguard_needs_to_know_which">Touch Grass가 올바른 앱을 차단하려면 어떤 앱이 앞에 있는지 알아야 합니다. 앱 안의 내용은 전혀 볼 수 없습니다.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass는 어떤 앱이 화면 앞에 있는지 확인해 차단된 앱을 가리는 대신 즉시 종료하기 위해서만 Android 접근성 API를 사용합니다.\n\n화면 내용, 입력한 텍스트, 기타 개인 데이터를 읽거나 기록하거나 전송하는 일은 절대 없습니다 - 이 기기에서도, 다른 어디에서도.</string>
+    <string name="onb_nfcguard_needs_to_know_which">Touch Grass가 올바른 앱을 차단하려면 어떤 앱이 앞에 있는지 알아야 합니다. 사용 기록 접근으로는 앱 안의 내용을 볼 수 없습니다.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass는 선택한 앱과 해당 웹사이트를 차단하기 위해서만 Android 접근성 API를 사용합니다.\n\nTouch Grass는 어떤 앱 창이 열려 있는지 확인합니다. 브라우저에서는 차단된 사이트를 찾기 위해 주소창도 읽습니다. 이 정보를 저장하거나 전송하는 일은 절대 없습니다. 화면의 다른 내용은 읽지 않습니다.</string>
     <string name="onb_notifications">알림</string>
     <string name="onb_open">열기</string>
     <string name="onb_pause_if_unused">미사용 시 일시중지</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">근무 시간</string>
     <string name="onb_you_can_still_get_back">그래도 다시 들어갈 수 있습니다</string>
     <string name="onb_see_it_working">효과를 직접 확인</string>
-    <string name="onb_your_device_has_a_detection">이 기기에는 감지 문제가 있어 이 권한 없이는 차단이 불안정합니다. Touch Grass는 어떤 앱이 앞에 있는지만 읽으며, 화면 내용은 절대 읽지 않습니다.</string>
+    <string name="onb_your_device_has_a_detection">이 기기에는 감지 문제가 있어 이 권한 없이는 차단이 불안정합니다. Touch Grass는 어떤 앱 창이 열려 있는지 확인합니다. 브라우저에서는 차단된 사이트를 찾기 위해 주소창도 읽습니다. 이 정보를 저장하거나 전송하는 일은 절대 없습니다.</string>
     <string name="onb_your_phone_gives_no_way">이 휴대폰에서는 이 목록을 읽을 수 없어 적용됐는지 여기서 보여줄 수 없습니다.</string>
     <string name="onb_your_phone_keeps_a_list">휴대폰에는 스스로 시작할 수 있는 앱 목록이 있습니다. Touch Grass는 기본적으로 이 목록에 없어 휴대폰이 앱을 종료할 수 있습니다. 그러면 일정이 늦게 시작되고 재부팅 후에는 차단이 멈춥니다.</string>
     <string name="safety_challenge_failed">테스트 실패</string>
@@ -368,6 +368,7 @@
     </plurals>
     <string name="notif_channel_name">TOUCH GRASS 서비스</string>
     <string name="notif_channel_description">TOUCH GRASS가 계속 실행되도록 유지합니다</string>
+    <string name="block_app_title">%s 차단됨</string>
     <string name="overlay_blocked">차단됨</string>
     <string name="widget_no_modes">모드 없음</string>
     <string name="widget_create_mode">앱에서 모드를 만드세요</string>

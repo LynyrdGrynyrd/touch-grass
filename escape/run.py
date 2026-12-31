@@ -58,6 +58,7 @@ class Device:
         self.clips = False
         self.sites = None
         self.restarts = 0
+        self.unblocked = 0  # How often focus was on and the first app opened wasn't blocked.
         self.api = int(self.sh("getprop ro.build.version.sdk"))
 
     def run(self, *args, stdin=None, timeout=60, check=True, binary=False):
@@ -332,7 +333,15 @@ class TouchGrass:
         self.device.home()
         time.sleep(1)
         self.device.start(BLOCKED)
-        self.device.wait("a first block", self.blocking, timeout=20)
+        try:
+            self.device.wait("a first block", self.blocking, timeout=20)
+        except RigError:
+            # The app was open for 20 s with focus on. Keep what shows why, and count it.
+            self.device.unblocked += 1
+            name = f"no-first-block-{self.device.unblocked}"
+            (self.device.out / f"{name}.png").write_bytes(self.device.run("exec-out", "screencap", "-p", binary=True))
+            self.explain(name)
+            raise
         time.sleep(2)
 
     def blocking(self):
@@ -826,7 +835,8 @@ class Rig:
         run = timeline.blocked(BLOCKED)
         if not self.focused:
             self.places[key] = timeline.places(BLOCKED)
-        run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG)
+        # Clips are filmed without a control, and nothing is judged by them.
+        run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG) if key in self.places else None
         run["service"] = timeline.service
         run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
             else any(frame.blocked >= SHOWING for frame in timeline.frames)
@@ -989,13 +999,14 @@ def main():
     keys, outcomes = GROUPS[args.group], {}
     if args.clips:
         device.clips = rig.focused = True
-        rig.load()
+        if attempt(rig.load):
+            rig.load()
         for key in keys:
             rig.play(key, "clip")
         return
     for focused in (False, True):
         rig.focused = focused
-        failed = attempt(rig.load)
+        failed = attempt(rig.load) and attempt(rig.load)
         if failed:
             # Keep an earlier error. It's the more telling one.
             outcomes = {key: outcomes[key] if isinstance(outcomes.get(key), RigError) else failed for key in keys}
@@ -1011,7 +1022,7 @@ def main():
         if isinstance(outcome, RigError) else rig.result(key, *outcome)
         for key, outcome in outcomes.items()]
     for result in results:
-        result["android_restarts"] = device.restarts
+        result["android_restarts"], result["first_blocks_missed"] = device.restarts, device.unblocked
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
     (args.out / f"{args.build}-{args.image}-{args.group}{variant}.json").write_text(json.dumps(results, indent=1))
     for result in results:

@@ -52,6 +52,9 @@ def main():
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
+        if result["first_blocks_missed"]:
+            print(f"\nWith focus on, the first app opened wasn't blocked within 20 s, {result['first_blocks_missed']} "
+                  f"times during {result['build']} {result['route']} and its group on {result['image']}.")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")
 

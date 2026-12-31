@@ -154,7 +154,8 @@ jobs:
 
   cost:
     name: Cost on API ${{ matrix.api }}
-    needs: [build, lead]
+    needs: [build, time]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -184,7 +185,8 @@ jobs:
 
   clips:
     name: Clips of ${{ matrix.build }}
-    needs: [build, lead]
+    needs: [build, time]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:

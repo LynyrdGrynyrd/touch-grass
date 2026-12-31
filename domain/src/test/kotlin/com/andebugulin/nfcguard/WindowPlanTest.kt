@@ -258,7 +258,7 @@ class WindowPlanTest {
         val pip = Box(600, 1500, 960, 1700)
         val plan = plan(window(1, "notes", screen, 1, focused = true), window(2, "video", pip, 2, pip = true))
         assertEquals(listOf(2), plan.dismiss)
-        assertEquals(listOf(Cover(2, "video", 0, listOf(pip))), plan.covers)
+        assertEquals(listOf(Cover(2, "video", 0, listOf(pip), pip = true)), plan.covers)
         assertNull(plan.home)
     }
 

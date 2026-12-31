@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 26 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 28 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |

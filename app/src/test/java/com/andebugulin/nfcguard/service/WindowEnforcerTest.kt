@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
@@ -30,6 +32,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -123,6 +126,18 @@ class WindowEnforcerTest {
         val gone = requireNotNull(look(openWindow(2, screen)))
         assertTrue(gone.blocked.isEmpty() && !gone.otherApp)
         assertTrue(covers().isEmpty())
+    }
+
+    /** Our own screen can take seconds to start, and a cover left up meanwhile hides the home screen. */
+    @Test fun `a cover goes at once, even if the main thread is busy next`() {
+        opened(1, social)
+        opened(2, home)
+        look(openWindow(1, screen))
+        main.idle()
+        val cover = covers().single()
+        assertTrue(cover.isAttachedToWindow)
+        look(openWindow(2, screen))
+        assertFalse(cover.isAttachedToWindow)
     }
 
     /** Android drops the window from its list first, and then slides it down for 225 ms. */
@@ -305,7 +320,7 @@ class WindowEnforcerTest {
                 if (refuse) throw WindowManager.BadTokenException()
                 added += view
             }
-            override fun removeView(view: View) {
+            override fun removeViewImmediate(view: View) {
                 added -= view
             }
         }
@@ -489,6 +504,18 @@ class WindowEnforcerTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(500))
         assertFalse(requireNotNull(look(*windows)).otherApp)
         assertEquals(setOf(home), inView)
+    }
+
+    @Test fun `picture-in-picture only ever gets the lock`() {
+        opened(3, social)
+        // The window is already in that mode before it starts to shrink.
+        look(openWindow(3, screen, pip = true, root = rootOf(social)))
+        val cover = covers().single()
+        main.idleFor(Duration.ofSeconds(1))
+        assertTrue(cover.panels().isEmpty())
+        val drawn = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+        cover.draw(Canvas(drawn))
+        assertNotEquals("the lock", drawn.getPixel(5, 5), drawn.getPixel(200, 400))
     }
 
     /** An app that turns into picture-in-picture when it is sent Home, as Android 17 lists it. */

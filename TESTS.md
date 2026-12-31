@@ -18,10 +18,11 @@ Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 
 
 ## Escape rig
 
-The [escape rig](.github/workflows/escape.yml) times how long a blocked app stays usable when someone tries to get around the blocker: reopening it, Recents, split screen, pop-up windows, chat heads, bubbles, picture-in-picture, the website version, clock changes, a restart and an app update. It also checks that allowed apps and calls still open. It compares the current branch with an older commit on emulators from Android 8 to 17. The job summary has the table. Each results artifact has the JSON, the raw frame log and a sheet of frames per run.
+The [escape rig](.github/workflows/escape.yml) times how long a blocked app stays usable when someone tries to get around the blocker: reopening it, Recents, split screen, pop-up windows, chat heads, bubbles, picture-in-picture, the website version, clock changes, a restart, an app update and Touch Grass's own screen just opening. It also checks that allowed apps and calls still open. It compares the current branch with an older commit on emulators from Android 8 to 17, some routes with the release build as well, in a table of their own. The job summary has the table. Each results artifact has the JSON, the raw frame log and a sheet of frames per run.
 
 - `held` means that the longest use was at most 500 ms in every run, counting the upper end of the range. `escaped` means that the lower end was over 500 ms in at least one run. Anything between is `unclear`.
 - `broke_allowed` means that the time held but an allowed app didn't stay usable, or a cover stayed up after the blocked app had gone, or a cover hid something else for over 500 ms. The rig knows where the blocked app sat from the run with focus off, and when it was open from the app's own log.
+- Nobody can use an app behind the navigation bar, so what shows there doesn't count. A separate column has the time with that strip included.
 - `not_offered` means that this version of Android doesn't have what the route needs.
 - `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker.
 

@@ -50,9 +50,10 @@ def value_at(changes, at):
 
 
 class Frame:
-    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other):
+    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip):
         self.stamp, self.arrival, self.run = stamp, arrival, run
         self.blocked, self.phase, self.allowed, self.other = blocked, phase, allowed, other
+        self.strip = strip  # The blocked app's share with what shows behind the navigation bar.
 
     @property
     def complete(self):
@@ -68,12 +69,15 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "FMSTXWAC"}
+        rows = {kind: [] for kind in "BFMSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
         self.frames = [Frame(*map(int, row.split(","))) for row in rows["F"]]
-        self.cells = [(int(at), int(cover, 16), int(blocked, 16))
+        # Nobody can use what lies behind the navigation bar, so its rows are left out.
+        bar, _ = map(int, rows["B"][0].split(",")) if rows["B"] else (ROWS, 0)
+        above = SCREEN >> COLUMNS * (ROWS - bar) << COLUMNS * (ROWS - bar)
+        self.cells = [(int(at), int(cover, 16) & above, int(blocked, 16) & above)
                       for at, cover, blocked in (row.split(",") for row in rows["M"])]
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
@@ -179,11 +183,12 @@ class Timeline:
 
     def blocked(self, app):
         """Usable: showing, or taking touches."""
-        seen, touched = self.visible(lambda f: f.blocked), self.touched(app)
+        seen, strip, touched = self.visible(lambda f: f.blocked), self.visible(lambda f: f.strip), self.touched(app)
         shown, taken = (merged(clipped(spans, self.start, self.end)) for spans in (seen[0], touched[0]))
         lower = merged(shown + taken)
         top = max(lower, key=lambda span: span[1] - span[0], default=[0, 0])
         upper = merged(clipped(seen[1] + touched[1], self.start, self.end))
+        with_strip = [merged(clipped(a + b, self.start, self.end)) for a, b in zip(strip, touched)]
         with_still = merged(clipped(self.visible(lambda f: f.blocked, still=True)[1], self.start, self.end))
         steps = [b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
                  if a.blocked >= SHOWING and b.blocked >= SHOWING and self.start <= a.stamp <= self.end]
@@ -191,6 +196,8 @@ class Timeline:
         compared, missed = self.checks()
         return {
             "longest_ms": longest(lower), "longest_upper_ms": max(longest(upper), self.unknown_ms()),
+            # The same with what shows behind the navigation bar, where nobody can use it.
+            "strip_ms": longest(with_strip[0]), "strip_upper_ms": max(longest(with_strip[1]), self.unknown_ms()),
             "total_ms": sum(b - a for a, b in lower), "total_upper_ms": sum(b - a for a, b in upper),
             "window_ms": self.end - self.start,
             "sample_ms": round(median(steps)) if steps else None, "sample_max_ms": max(steps, default=None),
@@ -249,8 +256,8 @@ class Timeline:
         """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
 
         That is any part of the cover outside the place where the app sat with focus off, or in this run,
-        since a split can end up elsewhere. While the app's own log says that it isn't open, it is all of it. Touch Grass's own screen has the colour of a
-        cover, so the time in which it is open doesn't count."""
+        since a split can end up elsewhere. While the app's own log says that it isn't open, it is all of it.
+        Touch Grass's own screen has the colour of a cover, so the time in which it is open doesn't count."""
         states, own_screen = self.states(app), self.states(own)
         for at, _, blocked in self.cells:
             # On its way into a window an app can fill the screen for a moment. That isn't its place.

@@ -53,7 +53,7 @@ jobs:
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
         run: |
-          # The key is made here, for these two APKs only, and never leaves this step.
+          # The key is made here, for these APKs only, and never leaves this step.
           key="$RUNNER_TEMP/throwaway.p12"
           trap 'rm -f "$key"' EXIT
           export KEY_PASS="$(openssl rand -hex 24)"
@@ -61,13 +61,15 @@ jobs:
             -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old; do
-            tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/old")
+          for build in new old trace; do
+            tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
             (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
             "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
               --out "apks/$build-release.apk" "$tree/app/build/outputs/apk/release/app-release-unsigned.apk"
           done
           rm -f apks/*.idsig
+          # Turns the short names in a release trace back into ours.
+          cp "$RUNNER_TEMP/trace/app/build/outputs/mapping/release/mapping.txt" apks/trace-release-mapping.txt
           ls -lR apks
       - name: Order the timing jobs
         id: order
@@ -85,10 +87,14 @@ jobs:
 
           escapes = ["reopen", "split", "pip", "floating"]
           others = ["chat_head --allow", "return", "allowed", "website", "clock", "restart", "update"]
+          some = ["29", "34", "37.0"]
           add(["new"], escapes)
-          add(["new-release", "old-release"], ["reopen", "split", "pip"], ["29", "34", "37.0"])
+          add(["new"], ["own_screen"], some)
+          add(["new-release", "old-release"], ["reopen", "split", "pip", "own_screen"], some)
           add(["new"], others)
-          add(["old"], escapes + others)
+          add(["old"], escapes)
+          add(["old"], ["own_screen"], some)
+          add(["old"], others)
           # Whether Android's core also goes down there without Touch Grass.
           jobs.append({"api": "26", "build": "none", "group": "reopen", "repeats": 5})
           print("jobs=" + json.dumps({"include": jobs}))
@@ -100,15 +106,20 @@ jobs:
           retention-days: 3
 
   trace:
-    name: Trace on API ${{ matrix.api }} ${{ matrix.group }}
+    name: Trace on API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
     needs: build
     strategy:
       fail-fast: false
       matrix:
+        build: [trace]
         api: ['26', '29', '34']
         group: [split, reopen]
         include:
-          - {api: '37.0', group: pip, repeats: 5}
+          - {build: trace, api: '37.0', group: pip, repeats: 5}
+          - {build: trace-release, api: '29', group: reopen}
+          - {build: trace-release, api: '34', group: reopen}
+          - {build: trace-release, api: '37.0', group: reopen}
+          - {build: trace-release, api: '37.0', group: pip, repeats: 5}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -123,15 +134,17 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Trace the routes
         run: |
-          python3 -B escape/run.py --serial emulator-5554 --apk apks/trace.apk --build trace --repeats ${{ matrix.repeats || 1 }} \
+          mkdir trace
+          ${{ matrix.build == 'trace-release' && 'cp apks/trace-release-mapping.txt trace/mapping.txt' || '' }}
+          python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" --build "${{ matrix.build }}" \
             --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
-            --helpers apks/helpers --out trace
+            --repeats ${{ matrix.repeats || 1 }} --helpers apks/helpers --out trace
           # Tracing slows the app down, so its times are no results.
           sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' trace/*.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trace-${{ matrix.api }}-${{ matrix.group }}
+          name: ${{ matrix.build }}-${{ matrix.api }}-${{ matrix.group }}
           path: trace
           retention-days: 14
 

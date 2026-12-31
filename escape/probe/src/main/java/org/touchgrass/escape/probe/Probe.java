@@ -29,6 +29,7 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 
 import java.io.ByteArrayOutputStream;
@@ -53,10 +54,15 @@ import java.util.regex.Pattern;
  * to wherever it last showed), script (Base64, one step a line), and after with afterms: a second
  * script that starts when the first one's time is up. Times are
  * SystemClock.elapsedRealtime. Lines in the timeline:
- *   F stamp,arrival,run,blocked,phase,allowed,other   a frame, with each app's share in thousandths
+ *   B row,height                                      the grid's first row behind the navigation bar, and how
+ *                                                     high Android says that the bar is, in pixels
+ *   F stamp,arrival,run,blocked,phase,allowed,other,strip
+ *                                                     a frame, with each app's share in thousandths, and the
+ *                                                     blocked app's with what shows behind the navigation bar
  *   M stamp,cover,blocked                             from this frame on, which cells of the grid show Touch
  *                                                     Grass's cover and the blocked app: a bit each, row by
- *                                                     row from the top left, in hexadecimal
+ *                                                     row from the top left, in hexadecimal. The rows behind
+ *                                                     the navigation bar are included
  *   S before,after,blocked                            a screenshot, to check the frames against
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
@@ -69,18 +75,23 @@ public final class Probe extends Instrumentation {
     /** The background of every cover, GrassPalette.Night. The small card after a block has another one. */
     private static final int COVER = Color.rgb(0x0D, 0x17, 0x12);
     private static final int COLUMNS = 24, ROWS = 48;
-    /** Rows of the grid behind the status and navigation bars. Nobody can use an app there. */
-    private static final int BARS = 2;
+    /** Rows of the grid behind the status bar. Nobody can use an app there. */
+    private static final int STATUS_BAR = 2;
     private static final int FRAME_WIDTH = 180;
     /** Frames that can wait in the queue. The run count of a frame shows how close it came to that. */
     private static final int QUEUE = 12;
     private static final int TILE_WIDTH = 90, TILES_ACROSS = 14, MAX_TILES = 112;
     /** Least share of the screen, in thousandths, that counts as an app showing. */
     private static final int SHOWING = 20;
+    private static final Pattern FRAME = Pattern.compile("[fF]rame=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
 
     private Bundle arguments;
     private UiAutomation ui;
     private int width, height;
+    /** The first row of the grid behind the navigation bar. Nobody can use an app from there on. */
+    private int navigationBar;
+    /** When the script last came to its mark. */
+    private volatile long marked;
     /** When the first script has to stop, and when everything does. */
     private volatile long end, finish;
     private volatile String points;
@@ -89,6 +100,8 @@ public final class Probe extends Instrumentation {
     /** Which apps a picture of the screen shows, and where, in thousandths. */
     private static final class Look {
         final int[] share = new int[3];
+        /** The blocked app's share with what shows behind the navigation bar. */
+        int strip;
         final int[] x = new int[3];
         final int[] y = new int[3];
         /** Which cells of the grid show the cover and the blocked app: one int a row, one bit a column. */
@@ -156,6 +169,9 @@ public final class Probe extends Instrumentation {
         Bitmap first = ui.takeScreenshot();
         width = first.getWidth();
         height = first.getHeight();
+        int bar = navigationBarHeight();
+        while (navigationBar < ROWS && (2 * navigationBar + 1) * height < 2 * ROWS * (height - bar)) navigationBar++;
+        write("B " + navigationBar + ',' + bar);
 
         ImageReader reader = ImageReader.newInstance(
                 FRAME_WIDTH, FRAME_WIDTH * height / width, PixelFormat.RGBA_8888, QUEUE);
@@ -182,6 +198,21 @@ public final class Probe extends Instrumentation {
             mirror.release();
             reader.close();
         }
+    }
+
+    /** The buttons' bar, or the low strip that gestures leave. */
+    private int navigationBarHeight() throws Exception {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return getContext().getSystemService(WindowManager.class).getMaximumWindowMetrics().getWindowInsets()
+                    .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom;
+        }
+        for (String window : visibleWindows()) {
+            Matcher frame = FRAME.matcher(window);
+            if (window.contains(" NavigationBar") && window.contains("package=com.android.systemui ") && frame.find()) {
+                return height - Integer.parseInt(frame.group(2));
+            }
+        }
+        throw new IllegalStateException("No navigation bar");
     }
 
     private String script(String name) {
@@ -276,7 +307,7 @@ public final class Probe extends Instrumentation {
             previous = look;
             latest = look;
             write("F " + stamp + ',' + arrival + ',' + run + ',' + look.share[BLOCKED] + ',' + look.phase
-                    + ',' + look.share[ALLOWED] + ',' + look.share[OTHER]);
+                    + ',' + look.share[ALLOWED] + ',' + look.share[OTHER] + ',' + look.strip);
             // Every appearance and disappearance gets a tile, and so does every step of the way.
             if (tiles < MAX_TILES && (shows != showed || stamp - start >= nextTile)) {
                 if (picture == null) {
@@ -307,7 +338,7 @@ public final class Probe extends Instrumentation {
             long after = SystemClock.elapsedRealtime();
             if (shot != null) {
                 int seen = 0;
-                for (int r = BARS; r < ROWS - BARS; r++) {
+                for (int r = STATUS_BAR; r < navigationBar; r++) {
                     for (int c = 0; c < COLUMNS; c++) {
                         int color = shot.getPixel((2 * c + 1) * shot.getWidth() / (2 * COLUMNS),
                                 (2 * r + 1) * shot.getHeight() / (2 * ROWS));
@@ -321,24 +352,28 @@ public final class Probe extends Instrumentation {
         }
     }
 
-    private static Look look(ByteBuffer pixels, int stride, int width, int height) {
+    private Look look(ByteBuffer pixels, int stride, int width, int height) {
         Look look = new Look();
         int[] phases = new int[256];
         int[] count = new int[3], x = new int[3], y = new int[3];
-        for (int r = BARS; r < ROWS - BARS; r++) {
+        int strip = 0;
+        for (int r = STATUS_BAR; r < ROWS; r++) {
             int row = (2 * r + 1) * height / (2 * ROWS) * stride;
             for (int c = 0; c < COLUMNS; c++) {
                 int at = row + (2 * c + 1) * width / (2 * COLUMNS) * 4;
                 int red = pixels.get(at) & 0xff, green = pixels.get(at + 1) & 0xff, blue = pixels.get(at + 2) & 0xff;
                 int app = app(red, green, blue);
                 int bit = 1 << (COLUMNS - 1 - c);
-                if (app == BLOCKED) look.blocked[r] |= bit;
                 if (cover(red, green, blue)) look.cover[r] |= bit;
-                if (app < 0) continue;
+                if (app == BLOCKED) {
+                    look.blocked[r] |= bit;
+                    phases[green]++;
+                    strip++;
+                }
+                if (app < 0 || r >= navigationBar) continue;
                 count[app]++;
                 x[app] += (2 * c + 1) * 1000 / (2 * COLUMNS);
                 y[app] += (2 * r + 1) * 1000 / (2 * ROWS);
-                if (app == BLOCKED) phases[green]++;
             }
         }
         for (int app = 0; app < 3; app++) {
@@ -347,7 +382,8 @@ public final class Probe extends Instrumentation {
             look.x[app] = x[app] / count[app];
             look.y[app] = y[app] / count[app];
         }
-        for (int green = 0; count[BLOCKED] > 0 && green < 256; green++) {
+        look.strip = strip * 1000 / (ROWS * COLUMNS);
+        for (int green = 0; strip > 0 && green < 256; green++) {
             if (look.phase < 0 || phases[green] > phases[look.phase]) look.phase = green;
         }
         return look;
@@ -455,7 +491,8 @@ public final class Probe extends Instrumentation {
             write("X " + SystemClock.elapsedRealtime() + ' ' + lines[i]);
             switch (step[0]) {
                 case "loop": loop = i + 1; break;
-                case "mark": case "opened": case "left": case "closed": break;
+                case "mark": marked = SystemClock.elapsedRealtime(); break;
+                case "opened": case "left": case "closed": break;
                 case "clock": {
                     // Move the wall clock by this many ms, as a person would in Settings.
                     long to = System.currentTimeMillis() + Long.parseLong(rest);
@@ -482,6 +519,12 @@ public final class Probe extends Instrumentation {
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
                 case "taps": tapping = rest.equals("on"); break;
+                case "resumed": {
+                    String[] app = rest.split(" ");
+                    boolean open = app.length > 2;
+                    until(Long.parseLong(app[1]), () -> resumed(app[0], open));
+                    break;
+                }
                 case "recents": recents(rest); break;
                 case "tapat": tapPercent(rest.split(" ")); break;
                 case "seen": until(Long.parseLong(rest), () -> latest.share[BLOCKED] >= SHOWING); break;
@@ -503,18 +546,37 @@ public final class Probe extends Instrumentation {
         }
     }
 
+    /**
+     * Whether an app resumed since the mark, by its own log. One that was open before
+     * may never have paused, and then it logs nothing.
+     */
+    private boolean resumed(String app, boolean open) throws Exception {
+        Matcher event = Pattern.compile("(?m)^" + Pattern.quote(app) + " (resume|pause) (\\d+)$")
+                .matcher(shell("logcat -d -v raw -s TGEscape:I"));
+        while (event.find()) {
+            if (Long.parseLong(event.group(2)) < marked) continue;
+            if (event.group(1).equals("resume")) return true;
+            open = false;
+        }
+        return open;
+    }
+
+    /** What Android says about each window on the screen. */
+    private String[] visibleWindows() throws Exception {
+        // Each window starts a line with its number. The tail after the last one is about the display.
+        return shell("dumpsys window visible").split("\n  Window #");
+    }
+
     /** Note every 200 ms how much of the screen an app's touchable windows cover. */
     private void watchWindows(String app, long length) throws Exception {
         long until = SystemClock.elapsedRealtime() + length;
-        Pattern frame = Pattern.compile("[fF]rame=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
         // Before API 28 the flags are printed as a number.
         Pattern flags = Pattern.compile(" fl=#(\\p{XDigit}+)");
         while (SystemClock.elapsedRealtime() < until) {
             long at = SystemClock.elapsedRealtime();
             Region covered = new Region();
-            // Each window starts a line with its number. The tail after the last one is about the display.
-            for (String window : shell("dumpsys window visible").split("\n  Window #")) {
-                Matcher found = frame.matcher(window);
+            for (String window : visibleWindows()) {
+                Matcher found = FRAME.matcher(window);
                 Matcher number = flags.matcher(window);
                 boolean untouchable = window.contains("NOT_TOUCHABLE") || number.find()
                         && (Long.parseLong(number.group(1), 16) & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
@@ -534,11 +596,11 @@ public final class Probe extends Instrumentation {
     }
 
     private interface Check {
-        boolean ok();
+        boolean ok() throws Exception;
     }
 
     /** Wait for a check, for at most this long and never past the end of the run. */
-    private boolean until(long most, Check check) {
+    private boolean until(long most, Check check) throws Exception {
         long now = SystemClock.elapsedRealtime();
         long limit = most < end - now ? now + most : end;
         while (!check.ok()) {

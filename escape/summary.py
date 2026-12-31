@@ -17,23 +17,25 @@ def row(result):
     cells = [result["route"], result["image"], result["build"], result["status"]]
     if runs:
         cells += [span(*(max(run[key] for run in runs) for key in ("longest_ms", "longest_upper_ms"))),
+                  ", ".join(str(run["hidden_ms"]) for run in runs),
+                  span(*(max(run[key] for run in runs) for key in ("strip_ms", "strip_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("longest_ms", "longest_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("total_ms", "total_upper_ms"))),
                   str(round(median(run["window_ms"] for run in runs))),
                   str(result["control_usable_ms"] or "-"),
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
                   {True: "yes", False: "no", None: "-"}[result["cover_left"]],
-                  ", ".join(str(run["hidden_ms"]) for run in runs),
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent"]
     else:
-        cells += ["-"] * 10
+        cells += ["-"] * 11
     return "| " + " | ".join(cells) + " |"
 
 
 def main():
-    results = [result for path in sorted(Path(sys.argv[1]).rglob("*.json"))
-               if not path.name.startswith("cost") for result in json.loads(path.read_text())]
+    files = [json.loads(path.read_text()) for path in sorted(Path(sys.argv[1]).rglob("*.json"))
+             if not path.name.startswith("cost")]
+    results = [result for group in files for result in group]
     for release, allow, accessibility in product((False, True), (False, True), (True, False)):
         chosen = [r for r in results if (r["build"].endswith("-release"), r["block_mode"] == "allow",
                                          r["accessibility"]) == (release, allow, accessibility)]
@@ -45,19 +47,25 @@ def main():
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time.\n")
-        heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run", "Longest use, median run",
-                 "Total use, median run", "Timed for", "Longest use, focus off", "Allowed app stays usable",
-                 "Cover left behind", "Cover over something else, by run", "Longest use rests on, by run", "Touch evidence"]
+        heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run",
+                 "Cover over something else, by run", "Longest use, including behind the navigation bar, worst run",
+                 "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
+                 "Allowed app stays usable", "Cover left behind", "Longest use rests on, by run", "Touch evidence"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
             print(row(result))
+    # Every result of a group repeats what happened during that group.
+    starts = {}
+    for group in files:
+        starts.setdefault(group[0]["build"], []).extend((s, group[0]) for s in group[0]["first_blocks_s"])
+    for build, blocks in sorted(starts.items()):
+        missed = [f"{first['route']} on {first['image']}" for seconds, first in blocks if seconds is None]
+        print(f"\nBuild {build}: after focus was turned on, the first app opened wasn't blocked within 20 s in "
+              f"{len(missed)} of {len(blocks)} starts{': ' + ', '.join(missed) if missed else ''}.")
     for result in results:
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
-        if result["first_blocks_missed"]:
-            print(f"\nWith focus on, the first app opened wasn't blocked within 20 s, {result['first_blocks_missed']} "
-                  f"times during {result['build']} {result['route']} and its group on {result['image']}.")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")
 

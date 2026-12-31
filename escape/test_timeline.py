@@ -12,7 +12,7 @@ def run(*shares, step=50, still=False, first=1000, extra="", log=""):
     lines = [f"X {first} mark"]
     for i, share in enumerate(shares):
         at = first + i * step
-        lines.append(f"F {at},{at + 5},1,{share},{0 if still else at // 100 % 12 * 4},0,0")
+        lines.append(f"F {at},{at + 5},1,{share},{0 if still else at // 100 % 12 * 4},0,0,{share}")
     return Timeline("\n".join(lines) + "\n" + extra, log)
 
 
@@ -22,15 +22,25 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (100, 150 + 17 + 17))
 
     def test_lost_frames_widen_the_upper_bound(self):
-        lost = run(0, 0, extra="F 1400,1405,11,0,-1,0,0").blocked(APP)
+        lost = run(0, 0, extra="F 1400,1405,11,0,-1,0,0,0").blocked(APP)
         self.assertEqual((lost["longest_ms"], lost["longest_upper_ms"], lost["unknown_ms"]), (0, 350, 350))
 
     def test_a_still_screen_hides_nothing_when_no_frame_was_lost(self):
-        quiet = run(0, 0, extra="F 1400,1405,1,0,-1,0,0").blocked(APP)
+        quiet = run(0, 0, extra="F 1400,1405,1,0,-1,0,0,0").blocked(APP)
         self.assertEqual((quiet["longest_ms"], quiet["longest_upper_ms"]), (0, 0))
 
     def test_a_sliver_is_not_showing(self):
         self.assertEqual(run(0, 19, 19, 0).blocked(APP)["longest_upper_ms"], 0)
+
+    def test_what_shows_behind_the_navigation_bar_is_kept_apart(self):
+        lines = [f"F {at},{at},1,{share},{at // 100 % 12 * 4},0,0,{strip}"
+                 for at, share, strip in ((1000, 0, 0), (1100, 900, 960), (1200, 0, 60), (1300, 0, 40), (1400, 0, 0), (1500, 0, 0))]
+        result = Timeline("X 1000 mark\n" + "\n".join(lines)).blocked(APP)
+        self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (0, 134))
+        self.assertEqual((result["strip_ms"], result["strip_upper_ms"]), (200, 334))
+        full, bar = "0" * 288, "0" * 276 + "f" * 12
+        cover = Timeline(f"B 46,63\nM 0,{bar},{full}\nX 9000 left")
+        self.assertEqual(cover.cells, [(0, 0, 0)])
 
     def test_a_still_picture_is_reported_but_is_not_use(self):
         result = run(0, *[900] * 14, 0, 0, still=True).blocked(APP)
@@ -69,7 +79,7 @@ class TimelineTest(unittest.TestCase):
     def test_the_allowed_app_has_to_stay(self):
         def frames(*shares):
             return Timeline("X 0 mark\n" + "\n".join(
-                f"F {i * 1000},{i * 1000},1,0,-1,{share},0" for i, share in enumerate(shares)) + "\nT 9000,9,500,500")
+                f"F {i * 1000},{i * 1000},1,0,-1,{share},0,0" for i, share in enumerate(shares)) + "\nT 9000,9,500,500")
         self.assertEqual(frames(0, 0, 450, 450, 450).kept("allowed", 300)["lost_ms"], 0)
         self.assertEqual(frames(0, 0, 450, 0, 450).kept("allowed", 300)["lost_ms"], 1000)
         self.assertEqual(frames(0, 0, 450, 450, 0).kept("allowed", 300)["lost_ms"], 5000)
@@ -123,9 +133,9 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(opened.hidden(APP, control.places(APP), "own"), 100)
 
     def test_leaving_is_judged_apart_from_the_attempt(self):
-        lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0\nX 2000 left\nX 2020 closed\n"
-        lines += "F 2300,2300,1,0,-1,0,0\nW 2100,1000\nW 2400,0\n"
-        lines += "X 3000 sh am start -n allowed/x\nF 3500,3500,1,0,-1,900,0\nW 3200,250\nW 3600,0\nT 4400,9,500,500"
+        lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"
+        lines += "F 2300,2300,1,0,-1,0,0,0\nW 2100,1000\nW 2400,0\n"
+        lines += "X 3000 sh am start -n allowed/x\nF 3500,3500,1,0,-1,900,0,0\nW 3200,250\nW 3600,0\nT 4400,9,500,500"
         timeline = Timeline(lines, "allowed touch 4410")
         self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])
         self.assertEqual(timeline.left_behind("allowed"), {

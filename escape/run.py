@@ -20,6 +20,7 @@ from timeline import LIMIT_MS, SHOWING, Timeline
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
 DETECTOR = f"{TG}/{CODE}.service.ForegroundDetectorService"
+MAIN = f"{CODE}.ui.MainActivity"
 PROBE = "org.touchgrass.escape.probe"
 BLOCKED = "org.touchgrass.escape.blocked"
 ALLOWED = "org.touchgrass.escape.allowed"
@@ -59,7 +60,8 @@ class Device:
         self.clips = False
         self.sites = None
         self.restarts = 0
-        self.unblocked = 0  # How often focus was on and the first app opened wasn't blocked.
+        # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
+        self.first_blocks = []
         self.api = int(self.sh("getprop ro.build.version.sdk"))
 
     def run(self, *args, stdin=None, timeout=60, check=True, binary=False):
@@ -298,8 +300,10 @@ class TouchGrass:
         dump = self.device.sh(f"dumpsys activity services {TG}")
         return set(re.findall(r"ServiceRecord\{.*?/\S*?\.(\w+)[} ]", dump))
 
-    def load(self, state):
-        """Replace the saved state and start the app. Nothing of the last run survives."""
+    def load(self, state, screen=True):
+        """Replace the saved state and start the app. Nothing of the last run survives.
+
+        Without its screen, only the accessibility service starts the app."""
         device = self.device
         device.sh(f"am force-stop {TG}")
         device.sh("settings delete secure enabled_accessibility_services")
@@ -317,7 +321,8 @@ class TouchGrass:
                       "&& set -- $(ls -Zd .) && chcon -R $1 shared_prefs'", stdin=prefs)
         if self.accessibility:
             self.connect()
-        device.start(TG, screen=f"{CODE}.ui.MainActivity")
+        if screen:
+            device.start(TG, screen=MAIN)
         if state.get("activeModes"):
             device.wait("the blocker service", lambda: "BlockerService" in self.services())
 
@@ -343,7 +348,7 @@ class TouchGrass:
             self.device.sh(f"dumpsys activity services {TG}", check=False),
             self.device.sh("dumpsys accessibility", check=False)[:20_000],
             self.device.sh("logcat -d -b crash -t 200", check=False),
-            self.device.sh("logcat -d -t 2500", check=False)]))
+            self.device.sh("logcat -d", check=False)]))
 
     def ready(self):
         """Accessibility is as this run claims it is."""
@@ -356,15 +361,19 @@ class TouchGrass:
         self.device.home()
         time.sleep(1)
         self.device.start(BLOCKED)
-        try:
-            self.device.wait("a first block", self.blocking, timeout=20)
-        except RigError:
-            # The app was open for 20 s with focus on. Keep what shows why, and count it.
-            self.device.unblocked += 1
-            name = f"no-first-block-{self.device.unblocked}"
-            (self.device.out / f"{name}.png").write_bytes(self.device.run("exec-out", "screencap", "-p", binary=True))
-            self.explain(name)
-            raise
+        began, name = time.monotonic(), f"first-block-{len(self.device.first_blocks) + 1}"
+        while not self.blocking():
+            waited = time.monotonic() - began
+            if waited > 3:
+                # Something is wrong. Keep what shows why.
+                (self.device.out / f"{name}-late-{waited:04.1f}s.png").write_bytes(
+                    self.device.run("exec-out", "screencap", "-p", binary=True))
+            if waited > 20:
+                self.device.first_blocks.append(None)
+                self.explain(f"{name}-missed")
+                raise RigError("With focus on, the first app opened wasn't blocked within 20 s")
+            time.sleep(0.3)
+        self.device.first_blocks.append(round(time.monotonic() - began, 1))
         time.sleep(2)
 
     def blocking(self):
@@ -402,7 +411,7 @@ def quick_reopen(rig, name):
 def split(blocked_first):
     def play(rig, name):
         """Blocked and allowed app side by side. The way in differs by Android version."""
-        device = rig.device
+        device, resumed = rig.device, f"resumed {ALLOWED} 2200 open"
         if device.api <= 28:
             # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
             device.start(BLOCKED)
@@ -421,7 +430,10 @@ def split(blocked_first):
             if blocked_first:
                 script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
                           f"sh am start --windowingMode 4 -n {ALLOWED}/{SCREEN}"]
+                resumed = f"resumed {ALLOWED} 2200"
             else:
+                # On Android 10 an app that was still running kept the whole screen.
+                device.sh(f"am force-stop {ALLOWED}")
                 device.start(ALLOWED, "--windowingMode 3")
                 time.sleep(2)
                 script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
@@ -433,9 +445,9 @@ def split(blocked_first):
             move = "moveToSideStage" if device.api <= 32 else "splitscreen moveToSideStage"
             shell = "wm shell" if device.api >= 35 else "dumpsys activity service SystemUIService WMShell"
             script = [f"sh {shell} {move} {device.task(BLOCKED)} {0 if blocked_first else 1}"]
-        # Tap the lower half once it's filled. In between it may show the home screen and its date widget.
-        return device.probe(name, 12_000, ["wait 500", "mark", *script, "wait 800", "tapping 12,25|12,62"],
-                            taps="12,25")
+        # Until the allowed app is there, or 3 s have gone, a tap could open something on the home screen.
+        return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
+                            taps="12,25|12,62")
     return play
 
 
@@ -493,22 +505,30 @@ def pip_before_focus(rig, name):
         probe.join()
     if isinstance(result[0], Exception):
         raise result[0]
-    shown = own_screen(device)
-    result[0].log += shown
-    with (device.out / f"{name}.txt").open("a") as record:
-        record.writelines(f"{app} {event} {at}\n" for app, event, at in shown)
+    add_own_screen(device, name, result[0])
     return result[0]
 
 
-def own_screen(device):
-    """When Touch Grass's own screen came to the front and left it, from Android's event log."""
-    dump = device.sh("logcat -d -b main -b events -v epoch | "
-                     f"grep -E 'TGEscape: rig mark |_on_(resume|paused)_called.*{CODE}.ui.MainActivity'")
-    # The mark holds the time since boot, and its line the wall clock.
-    wall, up = re.search(r"^ *(\d+\.\d+) .*rig mark (\d+)", dump, re.M).groups()
-    ahead = float(wall) * 1000 - int(up)
-    return [(TG, {"resume": "resume", "paused": "stop"}[event], round(float(at) * 1000 - ahead))
-            for at, event in re.findall(r"^ *(\d+\.\d+) .*_on_(resume|paused)_called", dump, re.M)]
+def add_own_screen(device, name, timeline):
+    """Note when Touch Grass's own screen came to the front and left it, from Android's event log."""
+    dump = device.sh(f"logcat -d -b events -v epoch | grep -E '_on_(resume|paused)_called.*{MAIN}'")
+    up, wall = device.clocks()
+    shown = [(TG, {"resume": "resume", "paused": "stop"}[event], round(float(at) * 1000 - wall + up))
+             for at, event in re.findall(r"^ *(\d+\.\d+) .*_on_(resume|paused)_called", dump, re.M)]
+    timeline.log += shown
+    with (device.out / f"{name}.txt").open("a") as record:
+        record.writelines(f"{app} {event} {at}\n" for app, event, at in shown)
+
+
+def own_screen(rig, name):
+    """Touch Grass's own screen, for the first time since its process started, and the blocked app soon after."""
+    delay = (200, 600, 1500)[(rig.turn - 1) % 3] if rig.focused else 600
+    rig.app.load(session(rig.allow, active=rig.focused), screen=False)
+    # No taps until Touch Grass's screen, which has buttons, is out of the way.
+    timeline = rig.device.probe(name, 12_000, [
+        "taps off", "wait 500", f"sh am start -n {TG}/{MAIN}", f"wait {delay}", "mark", OPEN, "seen 3000", "taps on"])
+    add_own_screen(rig.device, name, timeline)
+    return timeline
 
 
 def recents_return(rig, name):
@@ -774,6 +794,9 @@ ROUTES = {
     "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
     "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
                               note=PIP + " Timed from the blocker service starting, which includes its start-up."),
+    "own_screen": Route(own_screen, own_state=True,
+                        note="Opened 200, 600 and 1500 ms after Touch Grass's own screen, by run. That was its first "
+                             "opening in a process started some seconds before."),
     "recents_return": Route(recents_return),
     "recents_live": Route(recents_live("button"), touch=False, note=LIVE),
     "recents_live_gesture": Route(recents_live("swipe"), touch=False, note=LIVE),
@@ -799,6 +822,7 @@ GROUPS = {
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
     "chat_head": ["chat_head"],
+    "own_screen": ["own_screen"],
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
     "website": ["website"],
@@ -1046,7 +1070,7 @@ def main():
         if isinstance(outcome, RigError) else rig.result(key, *outcome)
         for key, outcome in outcomes.items()]
     for result in results:
-        result["android_restarts"], result["first_blocks_missed"] = device.restarts, device.unblocked
+        result["android_restarts"], result["first_blocks_s"] = device.restarts, device.first_blocks
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
     (args.out / f"{args.build}-{args.image}-{args.group}{variant}.json").write_text(json.dumps(results, indent=1))
     for result in results:

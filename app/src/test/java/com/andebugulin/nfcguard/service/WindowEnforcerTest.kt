@@ -4,12 +4,16 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.AnimationUtils
+import android.view.animation.Transformation
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.children
@@ -28,6 +32,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -59,6 +64,7 @@ class WindowEnforcerTest {
     private val notes = "example.notes"
     private val home = "example.home"
     private var visiting: String? = null
+    private var inView: Set<String>? = null
     private var chosen = emptySet<String>()
     private var checks = 0
 
@@ -84,7 +90,7 @@ class WindowEnforcerTest {
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
         return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked,
-            visiting = { visiting }, reason = { null })
+            visiting = { inView = it; visiting }, reason = { null })
     }
 
     private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
@@ -120,6 +126,33 @@ class WindowEnforcerTest {
         val gone = requireNotNull(look(openWindow(2, screen)))
         assertTrue(gone.blocked.isEmpty() && !gone.otherApp)
         assertTrue(covers().isEmpty())
+    }
+
+    /** Our own screen can take seconds to start, and a cover left up meanwhile hides the home screen. */
+    @Test fun `a cover goes at once, even if the main thread is busy next`() {
+        opened(1, social)
+        opened(2, home)
+        look(openWindow(1, screen))
+        main.idle()
+        val cover = covers().single()
+        assertTrue(cover.isAttachedToWindow)
+        look(openWindow(2, screen))
+        assertFalse(cover.isAttachedToWindow)
+    }
+
+    /** Android drops the window from its list first, and then slides it down for 225 ms. */
+    @Test fun `the full cover fades only after the app has slid away`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        val style = (covers().single().layoutParams as WindowManager.LayoutParams).windowAnimations
+        val attributes = app.obtainStyledAttributes(style, intArrayOf(android.R.attr.windowExitAnimation))
+        val exit = AnimationUtils.loadAnimation(app, attributes.getResourceId(0, 0))
+        attributes.recycle()
+        fun alpha(at: Long) = Transformation().also { exit.getTransformation(at, it) }.alpha
+        exit.startTime = 0
+        assertEquals(1f, alpha(0))
+        assertEquals(1f, alpha(225))
+        assertEquals(0f, alpha(350))
     }
 
     @Test fun `reopening at once is met with Home at once`() {
@@ -287,7 +320,7 @@ class WindowEnforcerTest {
                 if (refuse) throw WindowManager.BadTokenException()
                 added += view
             }
-            override fun removeView(view: View) {
+            override fun removeViewImmediate(view: View) {
                 added -= view
             }
         }
@@ -444,6 +477,68 @@ class WindowEnforcerTest {
         // Expanded instead of closed: now it is in front.
         assertTrue(requireNotNull(look(openWindow(2, screen), openWindow(3, screen, focused = true))).sentHome)
         assertEquals(screen, covers().single().bounds())
+    }
+
+    @Test fun `an app that opens slowly stays covered until it has the focus`() {
+        opened(1, home)
+        opened(3, social)
+        look(openWindow(1, screen, focused = true), openWindow(3, screen))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        repeat(20) {
+            look(openWindow(1, screen), openWindow(3, screen))
+            assertEquals("round $it", screen, covers().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        }
+        look(openWindow(3, screen, focused = true))
+        assertEquals(screen, covers().single().bounds())
+        assertEquals("Home came too early the first time", 2, homes())
+    }
+
+    /** Counting it would take the "App blocked" card off the home screen and keep a visit going. */
+    @Test fun `a window that is only still listed is not an app in use`() {
+        opened(1, home)
+        opened(3, social)
+        val windows = arrayOf(openWindow(1, screen, focused = true), openWindow(3, screen))
+        look(*windows)
+        assertEquals(setOf(home, social), inView)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        assertFalse(requireNotNull(look(*windows)).otherApp)
+        assertEquals(setOf(home), inView)
+    }
+
+    @Test fun `picture-in-picture only ever gets the lock`() {
+        opened(3, social)
+        // The window is already in that mode before it starts to shrink.
+        look(openWindow(3, screen, pip = true, root = rootOf(social)))
+        val cover = covers().single()
+        main.idleFor(Duration.ofSeconds(1))
+        assertTrue(cover.panels().isEmpty())
+        val drawn = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+        cover.draw(Canvas(drawn))
+        assertNotEquals("the lock", drawn.getPixel(5, 5), drawn.getPixel(200, 400))
+    }
+
+    /** An app that turns into picture-in-picture when it is sent Home, as Android 17 lists it. */
+    @Test fun `an app that shrinks into picture-in-picture after Home gives the home screen back`() {
+        opened(1, home)
+        opened(3, social)
+        val launcher = openWindow(1, screen, focused = true)
+        fun later(window: AccessibilityWindowInfo): List<Rect> {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            look(launcher, window)
+            return covers().map { it.bounds() }
+        }
+        look(openWindow(3, screen, focused = true))
+        assertEquals(listOf(screen), later(openWindow(3, screen)))
+        repeat(5) { later(openWindow(3, screen)) }
+        assertEquals("the home screen is in use", emptyList<Rect>(), later(openWindow(3, screen)))
+
+        for (size in listOf(Rect(40, 100, 390, 760), Rect(120, 400, 385, 740))) {
+            assertEquals("shrinking", listOf(size), later(openWindow(3, size)))
+        }
+        val small = Rect(200, 600, 380, 700)
+        assertEquals(listOf(small), later(openWindow(3, small, pip = true, root = rootOf(social))))
+        assertEquals("the person is already Home", 1, homes())
     }
 
     @Test fun `once another app has the focus the full cover goes, even if the blocked window stays listed`() {

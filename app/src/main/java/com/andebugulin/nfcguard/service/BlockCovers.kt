@@ -54,9 +54,14 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
                 val cover = place(key, box, leaving, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
-                // HOME takes a moment. The card that follows says what happened.
-                val words = i == 0 && key.touchable && !leaving
-                cover?.view?.say(words) { it.showReason(reason(key.app), site = key.host) }
+                val says = when {
+                    // HOME takes a moment. The card that follows says what happened.
+                    i > 0 || !key.touchable || leaving -> CoverView.Says.NOTHING
+                    // About to close, even if it has yet to shrink.
+                    group.all { it.pip } -> CoverView.Says.LOCK
+                    else -> CoverView.Says.WORDS
+                }
+                cover?.view?.say(says) { it.showReason(reason(key.app), site = key.host) }
                 cover
             }
         }
@@ -95,7 +100,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
     }
 
     private fun remove(cover: Shown) {
-        runCatching { cover.windows.removeView(cover.view) }
+        // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
+        runCatching { cover.windows.removeViewImmediate(cover.view) }
     }
 
     private fun contextFor(display: Int): Context? {
@@ -133,9 +139,12 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
  * drawing this, and Android shows a new window only once the main thread has reported its first frame.
  */
 internal class CoverView(context: Context, private val onTouch: () -> Unit) : FrameLayout(context) {
+    enum class Says { NOTHING, LOCK, WORDS }
+
     private val scope = CanvasDrawScope()
     private var panel: BlockerPanel? = null
-    private var words: ((BlockerPanel) -> Unit)? = null
+    private var says = Says.NOTHING
+    private var fill: (BlockerPanel) -> Unit = {}
     private var marked = false
     private var ready = false
 
@@ -152,18 +161,19 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
         }, FIRST_FRAME_MS)
     }
 
-    /** @param words whether this rectangle explains the block. Others around it stay plain. */
-    fun say(words: Boolean, fill: (BlockerPanel) -> Unit) {
-        this.words = fill.takeIf { words }
+    /** Words need room. Without it they turn into the lock. */
+    fun say(says: Says, fill: (BlockerPanel) -> Unit) {
+        this.says = says
+        this.fill = fill
         if (ready) update()
     }
 
     private fun update() {
         val roomy = minOf(layoutParams.width, layoutParams.height) >= PANEL_DP * resources.displayMetrics.density
-        val fill = words.takeIf { roomy }
-        if (fill != null) fill(panel ?: addPanel())
-        panel?.isVisible = fill != null
-        val mark = words != null && !roomy
+        val words = says == Says.WORDS && roomy
+        if (words) fill(panel ?: addPanel())
+        panel?.isVisible = words
+        val mark = says != Says.NOTHING && !words
         if (mark != marked) invalidate()
         marked = mark
     }

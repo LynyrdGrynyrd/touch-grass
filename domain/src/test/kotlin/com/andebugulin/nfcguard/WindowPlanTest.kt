@@ -154,10 +154,32 @@ class WindowPlanTest {
         assertEquals(setOf(2), outOfFocus(home.copy(focused = false), full, before = setOf(2)))
     }
 
+    @Test fun `a pop-up over the home screen in use is covered where it is`() {
+        val popup = Box(100, 300, 900, 1500)
+        val home = window(1, "home", screen, 1, focused = true)
+        val plan = plan(home, window(2, "social", popup, 2), statusBar)
+        assertNull("the person is already there", plan.home)
+        assertEquals(listOf(Cover(2, "social", 0, listOf(popup))), plan.covers)
+        assertEquals("social", plan(home.copy(focused = false), window(2, "social", popup, 2, focused = true)).home?.app)
+        assertEquals("the home screen cannot be seen", "social", plan(home, window(2, "social", screen, 2)).home?.app)
+    }
+
     @Test fun `a window that has left is neither covered nor sent Home`() {
         val windows = listOf(window(1, "notes", screen, 1, focused = true), window(2, "social", screen, 2))
         assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)
         assertEquals(WindowPlan(), WindowPlanner.plan(windows, blockList, screen, left = setOf(2)))
+
+        val site = mapOf(2 to BlockedSite("social", "social.example", Box(0, 80, 1000, 200)))
+        assertEquals("nor is a browser", WindowPlan(), WindowPlanner.plan(
+            listOf(windows[0], window(2, "browser", screen, 2)), blockList, screen, sites = site, left = setOf(2)))
+    }
+
+    @Test fun `a window that has left does not hide the blocked app in use`() {
+        val windows = listOf(window(1, "video", screen, 1, focused = true), window(2, "social", screen, 2))
+        val plan = WindowPlanner.plan(windows, blockList, screen, left = setOf(2))
+        assertEquals("video", plan.home?.app)
+        assertTrue(plan.covers(500, 500))
+        assertEquals(listOf("video"), plan.blocked)
     }
 
     /** Most of the divider's window is see-through: room for a finger on both sides of a thin bar. */
@@ -236,7 +258,7 @@ class WindowPlanTest {
         val pip = Box(600, 1500, 960, 1700)
         val plan = plan(window(1, "notes", screen, 1, focused = true), window(2, "video", pip, 2, pip = true))
         assertEquals(listOf(2), plan.dismiss)
-        assertEquals(listOf(Cover(2, "video", 0, listOf(pip))), plan.covers)
+        assertEquals(listOf(Cover(2, "video", 0, listOf(pip), pip = true)), plan.covers)
         assertNull(plan.home)
     }
 

@@ -67,7 +67,8 @@ data class WindowPlan(
         val underDivider: List<Box> = emptyList(),
         /** HOME is on its way, so this fills the screen until the app has gone. */
         val leaving: Boolean = false,
-        val host: String? = null
+        val host: String? = null,
+        val pip: Boolean = false
     )
 
     data class Home(val window: Int, val app: String)
@@ -116,7 +117,7 @@ object WindowPlanner {
         }
         fun blocked(window: ScreenWindow): Boolean {
             val app = window.app ?: return false
-            if (window.id in left || app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
+            if (app == visiting || !BlockDecider.blocks(rule, app, exempt)) return false
             return when (window.kind) {
                 ScreenWindow.Kind.APP -> true
                 // An allow list does not name the phone's own floating controls, so leave those alone.
@@ -126,12 +127,13 @@ object WindowPlanner {
             }
         }
 
+        val onScreen = windows.filterNot { it.id in left && (blocked(it) || it.id in sites) }
         val covers = mutableListOf<WindowPlan.Cover>()
         val dismiss = mutableListOf<Int>()
         val seen = mutableListOf<Pair<ScreenWindow, String>>()
         var home: WindowPlan.Home? = null
 
-        for ((display, unordered) in windows.groupBy { it.display }) {
+        for ((display, unordered) in onScreen.groupBy { it.display }) {
             val stack = unordered.sortedBy { it.layer }
             val exact = mutableListOf<WindowPlan.Cover>()
             val covered = mutableListOf<Box>()
@@ -163,7 +165,7 @@ object WindowPlanner {
                 exact += WindowPlan.Cover(window.id, app, display,
                     area = divider.fold(area) { left, box -> left - box },
                     underDivider = area.flatMap { part -> divider.map { part and it } }.filter { it.size > 0L },
-                    host = site?.host)
+                    host = site?.host, pip = window.pip)
             }
 
             val top = leavable.maxByOrNull { it.layer }
@@ -172,7 +174,8 @@ object WindowPlanner {
             // Home does not end a split screen before Android 12. While one is being set up, the other half
             // is Recents or the home screen, and the app about to open there may be allowed.
             val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
-            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split) {
+            val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
+            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split && !atHome) {
                 home = WindowPlan.Home(top.id, requireNotNull(top.app))
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }

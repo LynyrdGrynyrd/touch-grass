@@ -80,8 +80,20 @@ internal class WindowEnforcer(
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
 
-    /** Since when each of [WindowPlanner.outOfFocus] is. */
-    private val outOfFocus = HashMap<Int, Long>()
+    /** How long another app has had the focus. An app that opens slowly has nothing in focus for a while. */
+    private class OutOfFocus {
+        private var counted = 0L
+        private var since: Long? = null
+
+        fun update(now: Long, inUseElsewhere: Boolean) {
+            since?.let { counted += now - it }
+            since = now.takeIf { inUseElsewhere }
+        }
+
+        val left get() = counted >= OUT_OF_FOCUS_MS
+        fun untilLeft() = if (left || since == null) null else OUT_OF_FOCUS_MS - counted
+    }
+    private val outOfFocus = HashMap<Int, OutOfFocus>()
 
     fun observed(window: Int, app: String, activity: String?) {
         owners[window] = pages.ownerOf(app, activity, known = owners[window])
@@ -110,9 +122,12 @@ internal class WindowEnforcer(
         val seen = listed.map { window ->
             window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
         }
-        outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys)
-            .onEach { outOfFocus.getOrPut(it) { now } })
-        val left = outOfFocus.filterValues { now - it >= OUT_OF_FOCUS_MS }.keys
+        val hidingTheFocus = WindowPlanner.outOfFocus(seen, emptySet())
+        outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys))
+        for (id in outOfFocus.keys + hidingTheFocus) {
+            outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
+        }
+        val left = outOfFocus.filterValues { it.left }.keys
         val windows = seen.map { window ->
             // Android makes a picture-in-picture window full size before it takes it away.
             closing[window.id]?.takeIf { !window.pip && !window.focused && now - it.at < CLOSE_WAIT_MS }
@@ -125,7 +140,9 @@ internal class WindowEnforcer(
         // A window without a name may belong to the visit, and an open notification shade hides every app.
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
         val sites = pages.blocked(listed, windows, rule, exempt)
-        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
+        val inView = apps.filter { it.id !in left }
+        val visit = visiting(if (unclear) null
+            else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
         fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
             phone.chosen, visit, locked, stuck, sites, left)
         var plan = plan()
@@ -158,14 +175,14 @@ internal class WindowEnforcer(
             SAFETY_CHECK_MS,
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
-            outOfFocus.values.map { it + OUT_OF_FOCUS_MS - now }.filter { it > 0 }.minOrNull(),
+            outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } }
         )
         return Look(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1,
-            otherApp = apps.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
+            otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
             nextLook = waits.min()
         )
     }

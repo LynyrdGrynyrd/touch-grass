@@ -17,6 +17,8 @@ class WindowPlanTest {
     private val statusBar = window(90, "com.android.systemui", Box(0, 0, 1000, 80), 90, Kind.SYSTEM)
     private val navigation = window(91, "com.android.systemui", Box(0, 1950, 1000, 2000), 91, Kind.SYSTEM)
 
+    private val divider = window(3, null, Box(0, 990, 1000, 1010), 5, Kind.DIVIDER)
+
     private val blockList = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf("social", "video"))
     private val allowList = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, setOf("notes", "maps"))
 
@@ -116,18 +118,42 @@ class WindowPlanTest {
     // Sharing the screen
 
     @Test fun `split screen covers the blocked half only`() {
-        val divider = window(3, null, Box(0, 990, 1000, 1010), 5, Kind.SYSTEM)
         val plan = plan(window(1, "social", top, 1), window(2, "notes", bottom, 2, focused = true), divider, statusBar)
         assertNull(plan.home)
         assertEquals(listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 990)))), plan.covers)
         assertFalse(plan.covers(500, 1000))
     }
 
-    @Test fun `split screen with two blocked apps goes Home`() {
-        val plan = plan(window(1, "social", top, 1), window(2, "video", bottom, 2, focused = true))
-        assertEquals("video", plan.home?.app)
+    @Test fun `split screen with two blocked apps covers both and leaves the divider free`() {
+        val plan = plan(window(1, "social", top, 1), window(2, "video", bottom, 2, focused = true),
+            divider, statusBar, navigation)
+        assertNull(plan.home)
         assertEquals(listOf("video", "social"), plan.blocked)
         assertTrue(plan.covers(500, 500) && plan.covers(500, 1500))
+        assertFalse("the divider ends split screen", plan.covers(500, 1000))
+        assertFalse("so does Home", plan.covers(500, 1970))
+    }
+
+    /** The other half is Recents or the home screen until the person has picked an app for it. */
+    @Test fun `a split screen that is still being set up is never sent Home`() {
+        for (other in listOf("home", "com.android.systemui")) {
+            val plan = plan(window(1, "social", top, 1, focused = true), window(2, other, bottom, 2), divider, statusBar)
+            assertNull(other, plan.home)
+            assertEquals(other, listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 990)))), plan.covers)
+        }
+    }
+
+    @Test fun `once the divider is dragged away the blocked app that is left goes Home`() =
+        assertEquals("social", plan(window(1, "social", screen, 1), statusBar, navigation).home?.app)
+
+    /** Before Android 12, Home shrinks the upper app to a strip and keeps the divider. */
+    @Test fun `after Home a shrunk upper half stays covered and the home screen is free`() {
+        val strip = Box(0, 0, 1000, 200)
+        val plan = plan(window(1, "social", strip, 1), window(2, "home", Box(0, 220, 1000, 2000), 2, focused = true),
+            window(3, null, Box(0, 160, 1000, 260), 5, Kind.DIVIDER), statusBar)
+        assertNull(plan.home)
+        assertTrue(plan.covers(500, 100))
+        assertFalse(plan.covers(500, 1000))
     }
 
     @Test fun `an app whose name is still unknown counts as sharing`() {

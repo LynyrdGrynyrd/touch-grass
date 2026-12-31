@@ -180,6 +180,7 @@ internal class WindowEnforcer(
         val kind = when (type) {
             AccessibilityWindowInfo.TYPE_APPLICATION -> ScreenWindow.Kind.APP
             AccessibilityWindowInfo.TYPE_INPUT_METHOD -> ScreenWindow.Kind.KEYBOARD
+            AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> ScreenWindow.Kind.DIVIDER
             AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
             AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY -> ScreenWindow.Kind.OWN
             else -> ScreenWindow.Kind.SYSTEM

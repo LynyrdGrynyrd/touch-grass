@@ -37,6 +37,8 @@ data class ScreenWindow(
         APP, KEYBOARD,
         /** Status bar, notification shade, and anything an app floats over other apps. */
         SYSTEM,
+        /** The bar between the two halves of a split screen. */
+        DIVIDER,
         /** Accessibility overlays, including our own covers. */
         OWN
     }
@@ -117,7 +119,7 @@ object WindowPlanner {
                 // An allow list does not name the phone's own floating controls, so leave those alone.
                 ScreenWindow.Kind.SYSTEM ->
                     (rule.blockMode == BlockMode.BLOCK_SELECTED || app in chosen) && !liesOverAPhoneApp(window)
-                ScreenWindow.Kind.KEYBOARD, ScreenWindow.Kind.OWN -> false
+                ScreenWindow.Kind.KEYBOARD, ScreenWindow.Kind.DIVIDER, ScreenWindow.Kind.OWN -> false
             }
         }
 
@@ -158,7 +160,10 @@ object WindowPlanner {
             val top = leavable.maxByOrNull { it.layer }
             val shared = stack.any { it.kind == ScreenWindow.Kind.APP && !it.pip && it.app !in launchers &&
                 !blocked(it) && it.isInView(stack) }
-            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared) {
+            // Home does not end a split screen before Android 12. While one is being set up, the other half
+            // is Recents or the home screen, and the app about to open there may be allowed.
+            val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
+            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split) {
                 home = WindowPlan.Home(top.id, requireNotNull(top.app))
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }

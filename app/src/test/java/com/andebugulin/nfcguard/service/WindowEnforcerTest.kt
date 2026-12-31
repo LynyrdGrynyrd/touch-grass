@@ -210,6 +210,15 @@ class WindowEnforcerTest {
         assertEquals(1, cover.panels().size)
     }
 
+    @Test fun `split screen is never sent Home, even before an allowed app is picked`() {
+        opened(1, social)
+        opened(2, home)
+        val divider = openWindow(3, Rect(0, 385, 400, 415), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER)
+        look(openWindow(1, top), openWindow(2, bottom), divider)
+        assertEquals(0, homes())
+        assertEquals(385, covers().single().bounds().bottom)
+    }
+
     private fun View.panels() = (this as ViewGroup).children.filterIsInstance<BlockerPanel>().toList()
 
     @Test fun `a cover too small for words shows the lock and takes touches`() {

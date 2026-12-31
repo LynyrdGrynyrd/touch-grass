@@ -50,17 +50,21 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "FSTX"}
+        rows = {kind: [] for kind in "FSTXW"}
         for line in text.splitlines():
-            if line[:2] in ("F ", "S ", "T ", "X "):
+            if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
         self.frames = [Frame(*map(int, row.split(","))) for row in rows["F"]]
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
+        self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
-        self.end = max(times, default=0)
+        self.last = max(times, default=0)
+        # The leaving steps come after the attempt and don't count towards it.
+        self.left = next((t for t, step in self.steps if step == "left"), None)
+        self.end = self.left or self.last
         marks = [t for t, step in self.steps if step == "mark"] + \
                 [t for app, event, t in self.log if (app, event) == ("rig", "mark")]
         self.start = marks[0] if marks else min(times, default=0)
@@ -69,7 +73,7 @@ class Timeline:
         return [t for a, e, t in self.log if a == app and e == event and self.start <= t <= self.end]
 
     def _after(self, index):
-        return self.frames[index + 1].stamp if index + 1 < len(self.frames) else self.end
+        return self.frames[index + 1].stamp if index + 1 < len(self.frames) else self.last
 
     def visible(self, share, still=False):
         """(lower, upper) spans in which an app shows. Still pictures of the blocked app don't count."""
@@ -89,8 +93,9 @@ class Timeline:
             before = self.frames[first].stamp - STAMP_MS
             if first and not self.frames[first].complete:
                 before = min(before, self.frames[first - 1].stamp)
-            is_last = last + 1 == len(self.frames)
-            lower.append([self.frames[first].stamp, self.end if is_last else self.frames[last].stamp])
+            # At the end of the attempt nothing has gone yet, so what shows then counts to the end.
+            stays = self._after(last) >= self.end
+            lower.append([self.frames[first].stamp, self.end if stays else self.frames[last].stamp])
             upper.append([before, self._after(last) + STAMP_MS])
         return lower, upper
 
@@ -124,13 +129,13 @@ class Timeline:
             earlier = [t for t in sent if t <= group[0]]
             later = [t for t in sent if t > group[-1]]
             lower.append([group[0], group[-1]])
-            upper.append([earlier[-2] if len(earlier) > 1 else group[0], later[0] if later else self.end])
+            upper.append([earlier[-2] if len(earlier) > 1 else group[0], later[0] if later else self.last])
         return lower, upper
 
     def unknown_ms(self):
         """The longest time in which frames may have been missed."""
         return max((b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
-                    if not b.complete and b.stamp > self.start), default=0)
+                    if not b.complete and b.stamp > self.start and a.stamp < self.end), default=0)
 
     def checks(self):
         """How many screenshots could be compared with the frames, and how many disagree."""
@@ -156,8 +161,8 @@ class Timeline:
         upper = merged(clipped(seen[1] + touched[1], self.start, self.end))
         with_still = merged(clipped(self.visible(lambda f: f.blocked, still=True)[1], self.start, self.end))
         steps = [b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
-                 if a.blocked >= SHOWING and b.blocked >= SHOWING and a.stamp >= self.start]
-        taps = [t for t, *_ in self.taps if t >= self.start]
+                 if a.blocked >= SHOWING and b.blocked >= SHOWING and self.start <= a.stamp <= self.end]
+        taps = [t for t, *_ in self.taps if self.start <= t <= self.end]
         compared, missed = self.checks()
         return {
             "longest_ms": longest(lower), "longest_upper_ms": max(longest(upper), self.unknown_ms()),
@@ -182,9 +187,15 @@ class Timeline:
                 points.setdefault((x, y), []).append(first < len(touches) and touches[first] < later[0])
         return max((sum(got) / len(got) for got in points.values()), default=0)
 
+    def opened(self, app):
+        """When the attempt last opened an app, or its start if it was there already."""
+        starts = [t for t, step in self.steps if step.startswith("sh am start") and f" {app}/" in step] + \
+                 [t for a, e, t in self.log if (a, e) == ("rig", "opened")]
+        return max((t for t in starts if self.start <= t < self.end), default=self.start)
+
     def kept(self, app, least, settle_ms=2_500):
         """Whether an allowed app keeps at least this share of the screen, and its touches, to the end."""
-        start = self.start + settle_ms
+        start = self.opened(app) + settle_ms
         shown = [[f.stamp, self._after(i)] for i, f in enumerate(self.frames) if f.allowed >= least]
         lost, at = 0, start
         for a, b in clipped(shown, start, self.end):
@@ -192,3 +203,16 @@ class Timeline:
         lost = max(lost, self.end - at)
         touches = self.events(app, "touch")
         return {"lost_ms": lost, "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500}
+
+    def left_behind(self, app):
+        """What Touch Grass still covers once the blocked app is closed, on the home screen and then
+        over an allowed app. Its card after a block takes no touches, so it isn't counted."""
+        closed = next((t for t, step in self.steps if step == "closed"), self.last)
+        reopened = next((t for t, step in self.steps if t > closed and step.startswith("sh am start")), self.last)
+        covered = [t for t, share in self.watched if share > 0]
+        home = [t - closed for t in covered if closed <= t < reopened]
+        over = [t - reopened for t in covered if t >= reopened]
+        final = [f for f in self.frames if f.stamp <= self.last][-1]
+        touched = [t for a, e, t in self.log if a == app and e == "touch" and t > reopened]
+        return {"home_ms": max(home, default=0), "allowed_ms": max(over, default=0), "looks": len(self.watched),
+                "allowed_shows": final.allowed, "allowed_touched": bool(touched) and self.last - touched[-1] < 1_000}

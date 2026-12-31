@@ -21,7 +21,7 @@ def row(result):
                   str(round(median(run["window_ms"] for run in runs))),
                   str(result["control_usable_ms"]),
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
-                  str(max(run["sample_max_ms"] or 0 for run in [result["control"], *runs])),
+                  {True: "yes", False: "no", None: "-"}[result["cover_left"]],
                   "yes" if result["touch_evidence"] else "absent"]
     else:
         cells += ["-"] * 8
@@ -36,10 +36,12 @@ def main():
             continue
         print(f"\n### {'Allow list' if allow else 'Block list'}, accessibility {'on' if accessibility else 'off'}\n")
         print("Times are in ms, as a range from what was surely usable to what may have been. "
-              "Held needs the upper end at 500 or less in every run.\n")
+              "Held needs the upper end at 500 or less in every run. "
+              "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
+              "up after the blocked app had gone.\n")
         heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run", "Longest use, median run",
                  "Total use, median run", "Timed for", "Longest use, focus off", "Allowed app stays usable",
-                 "Slowest frame", "Touch evidence"]
+                 "Cover left behind", "Touch evidence"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
             print(row(result))

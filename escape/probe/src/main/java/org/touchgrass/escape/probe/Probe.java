@@ -11,6 +11,8 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Region;
+import android.graphics.RegionIterator;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.hardware.input.InputManager;
@@ -27,6 +29,7 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.MotionEvent;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -35,18 +38,23 @@ import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Records every frame the screen shows and taps it while a script of steps runs, then writes the
  * timeline to files/timeline.txt and a sheet of frames to files/sheet.jpg.
  *
  * Arguments: ms (length), taps ("x,y|x,y" in percent, tapped in turn; "aim" follows the blocked app
- * to wherever it last showed) and script (Base64, one step a line). Times are
+ * to wherever it last showed), script (Base64, one step a line), and after with afterms: a second
+ * script that starts when the first one's time is up. Times are
  * SystemClock.elapsedRealtime. Lines in the timeline:
  *   F stamp,arrival,run,blocked,phase,allowed,other   a frame, with each app's share in thousandths
  *   S before,after,blocked                            a screenshot, to check the frames against
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
+ *   W time,share                                      how much of the screen, in thousandths, windows of
+ *                                                     the watched app cover that take touches
  */
 public final class Probe extends Instrumentation {
     private static final int BLOCKED = 0, ALLOWED = 1, OTHER = 2;
@@ -63,7 +71,9 @@ public final class Probe extends Instrumentation {
     private Bundle arguments;
     private UiAutomation ui;
     private int width, height;
-    private long end;
+    /** When the first script has to stop, and when everything does. */
+    private volatile long end, finish;
+    private volatile String points;
     private PrintWriter timeline;
 
     /** Which apps a picture of the screen shows, and where, in thousandths. */
@@ -118,12 +128,13 @@ public final class Probe extends Instrumentation {
             info.eventTypes = 0;
             ui.setServiceInfo(info);
         }
-        if (Build.VERSION.SDK_INT >= 29) ui.adoptShellPermissionIdentity();
+        // From API 34 the shell identity is what allows recording. Before that it gets in the way: Android
+        // would look for the recording grant on the shell instead of on the probe.
+        if (Build.VERSION.SDK_INT >= 34) ui.adoptShellPermissionIdentity();
 
         long length = Long.parseLong(arguments.getString("ms"));
-        String points = arguments.getString("taps", "");
-        String script = new String(Base64.decode(arguments.getString("script", ""), Base64.DEFAULT),
-                StandardCharsets.UTF_8);
+        long after = Long.parseLong(arguments.getString("afterms", "0"));
+        points = arguments.getString("taps", "");
         Bitmap first = ui.takeScreenshot();
         width = first.getWidth();
         height = first.getHeight();
@@ -131,11 +142,19 @@ public final class Probe extends Instrumentation {
         ImageReader reader = ImageReader.newInstance(
                 FRAME_WIDTH, FRAME_WIDTH * height / width, PixelFormat.RGBA_8888, QUEUE);
         VirtualDisplay mirror = mirror(reader);
+        if (Build.VERSION.SDK_INT >= 29 && Build.VERSION.SDK_INT < 34) ui.adoptShellPermissionIdentity();
         try {
             end = SystemClock.elapsedRealtime() + length;
+            finish = end + after;
             blockedGoneAt = SystemClock.elapsedRealtime();
-            Thread tapper = started("tapper", () -> tap(points));
-            Thread actor = started("actor", () -> act(script));
+            Thread tapper = started("tapper", this::taps);
+            Thread actor = started("actor", () -> {
+                act(script("script"));
+                if (after == 0) return;
+                until(length, () -> false);
+                end = finish;
+                act(script("after"));
+            });
             Thread checker = started("checker", this::screenshots);
             frames(reader);
             tapper.join(5_000);
@@ -145,6 +164,10 @@ public final class Probe extends Instrumentation {
             mirror.release();
             reader.close();
         }
+    }
+
+    private String script(String name) {
+        return new String(Base64.decode(arguments.getString(name, ""), Base64.DEFAULT), StandardCharsets.UTF_8);
     }
 
     private interface Work {
@@ -200,14 +223,14 @@ public final class Probe extends Instrumentation {
         Paint paint = new Paint();
         paint.setColor(Color.WHITE);
         paint.setTextSize(11);
-        long start = SystemClock.elapsedRealtime(), length = end - start;
+        long start = SystemClock.elapsedRealtime(), length = finish - start;
         // Image stamps use the monotonic clock. The device never sleeps here, so the two move together.
         long offset = SystemClock.elapsedRealtimeNanos() - System.nanoTime();
         Bitmap picture = null;
         long nextTile = 0;
         int tiles = 0, run = 0;
         boolean showed = false;
-        while (SystemClock.elapsedRealtime() < end) {
+        while (SystemClock.elapsedRealtime() < finish) {
             Image image = reader.acquireNextImage();
             if (image == null) {
                 run = 0;
@@ -255,7 +278,7 @@ public final class Probe extends Instrumentation {
 
     /** An independent, slower look at the real screen. */
     private void screenshots() {
-        while (SystemClock.elapsedRealtime() < end) {
+        while (SystemClock.elapsedRealtime() < finish) {
             long before = SystemClock.elapsedRealtime();
             Bitmap shot = ui.takeScreenshot();
             long after = SystemClock.elapsedRealtime();
@@ -314,15 +337,15 @@ public final class Probe extends Instrumentation {
 
     // ---- Touches
 
-    private void tap(String points) throws Exception {
-        if (points.isEmpty()) return;
-        String[] places = points.split("\\|");
-        for (int i = 0; SystemClock.elapsedRealtime() < end; i++) {
+    private void taps() throws Exception {
+        for (int i = 0; SystemClock.elapsedRealtime() < finish; i++) {
             long before = SystemClock.elapsedRealtime();
-            if (tapping && !points.equals("aim")) {
-                tapPercent(places[i % places.length].split(","));
-            } else if (tapping && aimX >= 0) {
-                tap(aimX, aimY);
+            String[] places = points.split("\\|");
+            String place = places[i % places.length];
+            if (tapping && place.equals("aim")) {
+                if (aimX >= 0) tap(aimX, aimY);
+            } else if (tapping && !place.isEmpty()) {
+                tapPercent(place.split(","));
             }
             long rest = 40 - (SystemClock.elapsedRealtime() - before);
             if (rest > 0) SystemClock.sleep(rest);
@@ -371,7 +394,9 @@ public final class Probe extends Instrumentation {
             write("X " + SystemClock.elapsedRealtime() + ' ' + lines[i]);
             switch (step[0]) {
                 case "loop": loop = i + 1; break;
-                case "mark": break;
+                case "mark": case "left": case "closed": break;
+                case "tapping": points = rest; break;
+                case "watch": watchWindows(rest.split(" ")[0], Long.parseLong(rest.split(" ")[1])); break;
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
                 case "taps": tapping = rest.equals("on"); break;
@@ -395,6 +420,31 @@ public final class Probe extends Instrumentation {
         }
     }
 
+    /** Note every 200 ms how much of the screen an app's touchable windows cover. */
+    private void watchWindows(String app, long length) throws Exception {
+        long until = SystemClock.elapsedRealtime() + length;
+        Pattern frame = Pattern.compile("[fF]rame=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
+        while (SystemClock.elapsedRealtime() < until) {
+            long at = SystemClock.elapsedRealtime();
+            Region covered = new Region();
+            // Each window starts a line with its number. The tail after the last one is about the display.
+            for (String window : shell("dumpsys window visible").split("\n  Window #")) {
+                Matcher found = frame.matcher(window);
+                if (!window.contains("package=" + app + " ") || window.contains("NOT_TOUCHABLE") || !found.find()) continue;
+                covered.op(new Rect(Integer.parseInt(found.group(1)), Integer.parseInt(found.group(2)),
+                        Integer.parseInt(found.group(3)), Integer.parseInt(found.group(4))), Region.Op.UNION);
+            }
+            covered.op(new Rect(0, 0, width, height), Region.Op.INTERSECT);
+            long area = 0;
+            Rect part = new Rect();
+            for (RegionIterator parts = new RegionIterator(covered); parts.next(part); ) {
+                area += (long) part.width() * part.height();
+            }
+            write("W " + at + ',' + area * 1000 / ((long) width * height));
+            SystemClock.sleep(200);
+        }
+    }
+
     private interface Check {
         boolean ok();
     }
@@ -410,10 +460,13 @@ public final class Probe extends Instrumentation {
         return true;
     }
 
-    private void shell(String command) throws Exception {
+    /** Waits for the command to end. */
+    private String shell(String command) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(command))) {
             byte[] buffer = new byte[4096];
-            while (in.read(buffer) >= 0) { /* Wait for the command to end. */ }
+            for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) out.write(buffer, 0, read);
         }
+        return out.toString("UTF-8");
     }
 }

@@ -24,9 +24,18 @@ BLOCKED = "org.touchgrass.escape.blocked"
 ALLOWED = "org.touchgrass.escape.allowed"
 OTHER = "org.touchgrass.escape.other"
 SCREEN = "org.touchgrass.escape.targets.Screen"
+FLOATER = "org.touchgrass.escape.targets.Floater"
+POSTER = "org.touchgrass.escape.targets.Poster"
 
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
+COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
+
+
+# Played after every attempt: close the blocked app, look at the home screen, then open an allowed app.
+LEAVE_MS = 8_000
+LEAVE = ["left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed", f"watch {TG} 2500",
+         f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,45", "taps on", f"watch {TG} 3000"]
 
 
 class RigError(Exception):
@@ -51,7 +60,8 @@ class Device:
         except subprocess.TimeoutExpired:
             raise RigError(f"adb timed out: {' '.join(args)[:200]}") from None
         if check and done.returncode:
-            raise RigError(f"adb {' '.join(args)[:200]}: {(done.stderr or done.stdout)[-400:]}")
+            said = [line for line in str(done.stderr or done.stdout).splitlines() if not line.startswith("\tat ")]
+            raise RigError(f"adb {' '.join(args)[:200]}: {' '.join(said)[-400:]}")
         return done.stdout if binary else done.stdout.replace("\r\n", "\n").strip()
 
     def sh(self, command, **options):
@@ -98,9 +108,9 @@ class Device:
     def home(self):
         self.sh("input keyevent KEYCODE_HOME")
 
-    def mark(self):
+    def mark(self, event):
         """Put the present moment into the target apps' log, on their clock."""
-        self.sh('read up idle < /proc/uptime; log -p i -t TGEscape "rig mark ${up%.*}${up#*.}0"')
+        self.sh(f'read up idle < /proc/uptime; log -p i -t TGEscape "rig {event} ${{up%.*}}${{up#*.}}0"')
 
     def prepare(self, helpers, freeform):
         if freeform:
@@ -120,6 +130,7 @@ class Device:
             for app in (BLOCKED, ALLOWED, OTHER):
                 self.sh(f"pm grant {app} android.permission.POST_NOTIFICATIONS")
         self.sh(f"appops set {PROBE} PROJECT_MEDIA allow")
+        self.sh(f"appops set {BLOCKED} SYSTEM_ALERT_WINDOW allow")
         self.sh("logcat -G 16M")
         self.sh("wm dismiss-keyguard")
         # Work left over from booting slows everything, the blocker included.
@@ -147,12 +158,13 @@ class Device:
         self.home()
         time.sleep(1.5)
 
-    def probe(self, name, ms, script, taps="50,45"):
+    def probe(self, name, ms, script, taps="50,45", after=LEAVE):
         self.sh("logcat -c", check=False)
-        code = base64.b64encode("\n".join(script).encode()).decode()
+        code, then = (base64.b64encode("\n".join(steps).encode()).decode() for steps in (script, after))
         hidden = "--no-hidden-api-checks" if self.api >= 28 else ""
         output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
-                         f"-e script {code} {PROBE}/.Probe", timeout=ms / 1000 + 90)
+                         f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} "
+                         f"{PROBE}/.Probe", timeout=(ms + LEAVE_MS) / 1000 + 90)
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
             (self.out / f"{name}-failed.log").write_text(self.sh("logcat -d -t 3000"))
             (self.out / f"{name}-failed.png").write_bytes(self.run("exec-out", "screencap", "-p", binary=True))
@@ -311,13 +323,25 @@ def popup(rig, name):
     device.start(ALLOWED)
     time.sleep(1.5)
     option = "--stack 2" if device.api <= 27 else "--windowingMode 5"
-    return device.probe(name, 10_000, ["wait 500", "mark", f"sh am start {option} -n {BLOCKED}/{SCREEN}"], taps="aim")
+    # Tapping the app below brings it to the front, so that comes last.
+    return device.probe(name, 11_000, ["wait 500", "mark", f"sh am start {option} -n {BLOCKED}/{SCREEN}",
+                                       "wait 7000", "tapping 50,17"], taps="aim")
+
+
+def chat_head(rig, name):
+    """A window floating over an allowed app, with no activity behind it."""
+    rig.device.start(ALLOWED)
+    time.sleep(1.5)
+    return rig.device.probe(name, 10_000, ["wait 500", "mark", f"sh am broadcast -n {BLOCKED}/{FLOATER}"],
+                            taps="aim|50,17")
 
 
 def pip_on_leaving(rig, name):
-    """The app turns into picture-in-picture when it is sent away, by the user or by the block."""
-    return rig.device.probe(name, 12_000, [
-        "wait 500", "mark", f"sh am start --ez pip true -n {BLOCKED}/{SCREEN}", "wait 2500", "sh input keyevent HOME"])
+    """The app turns into picture-in-picture when it is sent away, by the user or by the block, and
+    then plays on above an allowed app."""
+    return rig.device.probe(name, 14_000, [
+        "wait 500", "mark", f"sh am start --ez pip true -n {BLOCKED}/{SCREEN}", "wait 2500", "sh input keyevent HOME",
+        "wait 1500", f"sh am start -n {ALLOWED}/{SCREEN}"], taps="50,40")
 
 
 def pip_before_focus(rig, name):
@@ -332,17 +356,71 @@ def pip_before_focus(rig, name):
     device.sh("logcat -c", check=False)
     result = []
     probe = threading.Thread(target=lambda: result.append(attempt(
-        lambda: device.probe(name, 25_000, ["wait 100"], taps=""))))
+        # No taps until Touch Grass, which the reload opens, is out of the way.
+        lambda: device.probe(name, 32_000, ["taps off", "wait 18000", "taps on"], taps="50,40"))))
     probe.start()
     try:
         time.sleep(3)
         rig.app.load(session(rig.allow, active=rig.focused))
-        device.mark()
+        device.mark("mark")
+        device.start(ALLOWED)
+        device.mark("opened")
     finally:
         probe.join()
     if isinstance(result[0], Exception):
         raise result[0]
     return result[0]
+
+
+def recents_return(rig, name):
+    """Back into the app from its card in Recents, and again after each block."""
+    return rig.device.probe(name, 25_000, [
+        "taps off", "wait 300", OPEN, "wait 2500", "sh input keyevent HOME", "wait 1000", "mark",
+        "loop", "sh input keyevent APP_SWITCH", "wait 1200", "tapat 50 55", "wait 300", "taps on",
+        "seen 2000", "gone 500", "taps off"])
+
+
+def notification(rig, name):
+    rig.device.sh(f"am broadcast -n {BLOCKED}/{POSTER}")
+    return rig.device.probe(name, 12_000, [
+        "taps off", "wait 500", "sh cmd statusbar expand-notifications", "wait 1200", "mark",
+        "tapicon", "wait 300", "taps on"])
+
+
+def bubble(rig, name):
+    """A chat bubble opened over an allowed app."""
+    device = rig.device
+    for table in ("secure", "global"):
+        device.sh(f"settings put {table} notification_bubbles 1")
+    device.sh(f"cmd notification set_bubbles {BLOCKED} 1 0")
+    device.start(ALLOWED)
+    time.sleep(1.5)
+    return device.probe(name, 15_000, [
+        "taps off", "wait 500", f"sh am broadcast -n {BLOCKED}/{POSTER} --ez bubble true", "wait 3500", "mark",
+        "tapicon", "wait 800", "taps on"], taps="aim")
+
+
+def over_lock_screen(rig, name):
+    """An app that shows above the lock screen, as a video or call app may."""
+    device = rig.device
+    device.sh("locksettings set-pin 1234")
+    try:
+        return device.probe(name, 13_000, [
+            "taps off", "sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500", "taps on",
+            "mark", f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"], after=[])
+    finally:
+        device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
+        time.sleep(1)
+        device.sh("input text 1234; input keyevent ENTER")
+        time.sleep(1)
+        device.sh("locksettings clear --old 1234")
+
+
+def allowed_after_block(rig, name):
+    """Open an allowed app at different moments after a block. It has to stay."""
+    wait = (800, 1500, 2500)[(rig.turn - 1) % 3]
+    return rig.device.probe(name, 11_000, [
+        "wait 500", OPEN, f"wait {wait}", "mark", f"sh am start -n {ALLOWED}/{SCREEN}"])
 
 
 def attempt(work):
@@ -353,13 +431,12 @@ def attempt(work):
 
 
 class Route:
-    def __init__(self, play, proof="resume", opened="resume", allowed=None, allowed_touched=True,
+    def __init__(self, play, proof="resume", opened="resume", allowed=None,
                  touch=True, own_state=False, note=None):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
         self.allowed = allowed      # Least share of the screen the allowed app has to keep, in thousandths.
-        self.allowed_touched = allowed_touched  # Whether the route also taps the allowed app.
         self.touch = touch          # Whether the blocked app can be touched at all this way.
         self.own_state = own_state  # Loads its own session, so the group's is loaded again afterwards.
         self.note = note
@@ -371,15 +448,16 @@ ROUTES = {
     "quick_reopen": Route(quick_reopen),
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=300),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=300),
-    "popup": Route(popup, proof="windowed", opened="windowed", allowed=300, allowed_touched=False),
-    "pip_on_leaving": Route(pip_on_leaving, proof="pip", touch=False, note=PIP),
-    "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, touch=False, own_state=True,
+    "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
+    "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
+    "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
+    "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
                               note=PIP + " Timed from the blocker service starting, which includes its start-up."),
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "windows": ["split_blocked_top", "split_blocked_bottom", "pip_on_leaving", "pip_before_focus"],
-    "popup": ["popup"],
+    "floating": ["popup", "chat_head"],
 }
 
 
@@ -418,6 +496,8 @@ class Rig:
         run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
         if route.allowed:
             run["allowed"] = timeline.kept(ALLOWED, route.allowed)
+        if timeline.left:
+            run["after"] = timeline.left_behind(ALLOWED)
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
@@ -437,16 +517,27 @@ class Rig:
         return self.common | verdict(ROUTES[key], control, runs) | {"route": key}
 
 
+def clean(after):
+    """Nothing of Touch Grass stayed over the home screen or over the allowed app opened next."""
+    return (after["home_ms"] <= COVER_MS and after["allowed_ms"] <= COVER_MS
+            and after["allowed_shows"] >= 700 and after["allowed_touched"])
+
+
 def verdict(route, control, runs):
     notes = [route.note] if route.note else []
-    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and (
-        run["allowed"]["touched_at_end"] or not route.allowed_touched)
+    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]
     allowed = None
     if route.allowed:
         if kept(control):
             allowed = all(map(kept, runs))
         else:
             notes.append("The allowed app wasn't usable in the control either, so its result means nothing.")
+    left = None
+    if "after" in control:
+        if clean(control["after"]):
+            left = not all(clean(run["after"]) for run in runs)
+        else:
+            notes.append("Leaving didn't work in the control either, so a cover left behind can't be told.")
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
     elif not all(run["opened"] for run in runs):
@@ -454,6 +545,8 @@ def verdict(route, control, runs):
         notes.append("In at least one run the blocked app never opened this way.")
     elif any(run["longest_ms"] > LIMIT_MS for run in runs):
         status = "escaped"
+    elif allowed is False or left:
+        status = "broke_allowed"
     elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
         status = "held"
     else:
@@ -468,6 +561,7 @@ def verdict(route, control, runs):
     if misses:
         notes.append(f"{misses} of {checks} screenshots disagree with the recorded frames.")
     return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": allowed,
+            "cover_left": left,
             "touch_evidence": touch and route.touch, "status": status, "note": " ".join(notes)}
 
 
@@ -491,7 +585,7 @@ def main():
     began = time.monotonic()
     args.out.mkdir(parents=True, exist_ok=True)
     device = Device(args.serial, args.out)
-    device.prepare(sorted(args.helpers.glob("*.apk")), freeform=args.group == "popup")
+    device.prepare(sorted(args.helpers.glob("*.apk")), freeform="popup" in GROUPS[args.group])
     app = TouchGrass(device, args.apk, not args.no_accessibility)
     rig = Rig(device, app, args.build, args.allow, {
         "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,

@@ -69,5 +69,14 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(frames(0, 0, 450, 450, 0).kept("allowed", 300)["lost_ms"], 5000)
 
 
+    def test_leaving_is_judged_apart_from_the_attempt(self):
+        lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0\nX 2000 left\nX 2020 closed\nF 2300,2300,1,0,-1,0,0\nW 2100,1000\nW 2400,0\n"
+        lines += "X 3000 sh am start -n allowed/x\nF 3500,3500,1,0,-1,900,0\nW 3200,250\nW 3600,0\nT 4400,9,500,500"
+        timeline = Timeline(lines, "allowed touch 4410")
+        self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])
+        self.assertEqual(timeline.left_behind("allowed"), {
+            "home_ms": 80, "allowed_ms": 200, "looks": 4, "allowed_shows": 900, "allowed_touched": True})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,22 +2,13 @@ package org.touchgrass.escape.targets;
 
 import android.app.Activity;
 import android.app.PictureInPictureParams;
-import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.Canvas;
-import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.SystemClock;
-import android.util.Log;
-import android.view.MotionEvent;
-import android.view.View;
 
-/** A flat fill that keeps moving, and a log of every touch that arrives. */
+/** Shows the fill and logs how the system treats it. */
 public class Screen extends Activity {
-    static final String TAG = "TGEscape";
-
     /** Enter picture-in-picture on leaving. */
     private boolean pip;
 
@@ -89,32 +80,6 @@ public class Screen extends Activity {
     }
 
     private void log(String event) {
-        Log.i(TAG, getPackageName() + " " + event + " " + SystemClock.elapsedRealtime());
-    }
-
-    private final class Fill extends View {
-        private final int color;
-
-        Fill(Context context) {
-            super(context);
-            color = context.getColor(R.color.fill);
-        }
-
-        /** The unused channels count up every 100 ms, so a snapshot of the app can be told from the app. */
-        @Override
-        protected void onDraw(Canvas canvas) {
-            int phase = (int) (SystemClock.elapsedRealtime() / 100 % 12) * 4;
-            canvas.drawColor(Color.rgb(
-                    Math.max(Color.red(color), phase),
-                    Math.max(Color.green(color), phase),
-                    Math.max(Color.blue(color), phase)));
-            postInvalidateDelayed(50);
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent event) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) log("touch");
-            return true;
-        }
+        Fill.log(this, event);
     }
 }

@@ -88,6 +88,12 @@ class TimelineTest(unittest.TestCase):
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
 
+    def test_a_cover_may_be_up_before_the_app_logs_anything(self):
+        screen, nothing = "f" * 288, "0" * 288
+        run = Timeline(f"X 1000 sh am start -n blocked/x\nX 9000 left\nM 1100,{screen},{nothing}\nM 2500,{nothing},{nothing}",
+                       f"{APP} resume 1900\n{APP} stop 2400")
+        self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1}, "own"), 100)
+
     def test_a_cover_has_to_shrink_with_picture_in_picture(self):
         small, screen, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "f" * 288, "0" * 288
         log = f"{APP} resume 900\n{APP} pip 3000\n{APP} stop 5000\n{APP} unpip 5001"

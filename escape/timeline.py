@@ -204,10 +204,15 @@ class Timeline:
         }
 
     def states(self, app):
-        """When the app went on or off the screen, by its own log: whole, in picture-in-picture or None."""
+        """When the app went on or off the screen, by its own log: whole, in picture-in-picture or None.
+
+        Its window is up before it can log anything, so it counts from the step that opened it."""
+        opening = [t for t, step in self.steps if step.startswith(("sh am ", "tapat", "tapicon"))]
         now, changes = None, []
         for t, event in sorted(((t, e) for a, e, t in self.log if a == app), key=lambda change: change[0]):
             if event in ("resume", "float") or event == "unpip" and now:
+                if not now:
+                    t = max([at for at in opening if at <= t] + [at for at, _ in changes[-1:]], default=t)
                 now = "whole"
             elif event == "pip":
                 now = "pip"

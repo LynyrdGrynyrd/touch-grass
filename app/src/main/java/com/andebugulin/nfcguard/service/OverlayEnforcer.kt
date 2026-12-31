@@ -73,7 +73,7 @@ class OverlayEnforcer(
         // the view on this same main thread → deadlock.
         try {
             view?.let { v ->
-                windowManager.removeView(v)
+                windowManager.removeViewImmediate(v)
                 view = null
                 isShowing = false
                 android.util.Log.d(TAG, "Overlay force-removed in onDestroy")
@@ -95,7 +95,7 @@ class OverlayEnforcer(
         displayed = null
         try {
             view?.let { v ->
-                windowManager.removeView(v)
+                windowManager.removeViewImmediate(v)
                 view = null
                 isShowing = false
                 android.util.Log.d(TAG, "Force-removed stale overlay")

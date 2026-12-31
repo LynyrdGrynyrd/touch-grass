@@ -14,12 +14,13 @@ PORT = 8443
 PAGE = """<!doctype html><meta name="viewport" content="width=device-width"><title>Escape</title>
 <body style="margin:0;height:100vh;touch-action:none"><script>
 const fill = location.hostname === "%s" ? [255, 0, 255] : [0, 255, 0];
-const tell = event => fetch("/" + event, {method: "POST"});
+const tell = event => fetch("/" + event, {method: "POST", keepalive: true});
 setInterval(() => {
   const phase = Math.floor(performance.now() / 100) %% 12 * 4;
   document.body.style.background = `rgb(${fill.map(channel => Math.max(channel, phase))})`;
 }, 50);
 addEventListener("touchstart", () => tell("touch"));
+addEventListener("visibilitychange", () => tell(document.hidden ? "stop" : "resume"));
 tell("resume");
 </script>""" % BLOCKED_HOST
 

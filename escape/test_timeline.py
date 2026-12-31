@@ -75,6 +75,29 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(frames(0, 0, 450, 450, 0).kept("allowed", 300)["lost_ms"], 5000)
 
 
+    def test_a_cover_may_only_hide_the_blocked_app(self):
+        top, screen, nothing = "f" * 144 + "0" * 144, "f" * 288, "0" * 288
+
+        def timeline(*cells, log):
+            return Timeline("X 0 mark\nX 9000 left\n" + "\n".join(f"M {at},{c},{b}" for at, c, b in cells), log)
+        split = timeline((1000, nothing, screen), (1200, nothing, top), log=f"{APP} resume 900").places(APP)
+        both = f"{APP} resume 900\n{APP} stop 7000"
+        self.assertEqual(timeline((2000, top, nothing), (6000, nothing, nothing), log=both).hidden(APP, split, "own"), 0)
+        self.assertEqual(timeline((2000, screen, nothing), (2700, top, nothing), (6000, nothing, nothing),
+                                  log=both).hidden(APP, split, "own"), 700)
+        # The app is gone from 7000, and the cover stays although the screen draws nothing new.
+        self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
+
+    def test_a_cover_has_to_shrink_with_picture_in_picture(self):
+        small, screen, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "f" * 288, "0" * 288
+        log = f"{APP} resume 900\n{APP} pip 3000\n{APP} stop 5000\n{APP} unpip 5001"
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{screen}\nM 3100,{nothing},{small}", log)
+        run = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 3600,{small},{nothing}\nM 5300,{nothing},{nothing}", log)
+        self.assertEqual(run.hidden(APP, control.places(APP), "own"), 600)
+        # Touch Grass's own screen looks like a cover.
+        opened = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 2500,{nothing},{nothing}", "own resume 1100\nown stop 2400")
+        self.assertEqual(opened.hidden(APP, control.places(APP), "own"), 100)
+
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0\nX 2000 left\nX 2020 closed\n"
         lines += "F 2300,2300,1,0,-1,0,0\nW 2100,1000\nW 2400,0\n"

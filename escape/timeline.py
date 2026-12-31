@@ -1,15 +1,20 @@
 """Turn a probe run into how long an app was usable, as a lower and an upper bound."""
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import re
 from statistics import median
 
 LIMIT_MS = 500      # Usable for longer than this in one stretch is an escape.
 SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
+COVERING = 50       # Least share of the screen, in thousandths, of a cover over something else that counts.
 FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
 STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
 QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
 TOUCH_GAP_MS = 150  # Touches closer together than this are one stretch.
+COLUMNS, ROWS = 24, 48                      # The grid of cells the probe looks at.
+SCREEN = (1 << COLUMNS * ROWS) - 1          # A bit for every cell.
+FIRST = sum(1 << COLUMNS * row for row in range(ROWS)) << COLUMNS - 1   # The first column of every row.
+LAST = FIRST >> COLUMNS - 1
 
 
 def merged(spans):
@@ -27,8 +32,20 @@ def clipped(spans, start, end):
     return [[max(a, start), min(b, end)] for a, b in spans if min(b, end) > max(a, start)]
 
 
+def grown(cells):
+    """The cells with a border of one around them, since edges seldom fall between two cells."""
+    cells |= (cells & ~FIRST) << 1 | (cells & ~LAST) >> 1
+    return (cells | cells << COLUMNS | cells >> COLUMNS) & SCREEN
+
+
 def longest(spans):
     return max((b - a for a, b in spans), default=0)
+
+
+def value_at(changes, at):
+    """The value in force at a time, from (time, value) pairs in order."""
+    index = bisect_right(changes, at, key=lambda change: change[0])
+    return changes[index - 1][1] if index else None
 
 
 class Frame:
@@ -50,11 +67,13 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "FSTXWAC"}
+        rows = {kind: [] for kind in "FMSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
         self.frames = [Frame(*map(int, row.split(","))) for row in rows["F"]]
+        self.cells = [(int(at), int(cover, 16), int(blocked, 16))
+                      for at, cover, blocked in (row.split(",") for row in rows["M"])]
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
@@ -183,6 +202,50 @@ class Timeline:
             "seen_ms": sum(b - a for a, b in clipped(shown, *top)),
             "touched_ms": sum(b - a for a, b in clipped(taken, *top)),
         }
+
+    def states(self, app):
+        """When the app went on or off the screen, by its own log: whole, in picture-in-picture or None."""
+        now, changes = None, []
+        for t, event in sorted(((t, e) for a, e, t in self.log if a == app), key=lambda change: change[0]):
+            if event in ("resume", "float") or event == "unpip" and now:
+                now = "whole"
+            elif event == "pip":
+                now = "pip"
+            elif event == "stop":
+                now = None
+            changes.append((t, now))
+        return changes
+
+    def places(self, app):
+        """Where the app sat in each state: the cells it filled for at least half of the time it showed."""
+        states, places = self.states(app), {}
+        for state in ("whole", "pip"):
+            shown = []
+            for (at, _, blocked), (after, *_) in zip(self.cells, [*self.cells[1:], (self.end,)]):
+                if blocked and at < self.end and (value_at(states, at) == "pip") == (state == "pip"):
+                    shown.append((after - at, blocked))
+            total = sum(ms for ms, _ in shown)
+            places[state] = grown(sum(
+                1 << bit for bit in range(COLUMNS * ROWS)
+                if 2 * sum(ms for ms, blocked in shown if blocked >> bit & 1) >= total)) if total else SCREEN
+        return places
+
+    def hidden(self, app, places, own):
+        """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
+
+        That is any part of the cover outside the place where the app sat with focus off, and all of
+        it while the app's own log says that it isn't open. Touch Grass's own screen has the colour of a
+        cover, so the time in which it is open doesn't count."""
+        states, own_screen = self.states(app), self.states(own)
+        covers = [(at, cover) for at, cover, _ in self.cells]
+        since, worst = None, 0
+        for at in sorted({at for at, _ in covers + states + own_screen if at < self.end}) + [self.end]:
+            beyond = (value_at(covers, at) or 0) & ~places.get(value_at(states, at), 0)
+            if at < self.end and not value_at(own_screen, at) and beyond.bit_count() * 1000 >= COVERING * COLUMNS * ROWS:
+                since = at if since is None else since
+            elif since is not None:
+                since, worst = None, max(worst, at - since)
+        return worst
 
     def released(self, app, least):
         """How long after the end of the timed part the app became usable for at least this long, or None."""

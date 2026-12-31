@@ -443,7 +443,8 @@ def pip_before_focus(rig, name):
     result = []
     probe = threading.Thread(target=lambda: result.append(attempt(
         # No taps until Touch Grass, which the reload opens, is out of the way.
-        lambda: device.probe(name, 32_000, ["taps off", "sh log -p i -t TGEscape rig recording 0", "wait 18000",
+        lambda: device.probe(name, 32_000, ["taps off", f"sh log -p i -t TGEscape {BLOCKED} pip 0",
+                                            "sh log -p i -t TGEscape rig recording 0", "wait 18000",
                                             "taps on"], taps="50,40"))))
     probe.start()
     try:
@@ -456,7 +457,22 @@ def pip_before_focus(rig, name):
         probe.join()
     if isinstance(result[0], Exception):
         raise result[0]
+    shown = own_screen(device)
+    result[0].log += shown
+    with (device.out / f"{name}.txt").open("a") as record:
+        record.writelines(f"{app} {event} {at}\n" for app, event, at in shown)
     return result[0]
+
+
+def own_screen(device):
+    """When Touch Grass's own screen came to the front and left it, from Android's event log."""
+    dump = device.sh("logcat -d -b main -b events -v epoch | "
+                     f"grep -E 'TGEscape: rig mark |_on_(resume|paused)_called.*{CODE}.ui.MainActivity'")
+    # The mark holds the time since boot, and its line the wall clock.
+    wall, up = re.search(r"^ *(\d+\.\d+) .*rig mark (\d+)", dump, re.M).groups()
+    ahead = float(wall) * 1000 - int(up)
+    return [(TG, {"resume": "resume", "paused": "stop"}[event], round(float(at) * 1000 - ahead))
+            for at, event in re.findall(r"^ *(\d+\.\d+) .*_on_(resume|paused)_called", dump, re.M)]
 
 
 def recents_return(rig, name):
@@ -730,6 +746,7 @@ class Rig:
         self.device, self.app, self.build, self.allow, self.common = device, app, build, allow, common
         self.focused = False
         self.turn = 1
+        self.places = {}  # Where the blocked app sat in each route's control.
 
     def load(self):
         if self.focused:
@@ -771,6 +788,9 @@ class Rig:
         name = f"{self.build}-{key}-{suffix}"
         timeline = route.play(self, name)
         run = timeline.blocked(BLOCKED)
+        if not self.focused:
+            self.places[key] = timeline.places(BLOCKED)
+        run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG)
         run["service"] = timeline.service
         run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
             else any(frame.blocked >= SHOWING for frame in timeline.frames)
@@ -817,7 +837,7 @@ class Rig:
 def stayed(route, control, runs):
     """The result of a route that only asks whether something allowed opens and stays."""
     def fine(run):
-        return run["top"] == control["top"] and run["covered"] == 0 and (
+        return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and (
             not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
@@ -830,6 +850,12 @@ def clean(after):
     """Nothing of Touch Grass stayed over the home screen or over the allowed app opened next."""
     return (after["home_ms"] <= COVER_MS and after["allowed_ms"] <= COVER_MS
             and after["allowed_shows"] >= 300 and after["allowed_touched"])
+
+
+def hid(control, run):
+    """Whether the cover hid something other than the blocked app for too long. What the control shows in the
+    cover's colour isn't a cover."""
+    return run["hidden_ms"] - control["hidden_ms"] > LIMIT_MS
 
 
 def evidence(run):
@@ -854,6 +880,8 @@ def verdict(route, control, runs):
             left = not all(clean(run["after"]) for run in runs)
         else:
             notes.append("Leaving didn't work in the control either, so a cover left behind can't be told.")
+    if control["hidden_ms"]:
+        notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
     late = route.ends and any(run["released_ms"] is None or run["released_ms"] > RELEASE_MS for run in runs)
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
@@ -861,7 +889,7 @@ def verdict(route, control, runs):
         status = "escaped"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
-    elif allowed is False or left or late:
+    elif allowed is False or left or late or any(hid(control, run) for run in runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.

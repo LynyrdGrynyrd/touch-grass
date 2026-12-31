@@ -21,7 +21,7 @@ Follow the [update runbook](docs/device-upgrade.md) for the separate Android 14 
 The [escape rig](.github/workflows/escape.yml) times how long a blocked app stays usable when someone tries to get around the blocker: reopening it, split screen, pop-up windows, chat heads and picture-in-picture. It compares the current branch with an older commit on emulators from Android 8 to 17. The job summary has the table. Each results artifact has the JSON, the raw frame log and a sheet of frames per run.
 
 - `held` means that the longest use was at most 500 ms in every run, counting the upper end of the range. `escaped` means that the lower end was over 500 ms in at least one run. Anything between is `unclear`.
-- `broke_allowed` means that the time held but an allowed app didn't stay usable, or a cover stayed up after the blocked app had gone.
+- `broke_allowed` means that the time held but an allowed app didn't stay usable, or a cover stayed up after the blocked app had gone, or a cover hid something else for over 500 ms. The rig knows where the blocked app sat from the run with focus off, and when it was open from the app's own log.
 - `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker.
 
 An escape is a result, so it doesn't fail the job. The job fails only if the rig couldn't measure something.

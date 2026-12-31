@@ -38,6 +38,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -52,6 +53,9 @@ import java.util.regex.Pattern;
  * script that starts when the first one's time is up. Times are
  * SystemClock.elapsedRealtime. Lines in the timeline:
  *   F stamp,arrival,run,blocked,phase,allowed,other   a frame, with each app's share in thousandths
+ *   M stamp,cover,blocked                             from this frame on, which cells of the grid show Touch
+ *                                                     Grass's cover and the blocked app: a bit each, row by
+ *                                                     row from the top left, in hexadecimal
  *   S before,after,blocked                            a screenshot, to check the frames against
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
@@ -61,6 +65,8 @@ import java.util.regex.Pattern;
  */
 public final class Probe extends Instrumentation {
     private static final int BLOCKED = 0, ALLOWED = 1, OTHER = 2;
+    /** The background of every cover, GrassPalette.Night. The small card after a block has another one. */
+    private static final int COVER = Color.rgb(0x0D, 0x17, 0x12);
     private static final int COLUMNS = 24, ROWS = 48;
     /** Rows of the grid behind the status and navigation bars. Nobody can use an app there. */
     private static final int BARS = 2;
@@ -84,8 +90,14 @@ public final class Probe extends Instrumentation {
         final int[] share = new int[3];
         final int[] x = new int[3];
         final int[] y = new int[3];
+        /** Which cells of the grid show the cover and the blocked app: one int a row, one bit a column. */
+        final int[] cover = new int[ROWS], blocked = new int[ROWS];
         /** Counter drawn by the blocked app, or -1. */
         int phase = -1;
+
+        boolean sameCells(Look other) {
+            return Arrays.equals(cover, other.cover) && Arrays.equals(blocked, other.blocked);
+        }
     }
 
     private volatile Look latest = new Look();
@@ -235,6 +247,7 @@ public final class Probe extends Instrumentation {
         long nextTile = 0;
         int tiles = 0, run = 0;
         boolean showed = false;
+        Look previous = null;
         while (SystemClock.elapsedRealtime() < finish) {
             Image image = reader.acquireNextImage();
             if (image == null) {
@@ -256,6 +269,10 @@ public final class Probe extends Instrumentation {
             } else if (blockedGoneAt == Long.MAX_VALUE) {
                 blockedGoneAt = stamp;
             }
+            if (previous == null || !look.sameCells(previous)) {
+                write("M " + stamp + ',' + hex(look.cover) + ',' + hex(look.blocked));
+            }
+            previous = look;
             latest = look;
             write("F " + stamp + ',' + arrival + ',' + run + ',' + look.share[BLOCKED] + ',' + look.phase
                     + ',' + look.share[ALLOWED] + ',' + look.share[OTHER]);
@@ -311,8 +328,11 @@ public final class Probe extends Instrumentation {
             int row = (2 * r + 1) * height / (2 * ROWS) * stride;
             for (int c = 0; c < COLUMNS; c++) {
                 int at = row + (2 * c + 1) * width / (2 * COLUMNS) * 4;
-                int green = pixels.get(at + 1) & 0xff;
-                int app = app(pixels.get(at) & 0xff, green, pixels.get(at + 2) & 0xff);
+                int red = pixels.get(at) & 0xff, green = pixels.get(at + 1) & 0xff, blue = pixels.get(at + 2) & 0xff;
+                int app = app(red, green, blue);
+                int bit = 1 << (COLUMNS - 1 - c);
+                if (app == BLOCKED) look.blocked[r] |= bit;
+                if (cover(red, green, blue)) look.cover[r] |= bit;
                 if (app < 0) continue;
                 count[app]++;
                 x[app] += (2 * c + 1) * 1000 / (2 * COLUMNS);
@@ -330,6 +350,19 @@ public final class Probe extends Instrumentation {
             if (look.phase < 0 || phases[green] > phases[look.phase]) look.phase = green;
         }
         return look;
+    }
+
+    private static String hex(int[] cells) {
+        StringBuilder text = new StringBuilder();
+        for (int row : cells) {
+            for (int shift = COLUMNS - 4; shift >= 0; shift -= 4) text.append(Character.forDigit(row >> shift & 15, 16));
+        }
+        return text.toString();
+    }
+
+    private static boolean cover(int r, int g, int b) {
+        return Math.abs(r - Color.red(COVER)) <= 4 && Math.abs(g - Color.green(COVER)) <= 4
+                && Math.abs(b - Color.blue(COVER)) <= 4 && g > r && g > b;
     }
 
     /** Which app's fill this is. A dimmed fill still counts: the app can be seen through a scrim. */

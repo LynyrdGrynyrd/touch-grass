@@ -22,10 +22,11 @@ def row(result):
                   str(result["control_usable_ms"] or "-"),
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
                   {True: "yes", False: "no", None: "-"}[result["cover_left"]],
+                  ", ".join(str(run["hidden_ms"]) for run in runs),
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent"]
     else:
-        cells += ["-"] * 9
+        cells += ["-"] * 10
     return "| " + " | ".join(cells) + " |"
 
 
@@ -40,10 +41,10 @@ def main():
         print("Times are in ms, as a range from what was surely usable to what may have been. "
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
-              "up after the blocked app had gone.\n")
+              "up after the blocked app had gone, or hid something else for over 500 ms at any time.\n")
         heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run", "Longest use, median run",
                  "Total use, median run", "Timed for", "Longest use, focus off", "Allowed app stays usable",
-                 "Cover left behind", "Longest use rests on, by run", "Touch evidence"]
+                 "Cover left behind", "Cover over something else, by run", "Longest use rests on, by run", "Touch evidence"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
             print(row(result))

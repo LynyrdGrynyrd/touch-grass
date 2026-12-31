@@ -491,6 +491,29 @@ class WindowEnforcerTest {
         assertEquals(setOf(home), inView)
     }
 
+    /** An app that turns into picture-in-picture when it is sent Home, as Android 17 lists it. */
+    @Test fun `an app that shrinks into picture-in-picture after Home gives the home screen back`() {
+        opened(1, home)
+        opened(3, social)
+        val launcher = openWindow(1, screen, focused = true)
+        fun later(window: AccessibilityWindowInfo): List<Rect> {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            look(launcher, window)
+            return covers().map { it.bounds() }
+        }
+        look(openWindow(3, screen, focused = true))
+        assertEquals(listOf(screen), later(openWindow(3, screen)))
+        repeat(5) { later(openWindow(3, screen)) }
+        assertEquals("the home screen is in use", emptyList<Rect>(), later(openWindow(3, screen)))
+
+        for (size in listOf(Rect(40, 100, 390, 760), Rect(120, 400, 385, 740))) {
+            assertEquals("shrinking", listOf(size), later(openWindow(3, size)))
+        }
+        val small = Rect(200, 600, 380, 700)
+        assertEquals(listOf(small), later(openWindow(3, small, pip = true, root = rootOf(social))))
+        assertEquals("the person is already Home", 1, homes())
+    }
+
     @Test fun `once another app has the focus the full cover goes, even if the blocked window stays listed`() {
         opened(1, home)
         opened(2, notes)

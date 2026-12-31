@@ -173,7 +173,8 @@ object WindowPlanner {
             // Home does not end a split screen before Android 12. While one is being set up, the other half
             // is Recents or the home screen, and the app about to open there may be allowed.
             val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
-            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split) {
+            val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
+            if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split && !atHome) {
                 home = WindowPlan.Home(top.id, requireNotNull(top.app))
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }

@@ -154,6 +154,16 @@ class WindowPlanTest {
         assertEquals(setOf(2), outOfFocus(home.copy(focused = false), full, before = setOf(2)))
     }
 
+    @Test fun `a pop-up over the home screen in use is covered where it is`() {
+        val popup = Box(100, 300, 900, 1500)
+        val home = window(1, "home", screen, 1, focused = true)
+        val plan = plan(home, window(2, "social", popup, 2), statusBar)
+        assertNull("the person is already there", plan.home)
+        assertEquals(listOf(Cover(2, "social", 0, listOf(popup))), plan.covers)
+        assertEquals("social", plan(home.copy(focused = false), window(2, "social", popup, 2, focused = true)).home?.app)
+        assertEquals("the home screen cannot be seen", "social", plan(home, window(2, "social", screen, 2)).home?.app)
+    }
+
     @Test fun `a window that has left is neither covered nor sent Home`() {
         val windows = listOf(window(1, "notes", screen, 1, focused = true), window(2, "social", screen, 2))
         assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)

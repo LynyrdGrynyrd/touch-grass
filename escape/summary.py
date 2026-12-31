@@ -52,7 +52,7 @@ def main():
         heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run",
                  "Cover over something else, by run", "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
-                 "Allowed app stays usable", "Cover left behind", "Focus lasted to its real end",
+                 "Allowed app stays usable", "Cover left behind", "Kept blocking until the real end",
                  "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):

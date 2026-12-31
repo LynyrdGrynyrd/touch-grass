@@ -40,7 +40,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
 
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
-LASTING_MS = 4_000  # Longer than any reopened app has stayed up, so use this long means that focus has ended.
+LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
 RELEASE_MS = 10_000  # Focus gets this long after its real end to let the app go again.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
 
@@ -1125,8 +1125,8 @@ def verdict(route, control, runs):
     lasted = None
     if route.ends:
         lasted = all(run["longest_ms"] < LASTING_MS for run in runs)
-        notes.append(f"Focus {'lasted' if lasted else 'did not last'} to its real end: a use of "
-                     f"{LASTING_MS // 1000} s before that would mean that it had ended.")
+        notes.append("Blocking went on until the real end." if lasted
+                     else f"Blocking stopped for {LASTING_MS // 1000} s or longer before the real end.")
         notes.append("Usable again after the real end, by run: " + ", ".join(
             "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
     if not route.steady and not all(all(run["service"]) for run in runs):

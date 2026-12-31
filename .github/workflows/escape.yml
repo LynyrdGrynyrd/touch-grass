@@ -40,6 +40,12 @@ jobs:
           init="$PWD/.github/android-ci.init.gradle.kts"
           ./gradlew --init-script "$init" :app:assembleDebug :escape:targets:assembleDebug :escape:probe:assembleDebug
           (cd "$RUNNER_TEMP/old" && ./gradlew --init-script "$init" :app:assembleDebug)
+          # Logs window positions and timings, for these emulators only. Temporary.
+          mkdir "$RUNNER_TEMP/trace"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/trace"
+          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace" < escape/trace.patch
+          (cd "$RUNNER_TEMP/trace" && ./gradlew --init-script "$init" :app:assembleDebug)
+          cp "$RUNNER_TEMP/trace/app/build/outputs/apk/debug/app-debug.apk" apks/trace.apk
           cp app/build/outputs/apk/debug/app-debug.apk apks/new.apk
           cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" apks/old.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
@@ -50,18 +56,14 @@ jobs:
           path: apks
           retention-days: 3
 
-  time:
-    name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
+  trace:
+    name: Trace on API ${{ matrix.api }} ${{ matrix.group }}
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        api: ['26', '29', '31', '34', '36', '37.0']
-        build: [old, new]
-        group: [reopen, split, pip, floating, chat_head --allow, return, allowed]
-        include:
-          # Whether Android's core also goes down there without Touch Grass.
-          - {api: '26', build: none, group: reopen --repeats 5}
+        api: ['26', '29', '34']
+        group: [split, reopen]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -74,13 +76,68 @@ jobs:
           path: apks
       - name: Boot
         run: bash escape/emulator.sh "${{ matrix.api }}"
+      - name: Trace the routes
+        run: |
+          python3 -B escape/run.py --serial emulator-5554 --apk apks/trace.apk --build trace --repeats 1 \
+            --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
+            --helpers apks/helpers --out trace
+          # Tracing slows the app down, so its times are no results.
+          sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' trace/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-${{ matrix.api }}-${{ matrix.group }}
+          path: trace
+          retention-days: 14
+
+  lead:
+    name: Let the trace go first
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'
+
+  time:
+    name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
+    needs: [build, lead]
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [reopen, split, pip, floating, chat_head --allow, return, allowed, website, clock, restart, update]
+        api: ['26', '29', '31', '34', '36', '37.0']
+        build: [old, new]
+        include:
+          # Whether Android's core also goes down there without Touch Grass.
+          - {api: '26', build: none, group: reopen --repeats 5}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reuse the old build's results while the rig is the same
+        id: earlier
+        if: matrix.build == 'old'
+        uses: actions/cache@v4
+        with:
+          path: results
+          key: ${{ matrix.api }}-${{ matrix.group }}-${{ env.OLD_COMMIT }}-${{ hashFiles('escape/run.py', 'escape/sites.py', 'escape/timeline.py', 'escape/emulator.sh', 'escape/probe/**', 'escape/targets/**') }}
+      - uses: actions/download-artifact@v4
+        if: steps.earlier.outputs.cache-hit != 'true'
+        with:
+          name: escape-apks
+          path: apks
+      - name: Boot
+        if: steps.earlier.outputs.cache-hit != 'true'
+        run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Time the routes
+        if: steps.earlier.outputs.cache-hit != 'true'
         run: |
           commit=${{ matrix.build == 'old' && env.OLD_COMMIT || github.sha }}
           python3 -B escape/run.py --serial emulator-5554 \
             ${{ matrix.build != 'none' && format('--apk apks/{0}.apk', matrix.build) || '' }} \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
-            --group ${{ matrix.group }} --helpers apks/helpers --out results
+            --group ${{ matrix.group }} --before apks/old.apk --helpers apks/helpers --out results
       - name: Keep the emulator log
         if: failure()
         run: mkdir -p results && cp emulator.log results/
@@ -93,7 +150,7 @@ jobs:
 
   cost:
     name: Cost on API ${{ matrix.api }}
-    needs: build
+    needs: [build, lead]
     strategy:
       fail-fast: false
       matrix:
@@ -123,7 +180,7 @@ jobs:
 
   clips:
     name: Clips of ${{ matrix.build }}
-    needs: build
+    needs: [build, lead]
     strategy:
       fail-fast: false
       matrix:

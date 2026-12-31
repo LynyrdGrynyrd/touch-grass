@@ -1,5 +1,6 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="guardian_prefs.xml" />
     <exclude domain="sharedpref" path="guardian_stats.xml" />
+    <exclude domain="device_sharedpref" path="boot_clock.xml" />
     <exclude domain="file" path="guardian_debug.log" />
 </full-backup-content>

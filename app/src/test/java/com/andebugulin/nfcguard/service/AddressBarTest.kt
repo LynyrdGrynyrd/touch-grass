@@ -1,15 +1,12 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
-import android.content.ComponentName
 import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageInfo
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.testing.installApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 
 /**
  * Trees copy the view ids and texts of each browser's toolbar. Whether a shipped browser still uses
@@ -236,26 +232,10 @@ class AddressBarTest {
 
     // ─── which apps are browsers ──────────────────────────────────────────
 
-    private fun install(name: String, vararg schemes: String, host: String? = null, metaData: Bundle? = null) {
-        val packages = shadowOf(app.packageManager)
-        packages.installPackage(PackageInfo().apply {
-            packageName = name
-            applicationInfo = ApplicationInfo().apply { packageName = name; this.metaData = metaData }
-        })
-        val activity = ComponentName(name, "$name.Main")
-        packages.addActivityIfNotPresent(activity)
-        if (schemes.isNotEmpty()) packages.addIntentFilterForActivity(activity, IntentFilter(Intent.ACTION_VIEW).apply {
-            addCategory(Intent.CATEGORY_DEFAULT)
-            addCategory(Intent.CATEGORY_BROWSABLE)
-            schemes.forEach(::addDataScheme)
-            if (host != null) addDataAuthority(host, null)
-        })
-    }
-
     @Test fun `a browser opens any web address`() {
-        install("com.example.browser", "http", "https")
-        install("com.example.site", "http", "https", host = "example.com")
-        install("com.example.plain")
+        installApp("com.example.browser", "http", "https")
+        installApp("com.example.site", "http", "https", host = "example.com")
+        installApp("com.example.plain")
         assertTrue(AddressBar.isBrowser(app, "com.example.browser"))
         assertFalse(AddressBar.isBrowser(app, "com.example.site"))
         assertFalse(AddressBar.isBrowser(app, "com.example.plain"))
@@ -266,9 +246,9 @@ class AddressBarTest {
 
     @Test fun `an installed web app names its site`() {
         val start = Bundle().apply { putString("org.chromium.webapk.shell_apk.startUrl", "https://www.instagram.com/?pwa=1") }
-        install("org.chromium.webapk.a1", metaData = start)
-        install("org.chromium.webapk.a2")
-        install("com.example.copy", metaData = start)
+        installApp("org.chromium.webapk.a1", metaData = start)
+        installApp("org.chromium.webapk.a2")
+        installApp("com.example.copy", metaData = start)
         assertEquals("instagram.com", AddressBar.webApkHost(app, "org.chromium.webapk.a1"))
         assertNull(AddressBar.webApkHost(app, "org.chromium.webapk.a2"))
         assertNull(AddressBar.webApkHost(app, "org.chromium.webapk.missing"))

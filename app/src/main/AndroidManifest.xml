@@ -116,6 +116,17 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".receiver.BootClockReceiver"
+            android:exported="false"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 
@@ -152,6 +163,7 @@
                 <action android:name="com.andebugulin.nfcguard.DEACTIVATE_SCHEDULE" />
                 <action android:name="com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE" />
                 <action android:name="com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE" />
+                <action android:name="com.andebugulin.nfcguard.END_HELD_SCHEDULE" />
                 <action android:name="com.andebugulin.nfcguard.CHECK_SCHEDULE" />
             </intent-filter>
         </receiver>

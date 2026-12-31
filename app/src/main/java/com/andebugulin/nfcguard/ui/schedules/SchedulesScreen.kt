@@ -81,7 +81,7 @@ internal fun isInScheduleTime(schedule: Schedule): Boolean {
 }
 
 internal fun scheduleStateAt(schedule: Schedule, state: AppState, moment: ScheduleClock.Moment): ScheduleState {
-    if (!ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay)) return ScheduleState.NONE
+    if (!ScheduleClock.isRunning(state, schedule, moment.day, moment.minuteOfDay)) return ScheduleState.NONE
     if (schedule.id in state.deactivatedSchedules) return ScheduleState.DEACTIVATED
     // A mode may be running manually or under a different schedule.
     return if (schedule.id in state.activeSchedules) ScheduleState.ACTIVE else ScheduleState.NONE
@@ -213,9 +213,10 @@ fun SchedulesScreen(
                             schedule = schedule,
                             modes = appState.modes,
                             scheduleState = state,
-                            isInTimeRange = ScheduleClock.isRunning(schedule, moment.day, moment.minuteOfDay),
+                            isInTimeRange = ScheduleClock.isRunning(appState, schedule, moment.day, moment.minuteOfDay),
                             now = now,
                             skipped = appState.skippedScheduleStarts[schedule.id].orEmpty(),
+                            heldEnd = ScheduleClock.heldEnd(appState, schedule.id),
                             onNext = { time, skip -> requested = ReviewedStart(appState, schedule, time, skip) },
                             onActivate = {
                                 val result = viewModel.activateScheduleManually(schedule.id)
@@ -380,6 +381,7 @@ fun ScheduleCard(
     onLinkTags: (() -> Unit)? = null,
     now: Long? = null,
     skipped: Set<Long> = emptySet(),
+    heldEnd: Long? = null,
     onNext: ((Long, Boolean) -> Unit)? = null
 ) {
     val active = scheduleState == ScheduleState.ACTIVE
@@ -425,7 +427,7 @@ fun ScheduleCard(
                 Text(stringResource(R.string.schedule_no_end), fontSize = 14.sp, color = Fog)
             }
             if (now != null && linked.isNotEmpty()) {
-                transitionLabel(schedule, active, now, skipped)?.let { label ->
+                transitionLabel(schedule, active, now, skipped, heldEnd)?.let { label ->
                     Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Schedule, null, Modifier.size(17.dp), tint = Lime)

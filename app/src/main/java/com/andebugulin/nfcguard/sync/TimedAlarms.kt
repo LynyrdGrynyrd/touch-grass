@@ -13,16 +13,20 @@ import java.util.Date
 internal object TimedAlarms {
     const val DEACTIVATE = "com.andebugulin.nfcguard.TIMED_DEACTIVATE_MODE"
     const val REACTIVATE = "com.andebugulin.nfcguard.TIMED_REACTIVATE_MODE"
+    const val END_SCHEDULE = "com.andebugulin.nfcguard.END_HELD_SCHEDULE"
     const val MODE_ID = "mode_id"
 
     private enum class Kind(val action: String, val prefix: String) {
         STOP(DEACTIVATE, "timed_"),
-        RESUME(REACTIVATE, "reactivate_")
+        RESUME(REACTIVATE, "reactivate_"),
+        /** Keyed by schedule. The other two are keyed by mode. */
+        END(END_SCHEDULE, "held_end_")
     }
 
     fun sync(context: Context, old: AppState, new: AppState) {
         syncDeadlines(context, Kind.STOP, old.timedModeDeactivations, new.timedModeDeactivations)
         syncDeadlines(context, Kind.RESUME, old.timedModeReactivations, new.timedModeReactivations)
+        syncDeadlines(context, Kind.END, old.heldScheduleEnds, new.heldScheduleEnds)
     }
 
     private fun syncDeadlines(

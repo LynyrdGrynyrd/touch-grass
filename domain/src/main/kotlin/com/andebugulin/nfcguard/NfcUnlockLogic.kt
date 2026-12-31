@@ -57,7 +57,7 @@ object NfcUnlockLogic {
             state.schedules.forEach inner@{ schedule ->
                 if (!schedule.linkedModeIds.contains(modeId)) return@inner
                 if (!state.activeSchedules.contains(schedule.id)) return@inner
-                if (ScheduleClock.isRunning(schedule, currentDayOfWeek, currentMinuteOfDay)) {
+                if (ScheduleClock.isRunning(state, schedule, currentDayOfWeek, currentMinuteOfDay)) {
                     schedulesToDeactivate.add(schedule.id)
                 }
             }
@@ -126,7 +126,7 @@ object NfcUnlockLogic {
             state.schedules.forEach inner@{ schedule ->
                 if (!schedule.linkedModeIds.contains(modeId)) return@inner
                 if (!state.activeSchedules.contains(schedule.id)) return@inner
-                if (!ScheduleClock.isRunning(schedule, currentDayOfWeek, currentMinuteOfDay)) return@inner
+                if (!ScheduleClock.isRunning(state, schedule, currentDayOfWeek, currentMinuteOfDay)) return@inner
                 val allLinkedWillBeInactive = schedule.linkedModeIds.all { linkedId ->
                     modeIdsToUnlock.contains(linkedId) || !state.activeModes.contains(linkedId)
                 }

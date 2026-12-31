@@ -43,6 +43,7 @@ On Android 12 and newer the probe doesn't run as an accessibility service. On ol
 
 - From NFC tags, replace a spare sticker, a shared unlock sticker with different limits, and a dedicated puck. Check mismatches, unreadable IDs, duplicate reads and cancellation. Verify the old mapping before saving. A running or paused linked mode requires the challenge. Start a schedule mid-review and check that the stale change is rejected. Finish with a separate, deliberate tap after lifting away.
 - Inspect the week preview before and after skipping one overnight start and undoing it. Reboot before a skipped start. Check the next week, a timezone change, the repeated hour and a different schedule using the same mode. A manual start should still work.
+- Start a 30-minute timer, a temporary NFC break and a schedule with an hour left, one at a time. For each, turn off automatic time, move the clock past the end, then back two hours, then return to automatic time. Repeat with Touch Grass swiped away, with another time zone and with a restart straight after the change. Time the session with a different clock. It should end after the real time that was left. Home, the notification, the widget and the blocking screen should agree. A schedule that already ran should not start again that day. One that has not started follows the new clock. Touch Grass cannot detect a clock changed while the phone is off if network time is unavailable, which includes every phone before Android 13.
 - Try the five-minute timer on fresh installations with NFC enabled, disabled and unavailable. Pick a nonessential app. Check missing permissions, expiry, early recovery, 200% type and TalkBack. With a paired sticker, finish setup while another rule still applies and verify the guide names that rule.
 - Preview 12, 13, 25, 50, 100 and 365 sessions by day and night. Check motion off, Battery Saver, the widget and a relaunch. Previewing or missing days must leave progress intact. Rehearse a milestone on test data and verify the discovery appears exactly once.
 - Compare the same tasks using the [read-only rendering and whole-phone battery observations](docs/device-observation.md). Use dedicated devices. The emulator also samples the cost of drawing the winter night scene to a software bitmap. Its results cannot establish frame rate or battery consumption on real phones.
@@ -67,7 +68,7 @@ On Android 12 and newer the probe doesn't run as an accessibility service. On ol
 - Set two modes that cover one test app. Confirm the overlay lists both causes, then stop one mode. Check that the remaining mode still appears with the correct end time or unlock instructions. Confirm that the recent app explanation disappears after locking the phone.
 - Set a sample reminder in a strict mode. Verify it appears on the blocking screen and recent block card. Export JSON and YAML. Search both for the sample text and confirm it is absent. Restore on a separate test device and check that the reminder is absent there too.
 - Enable **Gentle focus** on a selected-app block list. Try both the overlay and the recent block card after accessibility sends you home. Wait ten seconds without touching the final button. Check that access stays blocked until you choose **Open once**. Confirm only that app opens, and the mode stays on.
-- Repeat with a different app, a lock, a rapid switch, a restart and a second strict mode covering the same app. Check that each ends the visit. Leave the app open for five minutes and verify blocking resumes. Repeat with a clock change and confirm the wait and visit still use elapsed time.
+- Repeat with a different app, a lock, a rapid switch, a restart and a second strict mode covering the same app. Check that each ends the visit. Leave the app open for five minutes and verify blocking resumes. Repeat with a clock change. The wait and visit use elapsed time. With a timer running, the change can end a visit early but never extend it.
 - Expand **Weekly reflection**, change weeks and return. Check the busiest day or tie against the chart. Check a week without attempts and use large text and TalkBack to read the prompt.
 - Add **Your meadow** from Settings and from the launcher. Cancel one placement. Check manual instructions on launchers without pin support. Place the widget next to the original control widget, resize each, tap the meadow and verify the mode remains unchanged. Look for a confirmed status and a new flower after a completed session. No app name, reminder, sticker identifier or mode name should appear in the meadow widget.
 - In **Stats**, tap today and check the app breakdown. Switch to last week and back. Confirm the same weekday is selected and future dates cannot be selected.
@@ -192,8 +193,8 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 33 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
-| `SiteRulesTest` | 22 | address text to host, which app a site belongs to, lookalike and shared hosts |
+| `WindowPlanTest` | 36 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
 
@@ -223,13 +224,15 @@ self-chaining, boot restore, service-restart re-sync.
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `WindowEnforcerTest` | 16 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
+| `WindowEnforcerTest` | 18 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 35 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
-| `ForegroundDetectorServiceTest` | 5 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `WebPagesTest` | 15 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
 | `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
@@ -256,9 +259,31 @@ screen now and an old event cannot throw anyone out of the next app. Window
 events ask for a look at once. The 5-second check is a backstop. Android calls the
 covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
 
+`WebPages` finds the websites of blocked apps. While a browser is in view and the
+rule could block a site, it reads the address bar on a background thread, at most
+once every 200 ms, and the page below the bar is covered. A site never leads Home,
+so another address can be typed. The last address belongs to its window: it survives
+a hidden bar and goes away with the window. A web app installed by Chrome is blocked
+like the app whose site it shows.
+
 Without accessibility, `BlockerService` reads usage events every 200 ms and covers
-the whole screen, or goes Home when an allowed app shares it. It cannot see
-picture-in-picture windows there.
+the whole screen, or goes Home when an allowed app shares it.
+
+Known limits:
+
+- **With an allow list, nothing is covered over the lock screen.** An alarm, the
+  camera or a call must never be hidden there, and an allow list cannot tell them
+  from other apps. A block list does cover its apps there.
+- **With an allow list, the floating windows of preinstalled apps stay open,** except
+  those of apps in `SiteRules` such as Messenger. They can be an alarm, the assistant
+  or a navigation control. Apps the person installed are covered.
+- **A blocked chat head stays usable over the phone app.** Once covered it can no
+  longer be dragged off the keypad or the answer button.
+- **Without accessibility, picture-in-picture is not seen.** Neither are websites,
+  chat heads or the exact halves of a split screen.
+- **A web app is recognized only while it opens.** If its page was already open when
+  accessibility connected, or a browser not built from Chrome shows it, its site is
+  not known.
 
 `BlockerServiceTickTest` covers one check of the monitoring loop. The plan is
 `WindowPlanner`'s and each enforcer is covered alone. What only lives here is
@@ -395,6 +420,8 @@ not a test change, so it has not been done here.
 ### Monitoring and Home
 
 `FocusMonitoringTest` uses a virtual clock to check that the worker sleeps while idle, wakes on a signal, handles edits to timers and follows overnight schedules. `BlockerServiceScreenGateTest` checks screen and lock state. For a battery comparison, use the same device, screen brightness, Android build, permissions and test duration for both versions. Compare idle, active with screen off, and active with screen on separately. Record the duration and Android battery usage for each run. JVM tests alone cannot quantify battery savings.
+
+`ClockGuardTest` runs sessions against a simulated phone while its clock, time zone and power change. `ClockChangeTest` covers the receivers, alarms and storage. Neither proves that a phone delivers the time broadcasts.
 
 `PuckDashboardTest` covers the Home actions, a narrow screen with enlarged text, allow lists, permission repair and an invalid puck. `PuckStatusTest` covers NFC availability. The split-screen test changes usage access while another window has focus. These tests run in Robolectric. Verify tag dispatch with a real sticker.
 

@@ -1,10 +1,15 @@
 package com.andebugulin.nfcguard.data
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.ClockAnchor
+import com.andebugulin.nfcguard.ClockGuard
 import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.ScheduleTransitions
 import com.andebugulin.nfcguard.sync.StateSyncer
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -24,9 +30,8 @@ import kotlinx.serialization.json.Json
  */
 class AppStateRepository private constructor(private val appContext: Context) {
 
-    private val storage = RecoverablePreference(
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), APP_STATE_KEY
-    )
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val storage = RecoverablePreference(prefs, APP_STATE_KEY)
     internal val needsRecovery = storage.needsRecovery
 
     private val json = Json {
@@ -35,6 +40,9 @@ class AppStateRepository private constructor(private val appContext: Context) {
     }
 
     private val writeMutex = Mutex()
+
+    /** The clock the stored times belong to. Kept out of [AppState], so it is never exported. */
+    private var clock = readClock()
 
     private val _state = MutableStateFlow(readAndMigrateFromPrefs())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -51,7 +59,32 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * is written (silent no-op).
      */
     suspend fun update(transform: (AppState) -> AppState): AppState = writeMutex.withLock {
+        follow()
         persist(transform(current))
+    }
+
+    /**
+     * Bring stored times onto the phone's current clock. Every update does this
+     * first. Anything else that compares a stored time with the clock must too:
+     * an alarm fires early when the clock is moved past it.
+     */
+    suspend fun followClock() = writeMutex.withLock { follow() }
+
+    private fun follow() {
+        val now = DeviceClock.read(appContext)
+        val saved = clock
+        // The clock may have been changed between the start of this boot and now.
+        val atBoot = if (saved == null || saved.boot == now.boot) null
+            else DeviceClock.firstReading(appContext, now.boot)
+        val (state, anchor) = if (atBoot == null) current to saved else ClockGuard.follow(current, saved, atBoot)
+        val (moved, next) = ClockGuard.follow(state, anchor, now)
+        clock = next
+        if (moved != current) {
+            AppLogger.log("CLOCK", "The clock changed. Focus keeps the real time it had left")
+            save(moved)
+        } else if (saved == null || !next.isSameClock(saved)) {
+            prefs.edit { putClock() }
+        }
     }
 
     // All activation paths (including the widget) use the same clock. Store no
@@ -68,11 +101,31 @@ class AppStateRepository private constructor(private val appContext: Context) {
                 put(mode.id, start)
             }
         }
-        val next = if (candidate.puckStartedAt == starts) candidate else candidate.copy(puckStartedAt = starts)
-        storage.write(json.encodeToString(next))
+        // A held end lasts only while its schedule still has something to stop.
+        val held = candidate.heldScheduleEnds.filterKeys { id ->
+            candidate.schedules.any { it.id == id && ScheduleTransitions.canEnd(candidate, it) }
+        }
+        val next = candidate.copy(puckStartedAt = starts, heldScheduleEnds = held)
+        save(next)
+        return next
+    }
+
+    private fun save(next: AppState) {
+        val previous = current
+        storage.write(json.encodeToString(next)) { putClock() }
         _state.value = next
         StateSyncer.sync(appContext, oldState = previous, newState = next)
-        return next
+    }
+
+    private fun SharedPreferences.Editor.putClock() {
+        putString(CLOCK_KEY, json.encodeToString(clock))
+    }
+
+    private fun readClock(): ClockAnchor? = try {
+        prefs.getString(CLOCK_KEY, null)?.let { json.decodeFromString<ClockAnchor>(it) }
+    } catch (e: SerializationException) {
+        AppLogger.log("CLOCK", "Starting from the current clock (${e.javaClass.simpleName})")
+        null
     }
 
     /**
@@ -85,6 +138,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * and the no-op equality short-circuit are the same as [update].
      */
     suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = writeMutex.withLock {
+        follow()
         val (next, returned) = transform(current)
         persist(next)
         returned
@@ -129,6 +183,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
     companion object {
         private const val PREFS_NAME = "guardian_prefs"
         private const val APP_STATE_KEY = "app_state"
+        private const val CLOCK_KEY = "clock_anchor"
 
         @Volatile
         private var INSTANCE: AppStateRepository? = null

@@ -413,7 +413,7 @@ class BlockerService : Service() {
         command: Long, modes: Set<String>, rule: BlockDecider.Rule, locked: Boolean
     ): Found? {
         if (!ForegroundDetectorService.isRunning) return null
-        val packages = phone.current()
+        val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
         return withContext(Dispatchers.Main) {
             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
@@ -430,7 +430,7 @@ class BlockerService : Service() {
 
     /** The other way, from usage events. It knows which apps are in front but not where they are. */
     private suspend fun checkUsage(modes: Set<String>, rule: BlockDecider.Rule): Found? {
-        val packages = phone.current()
+        val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
         val inFront = foregroundAppDetector.visible(packages.launchers)
         if (inFront.isEmpty()) return null
         val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
@@ -463,6 +463,8 @@ class BlockerService : Service() {
      */
     private fun recordAttempts(blocked: List<String>) {
         val now = android.os.SystemClock.elapsedRealtime()
+        // Checks can be seconds apart, so an app that has just left was in view until now.
+        for (app in blockedInView) blockedSeenAt[app] = now
         for (app in blocked) {
             val seen = blockedSeenAt.put(app, now)
             if (app !in blockedInView && (seen == null || now - seen > ATTEMPT_GAP_MS)) {

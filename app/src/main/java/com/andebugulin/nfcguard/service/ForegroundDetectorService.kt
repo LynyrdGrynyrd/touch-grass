@@ -8,6 +8,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
@@ -17,19 +18,27 @@ import android.view.accessibility.AccessibilityEvent
  * recents→app transitions on some phones and know nothing about split screen, pop-ups or
  * picture-in-picture.
  *
- * It reads which windows are open, whose they are and where. Not their titles, text or anything
- * else inside them.
+ * It reads which windows are open, whose they are and where, never their titles. The only content
+ * it reads is a browser's address bar, through [AddressBar], and only while a site could be blocked.
  */
 class ForegroundDetectorService : AccessibilityService() {
 
     // The accessibility window token belongs to this service, never the background worker.
     private val splash = BlockSplash(this)
     private var enforcer: WindowEnforcer? = null
+    private var browserInView = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppLogger.init(this)
-        enforcer = WindowEnforcer(this, requestCheck = { onWindowsChanged?.invoke() }).also { it.stopNodeEvents() }
+        enforcer = WindowEnforcer(
+            this,
+            requestCheck = { onWindowsChanged?.invoke() },
+            watchContent = {
+                browserInView = it
+                listen()
+            }
+        ).also { it.stopNodeEvents() }
         instance = this
         isRunning = true
         listen()
@@ -60,6 +69,11 @@ class ForegroundDetectorService : AccessibilityService() {
                 eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOWS_CHANGED
                 flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                 notificationTimeout = 0
+                if (browserInView) {
+                    // The event a browser sends when its address changes. Every other app sends it too.
+                    eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                    flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                }
             } else {
                 notificationTimeout = 100
             }
@@ -67,9 +81,13 @@ class ForegroundDetectorService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            enforcer?.contentChanged(event.windowId)
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.let { enforcer?.observed(event.windowId, it.toString()) }
-            healIfDue(System.currentTimeMillis())
+            event.packageName?.let { enforcer?.observed(event.windowId, it.toString(), event.className?.toString()) }
+            healIfDue(SystemClock.elapsedRealtime())
         }
         onWindowsChanged?.invoke()
     }
@@ -126,7 +144,7 @@ class ForegroundDetectorService : AccessibilityService() {
         private const val HEAL_INTERVAL_MS = 15_000L
 
         @Volatile
-        private var lastHealAt = 0L
+        private var lastHealAt = -HEAL_INTERVAL_MS
 
         /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
         @Volatile internal var onWindowsChanged: (() -> Unit)? = null

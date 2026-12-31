@@ -2,6 +2,7 @@ package com.andebugulin.nfcguard
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -16,10 +17,11 @@ class SiteRulesTest {
     private val amazon = "com.amazon.mShop.android.shopping"
 
     /** As the service asks it: [apps] is the block list or the allow list. */
-    private fun blockedApp(host: String, vararg apps: String, mode: BlockMode = BlockMode.BLOCK_SELECTED) =
-        SiteRules.blockedAppFor(host, mode) { app ->
-            BlockDecider.decide(app, false, setOf("m1"), apps.toSet(), mode) == BlockDecider.Decision.BLOCK
-        }
+    private fun blockedApp(
+        host: String, vararg apps: String, mode: BlockMode = BlockMode.BLOCK_SELECTED, installed: Set<String>? = null
+    ) = SiteRules.blockedAppFor(host, mode,
+        isBlocked = { BlockDecider.decide(it, false, setOf("m1"), apps.toSet(), mode) == BlockDecider.Decision.BLOCK },
+        isInstalled = { installed == null || it in installed })
 
     private fun assertHost(expected: String?, vararg texts: String) =
         texts.forEach { assertEquals("address text <$it>", expected, SiteRules.hostOf(it)) }
@@ -197,5 +199,25 @@ class SiteRulesTest {
         listOf("example.com", "google.com", "wikipedia.org", "aws.amazon.com", "bbc.co.uk")
             .forEach { assertNull(it, blockedApp(it, browser, mode = BlockMode.ALLOW_SELECTED)) }
         assertNull(blockedApp("instagram.com", browser, instagram, mode = BlockMode.ALLOW_SELECTED))
+    }
+
+    @Test fun allowList_leavesTheSiteOfAnAppThePhoneDoesNotHave() {
+        val browser = "com.android.chrome"
+        fun blocked(host: String, vararg installed: String) =
+            blockedApp(host, browser, mode = BlockMode.ALLOW_SELECTED, installed = installed.toSet())
+        assertNull(blocked("instagram.com"))
+        assertEquals(instagram, blocked("instagram.com", instagram))
+        // Few phones have every app of a shared site.
+        assertEquals(tiktokAsia, blocked("tiktok.com", tiktokAsia))
+        assertNull(blockedApp("tiktok.com", tiktok, mode = BlockMode.ALLOW_SELECTED, installed = setOf(tiktokAsia)))
+    }
+
+    @Test fun blockList_blocksTheSiteEvenWithoutTheApp() {
+        assertEquals(instagram, blockedApp("instagram.com", instagram, installed = emptySet()))
+    }
+
+    @Test fun hasSite_knowsWhichAppsHaveOne() {
+        assertTrue(SiteRules.hasSite(instagram))
+        assertFalse(SiteRules.hasSite("com.example.notes"))
     }
 }

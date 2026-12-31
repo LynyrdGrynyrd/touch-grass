@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -14,7 +15,6 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
-import com.andebugulin.nfcguard.BlockedSite
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.WindowPlan
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
@@ -26,7 +26,6 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -58,6 +57,7 @@ class WindowEnforcerTest {
     private val notes = "example.notes"
     private val home = "example.home"
     private var visiting: String? = null
+    private var chosen = emptySet<String>()
     private var checks = 0
 
     @Before fun setUp() {
@@ -81,7 +81,7 @@ class WindowEnforcerTest {
         locked: Boolean = false
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
-        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName)), locked,
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked,
             visiting = { visiting }, reason = { null })
     }
 
@@ -263,6 +263,20 @@ class WindowEnforcerTest {
         assertTrue(added.isEmpty())
     }
 
+    @Test fun `an allow list covers the chat head of an installed app`() {
+        chosen = setOf(social)
+        val head = Rect(320, 300, 400, 380)
+        opened(1, notes)
+        opened(2, social)
+        val look = requireNotNull(look(
+            openWindow(1, screen), openWindow(2, head, AccessibilityWindowInfo.TYPE_SYSTEM),
+            rule = BlockDecider.Rule(BlockMode.ALLOW_SELECTED, setOf(notes))
+        ))
+        assertEquals(listOf(social), look.blocked)
+        assertEquals(head, covers().single().bounds())
+        assertEquals(0, homes())
+    }
+
     // Names Android has not sent
 
     private fun rootOf(app: String) = AccessibilityNodeInfo.obtain().apply { packageName = app }
@@ -288,6 +302,46 @@ class WindowEnforcerTest {
         val before = checks
         waitFor("the name is known") { checks > before }
         assertEquals(listOf(social), requireNotNull(look(window)).blocked)
+        assertEquals(1, homes())
+    }
+
+    /** Look whenever the enforcer asks for it, like the monitor. Returns how often that was. */
+    private fun watch(window: AccessibilityWindowInfo, duration: Long, until: () -> Boolean = { false }): Int {
+        var looks = 0
+        val end = SystemClock.elapsedRealtime() + duration
+        while (true) {
+            val asked = checks
+            val next = SystemClock.elapsedRealtime() + requireNotNull(look(window)).nextLook
+            looks++
+            // An answer comes from a background thread, so give it real time but no time on the clock.
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            if (until()) break
+            if (checks > asked) continue
+            if (next > end) break
+            ShadowSystemClock.advanceBy(Duration.ofMillis(next - SystemClock.elapsedRealtime()))
+        }
+        return looks
+    }
+
+    @Test @Config(sdk = [28]) fun `a window with no answer yet is asked again within the time an app may stay open`() {
+        val window = openWindow(1, screen)
+        val opened = SystemClock.elapsedRealtime()
+        fun open() = SystemClock.elapsedRealtime() - opened
+        watch(window, 10_000) {
+            if (open() >= 200) shadowOf(window).setRoot(rootOf(social))
+            homes() > 0
+        }
+        assertEquals(1, homes())
+        assertTrue("open for ${open()} ms", open() <= 450)
+    }
+
+    @Test @Config(sdk = [28]) fun `a window that never answers is soon asked only as often as the safety check`() {
+        val window = openWindow(1, screen)
+        watch(window, 2_000)
+        val looks = watch(window, 60_000)
+        assertTrue("$looks looks in a minute", looks <= 13)
+        shadowOf(window).setRoot(rootOf(social))
+        watch(window, 5_000) { homes() > 0 }
         assertEquals(1, homes())
     }
 
@@ -317,25 +371,6 @@ class WindowEnforcerTest {
         waitFor("it is closed again") { closed() == 2 }
         assertEquals(0, homes())
         look(openWindow(1, screen))
-        assertTrue(covers().isEmpty())
-    }
-
-    // Browser
-
-    @Test fun `a blocked site is covered up to the address bar`() {
-        val sites = WindowEnforcer(service.get(), {}) { windows ->
-            windows.filter { it.app == "example.browser" }
-                .associate { it.id to BlockedSite(social, "social.example", Box(0, 0, 400, 60)) }
-        }
-        sites.observed(1, "example.browser")
-        shadowOf(service.get()).setWindows(listOf(openWindow(1, screen)))
-        val look = sites.enforce(BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social)),
-            PhonePackages.Found(setOf(home), emptySet()), false, { null }, { null })
-        assertNotNull(look)
-        assertEquals(listOf(social), look!!.blocked)
-        assertEquals(Rect(0, 60, 400, 800), covers().single().bounds())
-        assertEquals(0, homes())
-        sites.close()
         assertTrue(covers().isEmpty())
     }
 }

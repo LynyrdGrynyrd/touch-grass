@@ -37,8 +37,12 @@ internal class RecoverablePreference(
         return result
     }
 
-    fun write(encoded: String) {
-        prefs.edit { putString(key(index), encoded) }
+    /** [alongside] saves other keys in the same step, so neither can be stored without the other. */
+    fun write(encoded: String, alongside: SharedPreferences.Editor.() -> Unit = {}) {
+        prefs.edit {
+            putString(key(index), encoded)
+            alongside()
+        }
     }
 
     /** Only after explicit confirmation, under the same lock as ordinary saves. */

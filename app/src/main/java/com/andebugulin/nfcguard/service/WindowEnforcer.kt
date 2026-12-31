@@ -13,7 +13,6 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.MainThread
 import androidx.core.util.valueIterator
 import com.andebugulin.nfcguard.BlockDecider
-import com.andebugulin.nfcguard.BlockedSite
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.ScreenWindow
 import com.andebugulin.nfcguard.WindowPlanner
@@ -37,11 +36,9 @@ import kotlinx.coroutines.withContext
 internal class WindowEnforcer(
     private val service: AccessibilityService,
     private val requestCheck: () -> Unit,
-    /**
-     * Browser windows showing a blocked site, by window ID. Called on every look with the windows in
-     * view, so it has to answer from memory, read address bars elsewhere and then ask for a check.
-     */
-    private val blockedSites: (List<ScreenWindow>) -> Map<Int, BlockedSite> = { emptyMap() }
+    watchContent: (Boolean) -> Unit,
+    readAddress: (AccessibilityWindowInfo, browser: String) -> AddressBar.Reading? =
+        { window, browser -> window.rootOnly()?.let { AddressBar.read(it, browser) } }
 ) {
     /** What one look at the screen led to. */
     data class Look(
@@ -60,14 +57,22 @@ internal class WindowEnforcer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val covers = BlockCovers(service, requestCheck)
     private val home = ForceCloseEnforcer(service)
+    private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
 
     /** Whose window is whose. Android sends the name with an event, once the window comes into view. */
     private val owners = object : LinkedHashMap<Int, String>(64, .75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<Int, String>) = size > 200
     }
-    /** When each window without a known owner was first seen. */
-    private val nameless = HashMap<Int, Long>()
-    private val asking = HashSet<Int>()
+    private class Nameless(val since: Long) {
+        var askedAt = since
+        var tries = 0
+        var asking = false
+
+        /** An app that has not drawn yet may answer soon. One that stays silent must not keep us busy. */
+        fun untilAsking(now: Long) =
+            askedAt + (if (tries < MAX_NAME_TRIES) NAME_WAIT_MS else SAFETY_CHECK_MS) - now
+    }
+    private val nameless = HashMap<Int, Nameless>()
 
     private class Closing(val at: Long, val tries: Int)
     private val closing = HashMap<Int, Closing>()
@@ -75,9 +80,11 @@ internal class WindowEnforcer(
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
 
-    fun observed(window: Int, app: String) {
-        owners[window] = app
+    fun observed(window: Int, app: String, activity: String?) {
+        owners[window] = pages.ownerOf(app, activity, known = owners[window])
     }
+
+    fun contentChanged(window: Int) = pages.contentChanged(window)
 
     /**
      * @param visiting names the app of a gentle visit, given the apps in view, or null while that is unclear.
@@ -96,16 +103,20 @@ internal class WindowEnforcer(
             return null
         }
         val now = SystemClock.elapsedRealtime()
-        val windows = listed.map { it.toScreenWindow() }
+        val exempt = phone.launchers + phone.essential
+        val windows = listed.map { window ->
+            window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
+        }
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
         findNames(listed, apps, now)
-        val newest = nameless.values.maxOrNull()?.let { now - it }
+        val newest = nameless.values.maxOfOrNull { it.since }?.let { now - it }
 
         // A window without a name may belong to the visit, and an open notification shade hides every app.
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
-        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app })
-        val sites = blockedSites(windows)
-        fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, visit, locked, stuck, sites)
+        val sites = pages.blocked(listed, windows, rule, exempt)
+        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
+        fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
+            phone.chosen, visit, locked, stuck, sites)
         var plan = plan()
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
@@ -133,7 +144,7 @@ internal class WindowEnforcer(
 
         val waits = listOfNotNull(
             SAFETY_CHECK_MS,
-            NAME_WAIT_MS.takeIf { newest != null && newest < NAME_WAIT_MS },
+            nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } }
         )
@@ -148,6 +159,7 @@ internal class WindowEnforcer(
 
     fun clear() {
         covers.clear()
+        pages.clear()
         home.forget()
         leaving = null
         stuck.clear()
@@ -164,7 +176,7 @@ internal class WindowEnforcer(
             service.windowsOnAllDisplays.valueIterator().asSequence().flatten().toList()
         } else service.windows
 
-    private fun AccessibilityWindowInfo.toScreenWindow(): ScreenWindow {
+    private fun AccessibilityWindowInfo.toScreenWindow(app: String?): ScreenWindow {
         val kind = when (type) {
             AccessibilityWindowInfo.TYPE_APPLICATION -> ScreenWindow.Kind.APP
             AccessibilityWindowInfo.TYPE_INPUT_METHOD -> ScreenWindow.Kind.KEYBOARD
@@ -173,7 +185,7 @@ internal class WindowEnforcer(
             else -> ScreenWindow.Kind.SYSTEM
         }
         return ScreenWindow(
-            id, owners[id], area(), layer, kind, isInPictureInPictureMode, isFocused,
+            id, app, area(), layer, kind, isInPictureInPictureMode, isFocused,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) displayId else ScreenWindow.MAIN_DISPLAY
         )
     }
@@ -207,17 +219,18 @@ internal class WindowEnforcer(
         val unknown = apps.filter { it.app == null }.map { it.id }
         nameless.keys.retainAll(unknown.toSet())
         for (id in unknown) {
-            val waited = now - nameless.getOrPut(id) { now }
-            if (waited < NAME_WAIT_MS || !asking.add(id)) continue
+            val owner = nameless.getOrPut(id) { Nameless(now) }
+            if (owner.asking || owner.untilAsking(now) > 0) continue
+            owner.asking = true
+            owner.askedAt = now
+            owner.tries++
             val window = listed.first { it.id == id }
             scope.launch {
                 val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
-                asking -= id
+                owner.asking = false
                 stopNodeEvents()
-                if (app != null) {
-                    owners[id] = app
-                    requestCheck()
-                }
+                if (app != null) owners[id] = app
+                if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
             }
         }
     }
@@ -234,12 +247,9 @@ internal class WindowEnforcer(
         }
     }
 
-    private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root
-
     /**
      * After any app content is read, Android keeps sending us every change on the screen so that a
-     * cache of it stays correct. We never read twice, so turn that off again.
+     * cache of it stays correct. We always read afresh, so turn that off again.
      */
     fun stopNodeEvents() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
@@ -250,8 +260,13 @@ internal class WindowEnforcer(
         const val SAFETY_CHECK_MS = 5_000L
         const val NAME_WAIT_MS = 100L
         const val NAME_LIMIT_MS = 1_000L
+        const val MAX_NAME_TRIES = 10
         const val CLOSE_WAIT_MS = 1_000L
         const val MAX_HOME_TRIES = 3
         const val MAX_CLOSE_TRIES = 3
     }
 }
+
+/** The top of a window's content, without the rest of it that Android would otherwise send along. */
+private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root

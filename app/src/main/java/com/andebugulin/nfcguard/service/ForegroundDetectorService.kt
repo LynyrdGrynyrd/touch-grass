@@ -149,7 +149,7 @@ class ForegroundDetectorService : AccessibilityService() {
         /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
         @Volatile internal var onWindowsChanged: (() -> Unit)? = null
 
-        /** What sees every window, or null while accessibility is off. Main thread only. */
+        /** What sees every window, or null while accessibility is off. */
         internal val windows: WindowEnforcer? get() = instance?.enforcer
 
         private var watching = false

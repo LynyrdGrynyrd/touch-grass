@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.core.util.valueIterator
 import com.andebugulin.nfcguard.BlockDecider
@@ -169,11 +170,10 @@ internal class WindowEnforcer(
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
-        // The app that HOME was sent for has made it into the list.
-        if (leaving == UNLISTED && unlisted == null) leaving = plan.home?.window
         if (leaving !in covered) {
-            leaving = null
-            home.forget()
+            // HOME can come before we know the window: from usage events, or while this thread was busy.
+            leaving = plan.home?.takeIf { (leaving == null || leaving == UNLISTED) && home.sentFor(it.app) }?.window
+            if (leaving == null) home.forget()
         }
         // Some pop-up windows survive HOME. Stop taking the person Home and cover the window instead.
         plan.home?.let {
@@ -212,6 +212,18 @@ internal class WindowEnforcer(
             noApp = noApp && unlisted == null,
             askUsage = askUsage
         )
+    }
+
+    /**
+     * For when the main thread is too busy to look. The next look counts this HOME as its own.
+     * @param app a blocked app that is alone in front, or null if there is none.
+     */
+    @AnyThread
+    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
+        if (app != null) return home.sendHome(app)
+        // It may still be on its way out in the window list. That must not bring a second HOME.
+        if (home.settling() == 0L) home.forget()
+        return null
     }
 
     fun clear() {

@@ -367,6 +367,18 @@ class ClockGuardTest {
         assertFalse(phone.on())
     }
 
+    /** Android counts this as a boot. The kernel, and so elapsed time, carries on. */
+    @Test fun a_crash_of_android_itself_is_not_a_clock_change() {
+        for (jump in listOf(0L, -2 * hour)) {
+            val phone = timed(at("2026-10-12T10:00"), hour)
+            phone.boot++
+            phone.pass(minute)
+            phone.boot++
+            phone.moveClock(jump)
+            assertEquals("$jump", 59, phone.minutesUntil(on = false))
+        }
+    }
+
     @Test fun a_phone_that_does_not_count_boots_still_notices_a_restart() {
         val phone = timed(at("2026-10-12T10:00"), hour, online = true)
         phone.boot--

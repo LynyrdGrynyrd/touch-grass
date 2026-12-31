@@ -66,9 +66,10 @@ object ClockGuard {
         val offset = now.network?.let { now.wall - it }
         if (anchor == null) return state to ClockAnchor(now.boot, bootedAt, now.wall, now.zone, offset)
 
-        // Not every phone counts its boots, but elapsed time always starts again.
-        val sameBoot = now.boot == anchor.boot &&
-            now.elapsed >= anchor.seenAt - anchor.bootedAt - READING_ERROR
+        // Elapsed time starts again with the phone. The boot count also goes up when
+        // only Android restarts: elapsed time then carries on from before the last save.
+        val sameBoot = now.elapsed >= anchor.seenAt - anchor.bootedAt - READING_ERROR &&
+            (now.boot == anchor.boot || bootedAt <= anchor.seenAt - RESTART_ERROR)
         // How long the phone was off is unknown. Believe its clock, except that
         // this boot cannot have begun before the last save.
         val seen = if (sameBoot) (bootedAt - anchor.bootedAt).takeIf { abs(it) >= READING_ERROR } ?: 0

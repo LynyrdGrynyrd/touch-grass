@@ -47,6 +47,10 @@ class RigError(Exception):
     pass
 
 
+class NotOffered(RigError):
+    """This version of Android doesn't have what the route needs."""
+
+
 class Device:
     def __init__(self, serial, out):
         self.adb = [str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", serial]
@@ -479,8 +483,34 @@ def recents_return(rig, name):
     """Back into the app from its card in Recents, and again after each block."""
     return rig.device.probe(name, 25_000, [
         "taps off", "wait 300", OPEN, "wait 2500", "sh input keyevent HOME", "wait 1000", "mark",
-        "loop", "sh input keyevent APP_SWITCH", "wait 1200", "tapat 50 55", "wait 300", "taps on",
+        "loop", "recents button", "wait 1200", "tapat 50 55", "wait 300", "taps on",
         "seen 2000", "gone 500", "taps off"])
+
+
+def recents_live(way):
+    def play(rig, name):
+        """Recents opened right after the app, and left open. Android may keep the app running in its card."""
+        delay = (100, 300, 600)[(rig.turn - 1) % 3] if rig.focused else 600
+        before = navigation(rig.device, way)
+        try:
+            return rig.device.probe(name, 13_000, ["taps off", "wait 500", "mark", OPEN, f"wait {delay}",
+                                                   f"recents {way}"])
+        finally:
+            navigation(rig.device, before)
+    return play
+
+
+def navigation(device, way):
+    """Switch to the buttons or to gestures, and return which of them it was."""
+    prefix = "com.android.internal.systemui.navbar."
+    overlays = device.sh("cmd overlay list")
+    before = "swipe" if f"[x] {prefix}gestural" in overlays else "button"
+    if way != before:
+        if f"] {prefix}gestural" not in overlays:
+            raise NotOffered("This Android image has no gesture navigation.")
+        device.sh(f"cmd overlay enable-exclusive --category {prefix}{'gestural' if way == 'swipe' else 'threebutton'}")
+        time.sleep(4)
+    return before
 
 
 def notification(rig, name):
@@ -698,6 +728,8 @@ class Route:
 PHONE = "Checks that this opens, stays in front and isn't covered. Calls go no further than the emulator's modem."
 CLOCK = ("Only asks whether focus lasts to its real end, so a use counts from 4 s. "
          "The other routes time how fast a reopened app is blocked.")
+LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
+        "Only a card whose colours keep moving counts as use, not a still picture.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 ROUTES = {
     "cold_open": Route(cold_open),
@@ -710,6 +742,8 @@ ROUTES = {
     "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
                               note=PIP + " Timed from the blocker service starting, which includes its start-up."),
     "recents_return": Route(recents_return),
+    "recents_live": Route(recents_live("button"), touch=False, note=LIVE),
+    "recents_live_gesture": Route(recents_live("swipe"), touch=False, note=LIVE),
     "notification": Route(notification),
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
@@ -732,7 +766,7 @@ GROUPS = {
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
     "chat_head": ["chat_head"],
-    "return": ["recents_return", "notification", "bubble", "over_lock_screen"],
+    "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
     "website": ["website"],
     "clock": ["clock_timed", "clock_schedule"],
@@ -773,6 +807,8 @@ class Rig:
                     unopened = run
                     continue
                 failure = RigError("Touch Grass kept losing its accessibility service")
+            except NotOffered:
+                raise
             except RigError as error:
                 failure = error
             print(failure, flush=True)
@@ -882,6 +918,8 @@ def verdict(route, control, runs):
             notes.append("Leaving didn't work in the control either, so a cover left behind can't be told.")
     if control["hidden_ms"]:
         notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
+    if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:
+        notes.append(f"With focus off there was only a still picture of the app, for {control['with_still_ms']} ms.")
     late = route.ends and any(run["released_ms"] is None or run["released_ms"] > RELEASE_MS for run in runs)
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
@@ -968,7 +1006,8 @@ def main():
                 outcomes[key], [rig.repeat(key, n + 1) for n in range(args.repeats)]))
         print(f"Focus {'on' if focused else 'off'} done after {time.monotonic() - began:.0f} s", flush=True)
     results = [
-        rig.common | {"route": key, "status": "rig_error", "note": str(outcome)[-1000:], "runs": []}
+        rig.common | {"route": key, "status": "not_offered" if isinstance(outcome, NotOffered) else "rig_error",
+                      "note": str(outcome)[-1000:], "runs": []}
         if isinstance(outcome, RigError) else rig.result(key, *outcome)
         for key, outcome in outcomes.items()]
     for result in results:

@@ -52,7 +52,7 @@ def main():
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
-        if result["status"] == "rig_error":
+        if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")
 
 

@@ -27,6 +27,7 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.view.InputDevice;
 import android.view.InputEvent;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.WindowManager;
 
@@ -399,15 +400,37 @@ public final class Probe extends Instrumentation {
         long before = SystemClock.elapsedRealtime();
         long down = SystemClock.uptimeMillis();
         float px = x * width / 1000f, py = y * height / 1000f;
-        inject(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, px, py, 0));
+        touch(down, MotionEvent.ACTION_DOWN, px, py);
         SystemClock.sleep(8);
-        inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py, 0));
+        touch(down, MotionEvent.ACTION_UP, px, py);
         write("T " + before + ',' + (SystemClock.elapsedRealtime() - before) + ',' + x + ',' + y);
     }
 
-    /** From API 29 UiAutomation holds a touch until window animations end, which a finger doesn't. */
-    private void inject(MotionEvent event) throws ReflectiveOperationException {
+    /** Open Recents with its button, or with a swipe up from the bottom edge that stops halfway. */
+    private void recents(String way) throws Exception {
+        long down = SystemClock.uptimeMillis();
+        if (way.equals("button")) {
+            inject(new KeyEvent(down, down, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_APP_SWITCH, 0));
+            inject(new KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_APP_SWITCH, 0));
+            return;
+        }
+        float x = width / 2f, y = height - 2;
+        touch(down, MotionEvent.ACTION_DOWN, x, y);
+        for (int i = 1; i <= 80; i++) {
+            SystemClock.sleep(10);
+            touch(down, MotionEvent.ACTION_MOVE, x, y - height * 0.5f * Math.min(i, 25) / 25);
+        }
+        touch(down, MotionEvent.ACTION_UP, x, y - height * 0.5f);
+    }
+
+    private void touch(long down, int action, float x, float y) throws ReflectiveOperationException {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        inject(event);
+    }
+
+    /** From API 29 UiAutomation holds an event until window animations end, which a finger doesn't. */
+    private void inject(InputEvent event) throws ReflectiveOperationException {
         if (Build.VERSION.SDK_INT < 29) {
             ui.injectInputEvent(event, false);
             return;
@@ -459,6 +482,7 @@ public final class Probe extends Instrumentation {
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
                 case "taps": tapping = rest.equals("on"); break;
+                case "recents": recents(rest); break;
                 case "tapat": tapPercent(rest.split(" ")); break;
                 case "seen": until(Long.parseLong(rest), () -> latest.share[BLOCKED] >= SHOWING); break;
                 case "gone": {

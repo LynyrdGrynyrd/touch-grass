@@ -94,6 +94,18 @@ class TimelineTest(unittest.TestCase):
                        f"{APP} resume 1900\n{APP} stop 2400")
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1}, "own"), 100)
 
+    def test_recents_makes_a_card_of_the_app(self):
+        def states(steps, log):
+            return Timeline(f"X 1000 sh am start -n blocked/x\n{steps}", log).states(APP)
+        self.assertEqual(states("X 1600 recents button", f"{APP} resume 1300\n{APP} stop 9000"),
+                         [(1000, "whole"), (1300, "whole"), (1600, "card"), (9000, None)])
+        # Recents opened before the app was up.
+        self.assertEqual(states("X 1100 recents swipe", f"{APP} resume 1300"),
+                         [(1000, "whole"), (1100, "card")])
+        # Opened again from its card.
+        self.assertEqual(states("X 1600 recents button\nX 2000 tapat 50 55", f"{APP} resume 1300\n{APP} resume 2100")[-1],
+                         (2100, "whole"))
+
     def test_a_cover_has_to_shrink_with_picture_in_picture(self):
         small, screen, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "f" * 288, "0" * 288
         log = f"{APP} resume 900\n{APP} pip 3000\n{APP} stop 5000\n{APP} unpip 5001"

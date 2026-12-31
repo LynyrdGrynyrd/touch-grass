@@ -204,16 +204,25 @@ class Timeline:
         }
 
     def states(self, app):
-        """When the app went on or off the screen, by its own log: whole, in picture-in-picture or None.
+        """When the app went on or off the screen, by its own log: whole, as a card in Recents, in
+        picture-in-picture or None.
 
         Its window is up before it can log anything, so it counts from the step that opened it."""
         opening = [t for t, step in self.steps if step.startswith(("sh am ", "tapat", "tapicon"))]
+        recents = [t for t, step in self.steps if step.startswith("recents")]
         now, changes = None, []
-        for t, event in sorted(((t, e) for a, e, t in self.log if a == app), key=lambda change: change[0]):
-            if event in ("resume", "float") or event == "unpip" and now:
+        for t, event in sorted([(t, e) for a, e, t in self.log if a == app] + [(t, "recents") for t in recents],
+                               key=lambda change: change[0]):
+            opened, pressed = (max((at for at in times if at <= t), default=0) for times in (opening, recents))
+            if event == "recents":
                 if not now:
-                    t = max([at for at in opening if at <= t] + [at for at, _ in changes[-1:]], default=t)
-                now = "whole"
+                    continue
+                now = "card"
+            elif event in ("resume", "float") or event == "unpip" and now:
+                if not now:
+                    changes.append((max([opened or t] + [at for at, _ in changes[-1:]]), "whole"))
+                # Recents opened while the app was still starting.
+                now, t = ("card", pressed if not now else t) if pressed > opened else ("whole", t)
             elif event == "pip":
                 now = "pip"
             elif event == "stop":
@@ -224,10 +233,10 @@ class Timeline:
     def places(self, app):
         """Where the app sat in each state: the cells it filled for at least half of the time it showed."""
         states, places = self.states(app), {}
-        for state in ("whole", "pip"):
+        for state in ("whole", "card", "pip"):
             shown = []
             for (at, _, blocked), (after, *_) in zip(self.cells, [*self.cells[1:], (self.end,)]):
-                if blocked and at < self.end and (value_at(states, at) == "pip") == (state == "pip"):
+                if blocked and at < self.end and (value_at(states, at) or "whole") == state:
                     shown.append((after - at, blocked))
             total = sum(ms for ms, _ in shown)
             places[state] = grown(sum(

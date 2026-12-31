@@ -25,7 +25,8 @@ import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.ui.GrassPalette
 
 /**
- * Opaque windows over the visible parts of blocked apps. They take every touch meant for the app.
+ * Opaque windows over the visible parts of blocked apps. They take every touch meant for the app,
+ * and let touches through where the split-screen divider lies on top of it.
  *
  * Android does not count this type of window when it works out which apps are in view, so a covered
  * app stays in the window list. An ordinary overlay would hide it and make the cover flicker.
@@ -34,7 +35,7 @@ import com.andebugulin.nfcguard.ui.GrassPalette
 internal class BlockCovers(private val context: Context, private val onTouch: () -> Unit) {
 
     /** One app can need several rectangles, for example around the notification shade. */
-    private data class Key(val display: Int, val app: String, val host: String?)
+    private data class Key(val display: Int, val app: String, val host: String?, val touchable: Boolean)
     private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var leaving: Boolean)
 
     private var shown = emptyMap<Key, List<Shown>>()
@@ -45,13 +46,17 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
-        shown = covers.groupBy { Key(it.display, it.app, it.host) }.mapValues { (key, group) ->
+        shown = listOf(true, false).flatMap { touchable ->
+            covers.groupBy { Key(it.display, it.app, it.host, touchable) }.toList()
+        }.associate { (key, group) ->
             val leaving = group.any { it.leaving }
-            group.flatMap { it.area }.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
+            val boxes = group.flatMap { if (key.touchable) it.area else it.underDivider }
+            key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
                 val cover = place(key, box, leaving, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
                 // HOME takes a moment. The card that follows says what happened.
-                cover?.view?.say(words = i == 0 && !leaving) { it.showReason(reason(key.app), site = key.host) }
+                val words = i == 0 && key.touchable && !leaving
+                cover?.view?.say(words) { it.showReason(reason(key.app), site = key.host) }
                 cover
             }
         }
@@ -67,7 +72,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
 
     private fun place(key: Key, box: Box, leaving: Boolean, current: Shown?): Shown? {
         val display = contextFor(key.display) ?: return null
-        val params = params(box, leaving)
+        val params = params(box, leaving, key.touchable)
         return try {
             if (current != null) {
                 if (current.box != box || current.leaving != leaving) {
@@ -99,13 +104,14 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
     }
 
-    private fun params(box: Box, leaving: Boolean) = WindowManager.LayoutParams(
+    private fun params(box: Box, leaving: Boolean, touchable: Boolean) = WindowManager.LayoutParams(
         box.right - box.left, box.bottom - box.top, box.left, box.top,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
         PixelFormat.OPAQUE
     ).apply {
         // Window bounds are absolute, so START would mirror them in right-to-left languages.

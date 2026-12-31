@@ -216,7 +216,15 @@ class WindowEnforcerTest {
         val divider = openWindow(3, Rect(0, 385, 400, 415), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER)
         look(openWindow(1, top), openWindow(2, bottom), divider)
         assertEquals(0, homes())
-        assertEquals(385, covers().single().bounds().bottom)
+        val (cover, edge) = covers()
+        assertEquals(385, cover.bounds().bottom)
+        assertEquals(Rect(0, 385, 400, top.bottom), edge.bounds())
+        fun View.takesTouches() =
+            (layoutParams as WindowManager.LayoutParams).flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0
+        assertTrue(cover.takesTouches())
+        assertFalse("the divider must stay movable", edge.takesTouches())
+        main.idleFor(Duration.ofSeconds(1))
+        assertTrue(edge.panels().isEmpty())
     }
 
     private fun View.panels() = (this as ViewGroup).children.filterIsInstance<BlockerPanel>().toList()

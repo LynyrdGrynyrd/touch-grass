@@ -5,18 +5,17 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val size: Long
         get() = if (right <= left || bottom <= top) 0L else (right - left).toLong() * (bottom - top)
 
-    fun overlaps(other: Box): Boolean =
-        maxOf(left, other.left) < minOf(right, other.right) && maxOf(top, other.top) < minOf(bottom, other.bottom)
+    /** The part that belongs to both. Its [size] is 0 when they don't overlap. */
+    infix fun and(other: Box) =
+        Box(maxOf(left, other.left), maxOf(top, other.top), minOf(right, other.right), minOf(bottom, other.bottom))
 
     /** What stays in view when [other] lies on top. */
     operator fun minus(other: Box): List<Box> {
-        if (!overlaps(other)) return listOf(this)
-        val l = maxOf(left, other.left)
-        val t = maxOf(top, other.top)
-        val r = minOf(right, other.right)
-        val b = minOf(bottom, other.bottom)
+        val both = this and other
+        if (both.size == 0L) return listOf(this)
         return listOf(
-            Box(left, top, right, t), Box(left, t, l, b), Box(r, t, right, b), Box(left, b, right, bottom)
+            Box(left, top, right, both.top), Box(left, both.top, both.left, both.bottom),
+            Box(both.right, both.top, right, both.bottom), Box(left, both.bottom, right, bottom)
         ).filter { it.size > 0L }
     }
 }
@@ -64,6 +63,8 @@ data class WindowPlan(
         val app: String,
         val display: Int,
         val area: List<Box>,
+        /** Hidden too, but touches here move the split-screen divider and never reach the app. */
+        val underDivider: List<Box> = emptyList(),
         /** HOME is on its way, so this fills the screen until the app has gone. */
         val leaving: Boolean = false,
         val host: String? = null
@@ -109,7 +110,7 @@ object WindowPlanner {
         fun liesOverAPhoneApp(window: ScreenWindow) = windows.any { below ->
             (below.app in BlockDecider.CALL_APPS || below.app in dialers) &&
                 below.display == window.display && below.layer < window.layer &&
-                below.area.any { a -> window.area.any(a::overlaps) }
+                below.area.any { a -> window.area.any { (a and it).size > 0L } }
         }
         fun blocked(window: ScreenWindow): Boolean {
             val app = window.app ?: return false
@@ -138,7 +139,9 @@ object WindowPlanner {
                 val isBlocked = blocked(window)
                 val site = if (isBlocked) null else sites[window.id]?.takeIf { it.app != visiting }
                 if (!isBlocked && site == null) continue
-                val inTheWay = stack.filter { it.layer > window.layer && it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
+                val (dividers, inTheWay) = stack
+                    .filter { it.layer > window.layer && it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
+                    .partition { it.kind == ScreenWindow.Kind.DIVIDER }
                 val visible = inTheWay.fold(window.area) { left, above -> left.uncoveredBy(above) }
                 if (visible.isEmpty()) continue
 
@@ -154,7 +157,11 @@ object WindowPlanner {
                 val area = (listOfNotNull(bar) + covered).fold(visible) { left, box -> left - box }
                 if (area.isEmpty()) continue
                 covered += area
-                exact += WindowPlan.Cover(window.id, app, display, area, host = site?.host)
+                val divider = dividers.flatMap { it.area }
+                exact += WindowPlan.Cover(window.id, app, display,
+                    area = divider.fold(area) { left, box -> left - box },
+                    underDivider = area.flatMap { part -> divider.map { part and it } }.filter { it.size > 0L },
+                    host = site?.host)
             }
 
             val top = leavable.maxByOrNull { it.layer }

@@ -172,7 +172,7 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 39 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `WindowPlanTest` | 40 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
 | `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |

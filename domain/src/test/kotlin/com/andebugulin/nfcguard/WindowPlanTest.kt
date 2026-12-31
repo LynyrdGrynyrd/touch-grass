@@ -134,6 +134,20 @@ class WindowPlanTest {
         assertFalse("so does Home", plan.covers(500, 1970))
     }
 
+    /** Most of the divider's window is see-through: room for a finger on both sides of a thin bar. */
+    @Test fun `the blocked half is hidden up to the visible divider and dragging still works`() {
+        val wide = window(3, null, Box(0, 940, 1000, 1060), 5, Kind.DIVIDER)
+        val plan = plan(window(1, "social", top, 1), window(2, "notes", bottom, 2), wide, statusBar)
+        assertEquals(listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 940)),
+            underDivider = listOf(Box(0, 940, 1000, 990)))), plan.covers)
+
+        // Android 14 only counts the handle.
+        val handle = window(3, null, Box(400, 940, 600, 1060), 5, Kind.DIVIDER)
+        val cover = plan(window(1, "notes", top, 1), window(2, "social", bottom, 2), handle).covers.single()
+        assertEquals(listOf(Box(400, 1010, 600, 1060)), cover.underDivider)
+        assertEquals(bottom.size, (cover.area + cover.underDivider).sumOf { it.size })
+    }
+
     /** The other half is Recents or the home screen until the person has picked an app for it. */
     @Test fun `a split screen that is still being set up is never sent Home`() {
         for (other in listOf("home", "com.android.systemui")) {

@@ -47,10 +47,10 @@ index d8a0fd0..262962d 100644
      }
  
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-index 4d1a94f..593bb13 100644
+index c578566..24c5454 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-@@ -75,6 +75,7 @@ class BlockerService : Service() {
+@@ -80,6 +80,7 @@ class BlockerService : Service() {
  
      override fun onCreate() {
          super.onCreate()
@@ -58,18 +58,34 @@ index 4d1a94f..593bb13 100644
          AppLogger.init(this)
          mutableIdle.value = false
          mutableRunning.value = true
-@@ -414,7 +415,9 @@ class BlockerService : Service() {
-     ): Found? {
-         if (!ForegroundDetectorService.isRunning) return null
-         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
+@@ -280,6 +281,7 @@ class BlockerService : Service() {
+          */
+         internal fun ownScreenStarts() {
+             ownScreenUntil = android.os.SystemClock.elapsedRealtime() + OWN_SCREEN_MS
++            Trace.log("own screen starts")
+             ForegroundDetectorService.onWindowsChanged?.invoke()
+         }
+ 
+@@ -450,7 +452,9 @@ class BlockerService : Service() {
+         // Decides who acts. Whichever of the two comes second does nothing.
+         val taken = AtomicBoolean()
+         // Not a child of this check, which would then have to wait for it.
 +        val asked = android.os.SystemClock.elapsedRealtime()
-         return withContext(Dispatchers.Main) {
-+            Trace.log("main free after=${android.os.SystemClock.elapsedRealtime() - asked}")
-             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
-             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
-                 !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
+         val look = serviceScope.async(Dispatchers.Main) {
++            Trace.log("main free after=${android.os.SystemClock.elapsedRealtime() - asked} late=${taken.get()} usage=$inFront")
+             // Events that came while Main was busy are still behind us in its queue. Until they are handled,
+             // Android gives us the window list from before.
+             if (!taken.compareAndSet(false, true)) return@async null
+@@ -488,6 +492,7 @@ class BlockerService : Service() {
+                 it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
+         }
+         val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)
++        Trace.log("main busy, usage=$inFront visiting=$visiting home=$home")
+         return Found(
+             blocked = listOfNotNull(app), applied = home != ForceCloseEnforcer.HomeResult.FAILED,
+             sentHome = home == ForceCloseEnforcer.HomeResult.SENT, otherApp = false, next = 0L,
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-index 915dd4e..c7b9c61 100644
+index 4836c47..27c1571 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 @@ -30,6 +30,7 @@ class ForegroundDetectorService : AccessibilityService() {
@@ -163,10 +179,10 @@ index 0000000..93caef0
 +    private const val SLOW_MS = 30
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 18ef03d..cae60bc 100644
+index a5c4885..2a6cdd5 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -112,8 +112,12 @@ internal class WindowEnforcer(
+@@ -123,8 +123,12 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -179,7 +195,7 @@ index 18ef03d..cae60bc 100644
              clear()
              return null
          }
-@@ -163,7 +167,20 @@ internal class WindowEnforcer(
+@@ -185,7 +189,20 @@ internal class WindowEnforcer(
              }
          }
  
@@ -200,7 +216,7 @@ index 18ef03d..cae60bc 100644
          // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
          val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
              leaving = it.window
-@@ -260,6 +277,7 @@ internal class WindowEnforcer(
+@@ -300,6 +317,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -208,7 +224,7 @@ index 18ef03d..cae60bc 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -274,7 +292,10 @@ internal class WindowEnforcer(
+@@ -314,7 +332,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {

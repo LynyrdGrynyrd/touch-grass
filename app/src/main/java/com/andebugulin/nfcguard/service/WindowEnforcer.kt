@@ -139,7 +139,8 @@ internal class WindowEnforcer(
         }
         val left = outOfFocus.filterValues { it.left }.keys
         val noApp = seen.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
-        val couldBeSeen = noApp && !locked && !WindowPlanner.isHidden(seen, screen(), exempt)
+        val hidden = noApp && WindowPlanner.isHidden(seen, screen(), exempt)
+        val couldBeSeen = noApp && !locked && !hidden
         noAppSince = if (couldBeSeen) noAppSince ?: now else null
         val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
         // Android leaves out every app below a window that takes all touches, such as "isn't responding".
@@ -151,7 +152,9 @@ internal class WindowEnforcer(
                 ?.let { window.copy(pip = true, area = it.area) } ?: window
         }
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
-        findNames(listed, apps, now)
+        // It hides every app if it is the notification shade, but not if an app floats it.
+        val hiding = seen.filter { hidden && !locked && it.kind == ScreenWindow.Kind.SYSTEM && it.focused }
+        findNames(listed, apps + hiding, now)
         val newest = nameless.values.maxOfOrNull { it.since }?.let { now - it }
 
         // A window without a name may belong to the visit, and an open notification shade hides every app.
@@ -272,8 +275,8 @@ internal class WindowEnforcer(
      * Windows opened before we connected never sent their name. Asking for it means calling the app
      * itself, so wait for the event first and never ask on this thread: a frozen app takes seconds.
      */
-    private fun findNames(listed: List<AccessibilityWindowInfo>, apps: List<ScreenWindow>, now: Long) {
-        val unknown = apps.filter { it.app == null }.map { it.id }
+    private fun findNames(listed: List<AccessibilityWindowInfo>, wanted: List<ScreenWindow>, now: Long) {
+        val unknown = wanted.filter { it.app == null }.map { it.id }
         nameless.keys.retainAll(unknown.toSet())
         for (id in unknown) {
             val owner = nameless.getOrPut(id) { Nameless(now) }

@@ -525,6 +525,44 @@ class WindowEnforcerTest {
         assertEquals("who it is decides whether to go Home", 0, homes())
     }
 
+    /** After a restart of the phone or of our process nobody has told us whose window it is. */
+    @Test @Config(sdk = [28]) fun `a floating window that was open before we connected gets asked for its name`() {
+        fun full(id: Int, owner: String?) = openWindow(id, screen, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true,
+            root = owner?.let(::rootOf))
+        val overlay = full(92, "example.overlay")
+        assertEquals(100L, requireNotNull(look(overlay)).nextLook)
+        assertEquals(1, watch(overlay, 0))
+        var asked = false
+        watch(overlay, 1_000) { requireNotNull(look(overlay)).askUsage.also { asked = it } }
+        assertTrue(asked)
+        assertTrue(requireNotNull(look(overlay, inFront = listOf(social))).sentHome)
+
+        val shade = full(95, "com.android.systemui")
+        watch(shade, 1_000)
+        val before = checks
+        watch(shade, 20_000)
+        assertEquals("its name is known now", before, checks)
+        assertFalse(requireNotNull(look(shade)).askUsage)
+
+        val silent = full(96, null)
+        watch(silent, 2_000)
+        val looks = watch(silent, 60_000)
+        assertTrue("$looks looks in a minute", looks <= 13)
+        assertFalse(requireNotNull(look(silent, inFront = listOf(social))).sentHome)
+    }
+
+    /** Reading anything from a window makes older Android versions send every change in it from then on. */
+    @Test @Config(sdk = [28]) fun `a system window that hides nothing is never asked for its name`() {
+        val bar = openWindow(90, statusBar, AccessibilityWindowInfo.TYPE_SYSTEM, root = rootOf("com.android.systemui"))
+        val prompt = openWindow(91, dialog, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true, root = rootOf("android"))
+        repeat(10) {
+            look(bar, prompt)
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        assertEquals(0, checks)
+    }
+
     // Picture-in-picture
 
     @Test @Config(sdk = [28]) fun `a blocked picture-in-picture window is covered, closed and asked again if it stays`() {

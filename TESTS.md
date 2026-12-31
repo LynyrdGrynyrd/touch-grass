@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 33 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 35 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 39 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -283,6 +283,10 @@ Known limits:
 - **A floating window that fills the screen is never covered.** It can be an alarm. If it
   takes all touches and lets a blocked app show through, the app goes Home below it. Windows
   made for Android 7 or older can ignore that, and the app stays visible but out of reach.
+- **A window that never says whose it is can be the notification shade.** If one fills the
+  screen and hides every app from the list, nothing below it is blocked. It is asked ten times
+  within a second and then every 5 seconds. Any window that opens while focus is on says so
+  itself, so this concerns only one that was already open when accessibility connected.
 - **Below such a window, a split screen stays as it is.** Usage events name both apps but
   not their places.
 - **A web app is recognized only while it opens.** If its page was already open when

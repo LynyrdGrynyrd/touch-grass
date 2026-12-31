@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Rect
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -286,6 +287,46 @@ class WindowEnforcerTest {
         val before = checks
         waitFor("the name is known") { checks > before }
         assertEquals(listOf(social), requireNotNull(look(window)).blocked)
+        assertEquals(1, homes())
+    }
+
+    /** Look whenever the enforcer asks for it, like the monitor. Returns how often that was. */
+    private fun watch(window: AccessibilityWindowInfo, duration: Long, until: () -> Boolean = { false }): Int {
+        var looks = 0
+        val end = SystemClock.elapsedRealtime() + duration
+        while (true) {
+            val asked = checks
+            val next = SystemClock.elapsedRealtime() + requireNotNull(look(window)).nextLook
+            looks++
+            // An answer comes from a background thread, so give it real time but no time on the clock.
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            if (until()) break
+            if (checks > asked) continue
+            if (next > end) break
+            ShadowSystemClock.advanceBy(Duration.ofMillis(next - SystemClock.elapsedRealtime()))
+        }
+        return looks
+    }
+
+    @Test @Config(sdk = [28]) fun `a window with no answer yet is asked again within the time an app may stay open`() {
+        val window = openWindow(1, screen)
+        val opened = SystemClock.elapsedRealtime()
+        fun open() = SystemClock.elapsedRealtime() - opened
+        watch(window, 10_000) {
+            if (open() >= 200) shadowOf(window).setRoot(rootOf(social))
+            homes() > 0
+        }
+        assertEquals(1, homes())
+        assertTrue("open for ${open()} ms", open() <= 450)
+    }
+
+    @Test @Config(sdk = [28]) fun `a window that never answers is soon asked only as often as the safety check`() {
+        val window = openWindow(1, screen)
+        watch(window, 2_000)
+        val looks = watch(window, 60_000)
+        assertTrue("$looks looks in a minute", looks <= 13)
+        shadowOf(window).setRoot(rootOf(social))
+        watch(window, 5_000) { homes() > 0 }
         assertEquals(1, homes())
     }
 

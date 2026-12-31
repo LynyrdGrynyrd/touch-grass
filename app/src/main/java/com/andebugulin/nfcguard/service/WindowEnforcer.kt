@@ -63,9 +63,16 @@ internal class WindowEnforcer(
     private val owners = object : LinkedHashMap<Int, String>(64, .75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<Int, String>) = size > 200
     }
-    /** When each window without a known owner was first seen. */
-    private val nameless = HashMap<Int, Long>()
-    private val asking = HashSet<Int>()
+    private class Nameless(val since: Long) {
+        var askedAt = since
+        var tries = 0
+        var asking = false
+
+        /** An app that has not drawn yet may answer soon. One that stays silent must not keep us busy. */
+        fun untilAsking(now: Long) =
+            askedAt + (if (tries < MAX_NAME_TRIES) NAME_WAIT_MS else SAFETY_CHECK_MS) - now
+    }
+    private val nameless = HashMap<Int, Nameless>()
 
     private class Closing(val at: Long, val tries: Int)
     private val closing = HashMap<Int, Closing>()
@@ -102,7 +109,7 @@ internal class WindowEnforcer(
         }
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
         findNames(listed, apps, now)
-        val newest = nameless.values.maxOrNull()?.let { now - it }
+        val newest = nameless.values.maxOfOrNull { it.since }?.let { now - it }
 
         // A window without a name may belong to the visit, and an open notification shade hides every app.
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
@@ -136,7 +143,7 @@ internal class WindowEnforcer(
 
         val waits = listOfNotNull(
             SAFETY_CHECK_MS,
-            NAME_WAIT_MS.takeIf { newest != null && newest < NAME_WAIT_MS },
+            nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } }
         )
@@ -211,17 +218,18 @@ internal class WindowEnforcer(
         val unknown = apps.filter { it.app == null }.map { it.id }
         nameless.keys.retainAll(unknown.toSet())
         for (id in unknown) {
-            val waited = now - nameless.getOrPut(id) { now }
-            if (waited < NAME_WAIT_MS || !asking.add(id)) continue
+            val owner = nameless.getOrPut(id) { Nameless(now) }
+            if (owner.asking || owner.untilAsking(now) > 0) continue
+            owner.asking = true
+            owner.askedAt = now
+            owner.tries++
             val window = listed.first { it.id == id }
             scope.launch {
                 val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
-                asking -= id
+                owner.asking = false
                 stopNodeEvents()
-                if (app != null) {
-                    owners[id] = app
-                    requestCheck()
-                }
+                if (app != null) owners[id] = app
+                if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
             }
         }
     }
@@ -251,6 +259,7 @@ internal class WindowEnforcer(
         const val SAFETY_CHECK_MS = 5_000L
         const val NAME_WAIT_MS = 100L
         const val NAME_LIMIT_MS = 1_000L
+        const val MAX_NAME_TRIES = 10
         const val CLOSE_WAIT_MS = 1_000L
         const val MAX_HOME_TRIES = 3
         const val MAX_CLOSE_TRIES = 3

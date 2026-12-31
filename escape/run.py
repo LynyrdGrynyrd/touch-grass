@@ -616,6 +616,8 @@ class Rig:
         if route.allowed:
             run["allowed"] = timeline.kept(ALLOWED, route.allowed)
         if route.stays:
+            # The blocked app comes first here, before the timed part.
+            run["opened"] = any((app, event) == (BLOCKED, "resume") for app, event, _ in timeline.log)
             run["top"] = self.device.top()
             run["covered"] = max((share for _, share in timeline.watched), default=0)
             if key == "call":

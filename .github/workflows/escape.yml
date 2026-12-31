@@ -58,7 +58,7 @@ jobs:
       matrix:
         api: ['26', '29', '31', '34', '36', '37.0']
         build: [old, new]
-        group: [reopen, split, pip, floating, chat_head --allow]
+        group: [reopen, split, pip, floating, chat_head --allow, return, allowed]
         include:
           # Whether Android's core also goes down there without Touch Grass.
           - {api: '26', build: none, group: reopen --repeats 5}

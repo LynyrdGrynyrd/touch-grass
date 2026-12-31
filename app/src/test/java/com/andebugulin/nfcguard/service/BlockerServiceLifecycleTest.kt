@@ -11,10 +11,15 @@ import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.data.AppStateRepository
+import com.andebugulin.nfcguard.receiver.ServiceRestartReceiver
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
 import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
+import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +33,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * The service's own lifecycle — the part of `BlockerService` its collaborators'
@@ -216,18 +223,20 @@ class BlockerServiceLifecycleTest {
     }
 
     private fun scheduledAlarmCount() = shadowOf(alarmManager).scheduledAlarms.size
+    private fun clearAlarms() = (shadowOf(alarmManager).scheduledAlarms - guards())
+        .forEach { alarmManager.cancel(requireNotNull(it.operation)) }
+    private fun restartIsScheduled() = shadowOf(alarmManager).scheduledAlarms.any {
+        shadowOf(it.operation).savedIntent.component?.className == ServiceRestartReceiver::class.java.name
+    }
 
     @Test fun `swiping the app away schedules the service back`() {
         seedActiveMode()
         val controller = start()
-        shadowOf(alarmManager).scheduledAlarms.clear()
+        clearAlarms()
 
         controller.get().onTaskRemoved(null)
 
-        assertTrue(
-            "blocking must survive the user swiping the task away",
-            scheduledAlarmCount() > 0
-        )
+        assertTrue("blocking must survive the user swiping the task away", restartIsScheduled())
         controller.destroy()
     }
 
@@ -237,7 +246,7 @@ class BlockerServiceLifecycleTest {
      */
     @Test fun `with nothing active it does not resurrect itself`() {
         val controller = start(intentFor(activeModeIds = emptySet(), manuallyActivated = emptySet()))
-        shadowOf(alarmManager).scheduledAlarms.clear()
+        clearAlarms()
 
         controller.get().onTaskRemoved(null)
 
@@ -248,10 +257,70 @@ class BlockerServiceLifecycleTest {
     @Test fun `being destroyed while a mode is active also schedules a restart`() {
         seedActiveMode()
         val controller = start()
-        shadowOf(alarmManager).scheduledAlarms.clear()
+        clearAlarms()
 
         controller.destroy()
 
-        assertTrue(scheduledAlarmCount() > 0)
+        assertTrue(restartIsScheduled())
+    }
+
+    /** Broadcasts don't reach a process that was killed twice in a row, so this alarm starts the service itself. */
+    private fun guards() = shadowOf(alarmManager).scheduledAlarms.filter { shadowOf(it.operation).isForegroundService }
+    private fun guardIntent(): Intent = shadowOf(guards().single().operation).savedIntent
+    private fun startAndGuard(intent: Intent = intentFor()): ServiceController<BlockerService> = start(intent).also {
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (guards().isEmpty()) {
+            check(System.nanoTime() < deadline) { "no alarm" }
+            Thread.sleep(5)
+        }
+    }
+
+    @Config(sdk = [26, 34])
+    @Test fun `for the first minutes an alarm is always just ahead`() {
+        if (Build.VERSION.SDK_INT >= 31) ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        seedActiveMode()
+        val service = startAndGuard().get()
+        val worker = StandardTestDispatcher()
+        val guarding = CoroutineScope(worker).async { service.guardStart() }
+        for (second in 0 until 150) {
+            worker.scheduler.runCurrent()
+            val alarm = guards().single()
+            assertTrue("$second s", alarm.triggerAtTime - System.currentTimeMillis() in 5_000L..15_000L)
+            assertEquals("exact", 0L, alarm.windowLengthMs)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            worker.scheduler.advanceTimeBy(1_000)
+        }
+        clearAlarms()
+        worker.scheduler.advanceTimeBy(10_000)
+        assertTrue(guarding.isCompleted && guards().isEmpty())
+        assertEquals("the 15-minute check may have been dropped", 1, scheduledAlarmCount())
+    }
+
+    @Test fun `after a kill the alarm brings blocking back`() {
+        seedActiveMode()
+        startAndGuard()
+        val alarm = guardIntent()
+        releaseMonitor()
+        assertTrue("nothing left to guard", guards().isEmpty())
+
+        start(alarm)
+        assertEquals("TOUCH GRASS ACTIVE", title())
+    }
+
+    @Test fun `an alarm that reaches a living service changes nothing`() {
+        seedActiveMode()
+        val controller = startAndGuard(intentFor(activeModeIds = setOf("m1", "m2")))
+        assertEquals(Service.START_STICKY, controller.get().onStartCommand(guardIntent(), 0, 2))
+        assertTrue("not read again from the saved state, which has one", requireNotNull(text()).contains("2 MODES"))
+        assertFalse(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test fun `an alarm that comes after focus has ended leaves no service behind`() {
+        seedActiveMode()
+        startAndGuard()
+        val alarm = guardIntent()
+        releaseMonitor()
+        runBlocking { AppStateRepository.getInstance(app).update { it.copy(activeModes = emptySet()) } }
+        assertTrue(shadowOf(start(alarm).get()).isStoppedBySelf)
     }
 }

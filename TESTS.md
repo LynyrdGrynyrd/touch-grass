@@ -208,7 +208,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
-| `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
+| `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
 | `WebPagesTest` | 15 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
@@ -293,6 +293,10 @@ Known limits:
   screen and hides every app from the list, nothing below it is blocked. It is asked ten times
   within a second and then every 5 seconds. Any window that opens while focus is on says so
   itself, so this concerns only one that was already open when accessibility connected.
+- **After two quick kills, blocking can be off for about 10 seconds.** Android then waits 30
+  minutes before it restarts the service, and drops our broadcasts, the 15-minute check
+  included. So for the first 2.5 minutes an alarm that starts the service itself is kept 5 to
+  10 seconds ahead. Without exact-alarm access it can come much later.
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
   up or take one down. Until it is free, split screens, pop-ups, picture-in-picture and
   websites are not covered, and a focus session that starts then is not known yet.

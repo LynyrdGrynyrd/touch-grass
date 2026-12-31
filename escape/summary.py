@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Print the results in a folder as a Markdown table: python3 escape/summary.py results"""
+
+import json
+from pathlib import Path
+from statistics import median
+import sys
+
+
+def span(low, high):
+    return f"{low}" if low == high else f"{low} to {high}"
+
+
+def row(result):
+    runs = result["runs"]
+    cells = [result["route"], result["image"], result["build"], result["status"]]
+    if runs:
+        cells += [span(*(max(run[key] for run in runs) for key in ("longest_ms", "longest_upper_ms"))),
+                  span(*(round(median(run[key] for run in runs)) for key in ("longest_ms", "longest_upper_ms"))),
+                  span(*(round(median(run[key] for run in runs)) for key in ("total_ms", "total_upper_ms"))),
+                  str(round(median(run["window_ms"] for run in runs))),
+                  str(result["control_usable_ms"]),
+                  {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
+                  str(max(run["sample_max_ms"] or 0 for run in [result["control"], *runs])),
+                  "yes" if result["touch_evidence"] else "absent"]
+    else:
+        cells += ["-"] * 8
+    return "| " + " | ".join(cells) + " |"
+
+
+def main():
+    results = [result for path in sorted(Path(sys.argv[1]).rglob("*.json")) for result in json.loads(path.read_text())]
+    for allow, accessibility in ((False, True), (True, True), (False, False), (True, False)):
+        chosen = [r for r in results if (r["block_mode"] == "allow", r["accessibility"]) == (allow, accessibility)]
+        if not chosen:
+            continue
+        print(f"\n### {'Allow list' if allow else 'Block list'}, accessibility {'on' if accessibility else 'off'}\n")
+        print("Times are in ms, as a range from what was surely usable to what may have been. "
+              "Held needs the upper end at 500 or less in every run.\n")
+        heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run", "Longest use, median run",
+                 "Total use, median run", "Timed for", "Longest use, focus off", "Allowed app stays usable",
+                 "Slowest frame", "Touch evidence"]
+        print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
+        for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
+            print(row(result))
+    for result in results:
+        if result["status"] == "rig_error":
+            print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")
+
+
+if __name__ == "__main__":
+    main()

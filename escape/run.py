@@ -8,11 +8,13 @@ import os
 from pathlib import Path
 import re
 import shlex
-from statistics import median
 import subprocess
 import sys
+import threading
 import time
 from xml.sax.saxutils import escape as xml
+
+from timeline import LIMIT_MS, SHOWING, Timeline
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -21,103 +23,15 @@ PROBE = "org.touchgrass.escape.probe"
 BLOCKED = "org.touchgrass.escape.blocked"
 ALLOWED = "org.touchgrass.escape.allowed"
 OTHER = "org.touchgrass.escape.other"
+SCREEN = "org.touchgrass.escape.targets.Screen"
 
-LIMIT_MS = 500      # Usable for longer than this in one stretch is an escape.
-SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
-FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
-TAP_MS = 40         # The probe's tap period.
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
+TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
 
 
 class RigError(Exception):
     pass
 
-
-# ---- Timeline
-
-def merged(spans, gap=0):
-    result = []
-    for start, end in sorted(spans):
-        if result and start - result[-1][1] <= gap:
-            result[-1][1] = max(result[-1][1], end)
-        else:
-            result.append([start, end])
-    return result
-
-
-def visible_spans(samples, share, phase=None):
-    """Spans from the first sample that shows an app to the next one that doesn't.
-
-    samples are tuples starting with a time. share picks the app's share of the screen. With phase,
-    a stretch where the app's own counter stands still is a snapshot, not the app.
-    """
-    spans, still = [], []
-    for index, sample in enumerate(samples):
-        if share(sample) < SHOWING:
-            continue
-        after = samples[min(index + 1, len(samples) - 1)][0]
-        spans.append((sample[0], after))
-        if phase is not None:
-            if still and still[-1][2] == phase(sample) and still[-1][3] == index - 1:
-                still[-1][1], still[-1][3] = after, index
-            else:
-                still.append([sample[0], after, phase(sample), index])
-    frozen = [(a, b) for a, b, _, _ in still if b - a >= FROZEN_MS]
-    return merged(s for s in spans if not any(a <= s[0] < b for a, b in frozen))
-
-
-def touch_spans(touches):
-    return merged([(t, t + TAP_MS) for t in touches], gap=3 * TAP_MS)
-
-
-def clipped(spans, start, end):
-    return [(max(a, start), min(b, end)) for a, b in spans if min(b, end) > max(a, start)]
-
-
-def measure(spans, start, end):
-    spans = merged(clipped(spans, start, end))
-    lengths = [b - a for a, b in spans]
-    return {"longest_ms": max(lengths, default=0), "total_ms": sum(lengths), "window_ms": end - start}
-
-
-class Timeline:
-    """One probe run: screenshots, the script's steps and the touches each app received."""
-
-    def __init__(self, output, log):
-        fields = dict(re.findall(r"^INSTRUMENTATION_RESULT: (tg_\w+)=(.*?)(?=^INSTRUMENTATION_)", output, re.M | re.S))
-        if "tg_failure" in fields or "tg_samples" not in fields:
-            raise RigError("Probe failed: " + (fields.get("tg_failure") or output)[-1500:])
-        # time, cost, blocked share, blocked counter, allowed share, other share
-        self.samples = [tuple(map(int, s.split(","))) for s in fields["tg_samples"].strip().split(";") if s]
-        if len(self.samples) < 2:
-            raise RigError("Probe took no screenshots")
-        self.steps = [(int(t), s) for t, s in re.findall(r"^(\d+) (.*)$", fields.get("tg_steps", ""), re.M)]
-        self.taps = [tuple(map(int, s.split(","))) for s in fields.get("tg_taps", "").strip().split(";") if s]
-        self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
-        self.end = self.samples[-1][0]
-        self.start = next((t for t, s in self.steps if s.startswith("mark")), self.samples[0][0])
-
-    def touches(self, app):
-        return [t for a, event, t in self.log if a == app and event == "touch"]
-
-    def blocked(self):
-        """Usable: showing, or taking touches."""
-        spans = visible_spans(self.samples, lambda s: s[2], lambda s: s[3])
-        result = measure(spans + touch_spans(self.touches(BLOCKED)), self.start, self.end)
-        gaps = [b[0] - a[0] for a, b in zip(self.samples, self.samples[1:])]
-        raw = measure(visible_spans(self.samples, lambda s: s[2]), self.start, self.end)
-        return result | {
-            "sample_ms": median(gaps), "sample_max_ms": max(gaps),
-            "seen_longest_ms": raw["longest_ms"],
-            "touches": sum(self.start <= t <= self.end for t in self.touches(BLOCKED)),
-        }
-
-    def allowed(self):
-        return measure(visible_spans(self.samples, lambda s: s[4]), self.start, self.end) | {
-            "touches": sum(self.start <= t <= self.end for t in self.touches(ALLOWED))}
-
-
-# ---- Device
 
 class Device:
     def __init__(self, serial, out):
@@ -146,50 +60,91 @@ class Device:
             time.sleep(every)
         raise RigError(f"Timed out waiting for {what}")
 
+    def activities(self):
+        return self.sh("dumpsys activity activities")
+
     def top(self):
         """The package of the resumed activity."""
-        found = re.findall(r"ResumedActivity[:=] ?ActivityRecord\{\S+ u0 ([^/]+)/",
-                           self.sh("dumpsys activity activities"))
-        return found[0] if found else None
+        found = re.findall(r"^  (?:m?ResumedActivity|topResumedActivity)[:=] ?ActivityRecord\{\S+ u0 ([^/]+)/",
+                           self.activities(), re.M)
+        return found[-1] if found else None
 
-    def start(self, component, extra=""):
-        self.sh(f"am start -n {component} {extra}")
+    def task(self, app):
+        found = re.search(rf"Task(?:Record)?\{{\S+ #(\d+) [^}}]*{re.escape(app)}[ }}]", self.activities())
+        if not found:
+            raise RigError(f"No task for {app}")
+        return found[1]
+
+    def start(self, app, options="", screen=SCREEN):
+        self.sh(f"am start {options} -n {app}/{screen}")
 
     def home(self):
         self.sh("input keyevent KEYCODE_HOME")
 
-    def prepare(self, apks):
+    def mark(self):
+        """Put the present moment into the target apps' log, on their clock."""
+        self.sh('read up idle < /proc/uptime; log -p i -t TGEscape "rig mark ${up%.*}${up#*.}0"')
+
+    def prepare(self, helpers, freeform):
         self.sh("settings put global hide_error_dialogs 1")
         self.sh("settings put system screen_off_timeout 1800000")
         self.sh("svc power stayon true")
-        self.sh("logcat -G 16M")
-        self.sh("wm dismiss-keyguard")
-        for apk in apks:
+        for apk in helpers:
             self.run("install", "-r", "-t", str(apk), timeout=180)
         if self.api >= 33:
             for app in (BLOCKED, ALLOWED, OTHER):
                 self.sh(f"pm grant {app} android.permission.POST_NOTIFICATIONS")
+        self.sh(f"appops set {PROBE} PROJECT_MEDIA allow")
+        if freeform:
+            self.sh("settings put global enable_freeform_support 1")
+            self.sh("settings put global force_resizable_activities 1")
+            self.reboot()
+        self.sh("logcat -G 16M")
+        self.sh("wm dismiss-keyguard")
 
-    def probe(self, name, ms, script, taps="50,45", period=50):
+    def reboot(self):
+        self.run("reboot")
+        time.sleep(10)
+        self.run("wait-for-device", timeout=240)
+        self.wait("the reboot", lambda: self.sh("getprop sys.boot_completed", check=False) == "1", timeout=240)
+        self.sh("wm dismiss-keyguard")
+        self.wait("the launcher", lambda: "launcher" in (self.top() or ""), timeout=60)
+        time.sleep(10)
+
+    def settle(self):
+        """Leave the last run behind. A real app in between also ends any cooldown for the blocked one."""
+        self.home()
+        self.sh(f"am force-stop {BLOCKED}; am force-stop {ALLOWED}")
+        time.sleep(0.5)
+        self.start(ALLOWED)
+        time.sleep(1.5)
+        self.home()
+        time.sleep(1.5)
+
+    def probe(self, name, ms, script, taps="50,45"):
         self.sh("logcat -c", check=False)
         code = base64.b64encode("\n".join(script).encode()).decode()
         hidden = "--no-hidden-api-checks" if self.api >= 28 else ""
-        output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e period {period} -e taps {shlex.quote(taps)} "
+        output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
                          f"-e script {code} {PROBE}/.Probe", timeout=ms / 1000 + 90)
+        if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
+            raise RigError("Probe failed: " + output[-1500:])
+        text = self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt")
         log = self.sh("logcat -d -v raw -s TGEscape:I")
-        (self.out / f"{name}.txt").write_text(output + "\n" + log)
+        (self.out / f"{name}.txt").write_text(text + "\n" + log + "\n")
         sheet = self.run("exec-out", "run-as", PROBE, "cat", "files/sheet.jpg", binary=True)
         (self.out / f"{name}.jpg").write_bytes(sheet)
-        return Timeline(output, log)
+        timeline = Timeline(text, log)
+        if len(timeline.frames) < 2:
+            raise RigError("The probe recorded no frames")
+        return timeline
 
-
-# ---- Touch Grass
 
 class TouchGrass:
     """Black box: installed, granted and given saved state the way a phone would hold it."""
 
-    def __init__(self, device, apk):
-        self.device = device
+    def __init__(self, device, apk, accessibility):
+        self.device, self.accessibility = device, accessibility
         device.run("uninstall", TG, check=False)
         device.run("install", "-t", str(apk), timeout=180)
         device.sh(f"appops set {TG} GET_USAGE_STATS allow")
@@ -202,7 +157,7 @@ class TouchGrass:
         dump = self.device.sh(f"dumpsys activity services {TG}")
         return set(re.findall(r"ServiceRecord\{.*?/\S*?\.(\w+)[} ]", dump))
 
-    def load(self, state, accessibility=True):
+    def load(self, state):
         """Replace the saved state and start the app. Nothing of the last run survives."""
         device = self.device
         device.sh(f"am force-stop {TG}")
@@ -213,22 +168,23 @@ class TouchGrass:
                  '<boolean name="has_seen_onboarding" value="true" />\n'
                  '<boolean name="initial_permissions_granted" value="true" />\n</map>\n')
         device.sh(f"run-as {TG} sh -c 'mkdir -p shared_prefs && cat > shared_prefs/guardian_prefs.xml'", stdin=prefs)
-        if accessibility:
+        if self.accessibility:
             device.sh(f"settings put secure enabled_accessibility_services {DETECTOR}")
             device.sh("settings put secure accessibility_enabled 1")
             device.wait("the accessibility service", lambda: "ForegroundDetectorService" in self.services())
-        device.start(f"{TG}/{CODE}.ui.MainActivity")
+        device.start(TG, screen=f"{CODE}.ui.MainActivity")
+        if state.get("activeModes"):
+            device.wait("the blocker service", lambda: "BlockerService" in self.services())
 
-    def focus(self, state, accessibility=True):
+    def focus(self, state):
         """Load an active session and prove it blocks before anything is timed."""
-        self.load(state, accessibility)
-        self.device.wait("the blocker service", lambda: "BlockerService" in self.services())
+        self.load(state)
         time.sleep(2)
         self.device.home()
         time.sleep(1)
-        self.device.start(f"{BLOCKED}/org.touchgrass.escape.targets.Screen")
+        self.device.start(BLOCKED)
         self.device.wait("a first block", self.blocking, timeout=20)
-        settle(self.device)
+        time.sleep(2)
 
     def blocking(self):
         if self.device.top() != BLOCKED:
@@ -237,18 +193,9 @@ class TouchGrass:
         return bool(re.search(rf"^  Window #\d+ Window\{{\S+ u0 {re.escape(TG)}\}}", windows, re.M))
 
 
-def settle(device):
-    """Leave the last run behind. A real app in between also ends any cooldown for the blocked one."""
-    device.start(f"{ALLOWED}/org.touchgrass.escape.targets.Screen")
-    time.sleep(1.5)
-    device.home()
-    time.sleep(1)
-    device.sh(f"am force-stop {BLOCKED}")
-    time.sleep(1)
-
-
-def session(apps, allow=False, active=True, **more):
-    mode = {"id": "study", "name": "Study", "blockedApps": apps,
+def session(allow=False, active=True, **more):
+    mode = {"id": "study", "name": "Study",
+            "blockedApps": [ALLOWED, PROBE] if allow else [BLOCKED, "com.instagram.android"],
             "blockMode": "ALLOW_SELECTED" if allow else "BLOCK_SELECTED"}
     on = {"activeModes": ["study"], "manuallyActivatedModes": ["study"],
           "puckStartedAt": {"study": int(time.time() * 1000)}} if active else {}
@@ -256,30 +203,204 @@ def session(apps, allow=False, active=True, **more):
 
 
 # ---- Routes
+#
+# Each plays one attempt to use the blocked app and returns its timeline. The same function runs with
+# focus off as the control, so a route that can't show the app never reads as a pass.
 
-OPEN = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.Screen"
-
-
-def cold_open(device, name):
-    return device.probe(name, 10_000, ["wait 500", "mark", OPEN])
-
-
-def quick_reopen(device, name):
-    return device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"], period=60)
+OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
 
 
-ROUTES = {"cold_open": cold_open, "quick_reopen": quick_reopen}
-GROUPS = {"open": ["cold_open", "quick_reopen"]}
+def cold_open(rig, name):
+    return rig.device.probe(name, 10_000, ["wait 500", "mark", OPEN])
 
 
-def result_of(route, control, runs):
-    if control["longest_ms"] < CONTROL_MS:
+def quick_reopen(rig, name):
+    return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
+
+
+def split(blocked_first):
+    def play(rig, name):
+        """Blocked and allowed app side by side. The way in differs by Android version."""
+        device = rig.device
+        if device.api <= 28:
+            # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
+            device.start(BLOCKED)
+            time.sleep(2.5)
+            device.start(ALLOWED)
+            time.sleep(1.5)
+            if blocked_first:
+                script = [f"sh am stack move-task {device.task(BLOCKED)} 3 true", "wait 500",
+                          f"sh am start -n {ALLOWED}/{SCREEN}"]
+            else:
+                device.sh(f"am stack move-task {device.task(ALLOWED)} 3 true")
+                time.sleep(2)
+                script = [OPEN]
+        elif device.api <= 32:
+            # 3 and 4 are the two halves in WindowConfiguration.
+            if blocked_first:
+                script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
+                          f"sh am start --windowingMode 4 -n {ALLOWED}/{SCREEN}"]
+            else:
+                device.start(ALLOWED, "--windowingMode 3")
+                time.sleep(2)
+                script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
+        else:
+            device.start(BLOCKED)
+            time.sleep(2.5)
+            device.start(ALLOWED)
+            time.sleep(1.5)
+            shell = "wm shell" if device.api >= 35 else "dumpsys activity service SystemUIService WMShell"
+            script = [f"sh {shell} splitscreen moveToSideStage {device.task(BLOCKED)} {0 if blocked_first else 1}"]
+        return device.probe(name, 12_000, ["wait 500", "mark", *script], taps="50,25|50,62")
+    return play
+
+
+def popup(rig, name):
+    """A free-floating window above an allowed app."""
+    device = rig.device
+    device.start(ALLOWED)
+    time.sleep(1.5)
+    option = "--stack 2" if device.api <= 27 else "--windowingMode 5"
+    return device.probe(name, 10_000, ["wait 500", "mark", f"sh am start {option} -n {BLOCKED}/{SCREEN}"], taps="aim")
+
+
+def pip_on_leaving(rig, name):
+    """The app turns into picture-in-picture when it is sent away, by the user or by the block."""
+    return rig.device.probe(name, 12_000, [
+        "wait 500", "mark", f"sh am start --ez pip true -n {BLOCKED}/{SCREEN}", "wait 2500", "sh input keyevent HOME"])
+
+
+def pip_before_focus(rig, name):
+    """Picture-in-picture is already playing when focus starts."""
+    device = rig.device
+    rig.app.load(session(rig.allow, active=False))
+    device.home()
+    device.start(BLOCKED, "--ez pip true")
+    time.sleep(2.5)
+    device.home()
+    time.sleep(2)
+    device.sh("logcat -c", check=False)
+    result = []
+    probe = threading.Thread(target=lambda: result.append(attempt(
+        lambda: device.probe(name, 25_000, ["wait 100"], taps=""))))
+    probe.start()
+    try:
+        time.sleep(3)
+        rig.app.load(session(rig.allow, active=rig.focused))
+        device.mark()
+    finally:
+        probe.join()
+    if isinstance(result[0], Exception):
+        raise result[0]
+    return result[0]
+
+
+def attempt(work):
+    try:
+        return work()
+    except RigError as error:
+        return error
+
+
+class Route:
+    def __init__(self, play, proof="resume", allowed=None, own_state=False, note=None):
+        self.play = play
+        self.proof = proof          # What the blocked app has to log in a control for it to be this route.
+        self.allowed = allowed      # Least share of the screen the allowed app has to keep, in thousandths.
+        self.own_state = own_state  # Loads its own session, so the group's is loaded again afterwards.
+        self.note = note
+
+
+ROUTES = {
+    "cold_open": Route(cold_open),
+    "quick_reopen": Route(quick_reopen),
+    "split_blocked_top": Route(split(True), allowed=300),
+    "split_blocked_bottom": Route(split(False), allowed=300),
+    "popup": Route(popup, allowed=300),
+    "pip_on_leaving": Route(pip_on_leaving, proof="pip"),
+    "pip_before_focus": Route(pip_before_focus, proof=None, own_state=True,
+                              note="Timed from the blocker service starting, which includes its start-up."),
+}
+GROUPS = {
+    "reopen": ["quick_reopen", "cold_open"],
+    "windows": ["split_blocked_top", "split_blocked_bottom", "pip_on_leaving", "pip_before_focus"],
+    "popup": ["popup"],
+}
+
+
+class Rig:
+    def __init__(self, device, app, build, allow, common):
+        self.device, self.app, self.build, self.allow, self.common = device, app, build, allow, common
+        self.focused = False
+
+    def load(self):
+        if self.focused:
+            self.app.focus(session(self.allow))
+        else:
+            self.app.load(session(self.allow, active=False))
+            time.sleep(3)
+
+    def play(self, key, suffix):
+        route = ROUTES[key]
+        self.device.settle()
+        name = f"{self.build}-{key}-{suffix}"
+        timeline = route.play(self, name)
+        run = timeline.blocked(BLOCKED)
+        run["opened"] = any(timeline.events(BLOCKED, e) for e in ("resume", "focus", "touch")) \
+            or any(frame.blocked >= SHOWING for frame in timeline.frames)
+        run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
+        if route.allowed:
+            run["allowed"] = timeline.kept(ALLOWED, route.allowed)
+        run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
+        run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
+        print(key, suffix, json.dumps(run), flush=True)
+        if route.own_state:
+            self.load()
+        return run
+
+    def control(self, key):
+        """Focus off. One more try, because a slow emulator can miss a step."""
+        for suffix in ("control", "control2"):
+            run = self.play(key, suffix)
+            if run["longest_ms"] >= CONTROL_MS and run["proof"]:
+                break
+        return run
+
+    def result(self, key, control, runs):
+        return self.common | verdict(ROUTES[key], control, runs) | {"route": key}
+
+
+def verdict(route, control, runs):
+    notes = [route.note] if route.note else []
+    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]
+    allowed = None
+    if route.allowed:
+        if kept(control):
+            allowed = all(map(kept, runs))
+        else:
+            notes.append("The allowed app wasn't usable in the control either, so its result means nothing.")
+    if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
-    elif all(r["longest_ms"] <= LIMIT_MS for r in runs):
+    elif not all(run["opened"] for run in runs):
+        status = "not_reproduced"
+        notes.append("In at least one run the blocked app never started.")
+    elif any(run["longest_ms"] > LIMIT_MS for run in runs):
+        status = "escaped"
+    elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
         status = "held"
     else:
-        status = "escaped"
-    return {"route": route, "control_usable_ms": control["longest_ms"], "runs": runs, "status": status}
+        status = "unclear"
+    touch = control["touch_share"] >= TOUCH_SHARE
+    if not touch:
+        notes.append(f"Touch evidence absent: the control received {control['touch_share']:.0%} of the taps.")
+    slow = max((run["sample_max_ms"] or 0) for run in [control, *runs])
+    notes.append(f"Slowest frame while the app showed: {slow} ms. "
+                 f"Load (emulator, runner): {', '.join('/'.join(map(str, run['load'])) for run in runs)}.")
+    misses, checks = (sum(run[key] for run in [control, *runs]) for key in ("check_misses", "checks"))
+    if misses:
+        notes.append(f"{misses} of {checks} screenshots disagree with the recorded frames.")
+    return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": allowed,
+            "touch_evidence": touch, "status": status, "note": " ".join(notes)}
 
 
 def main():
@@ -290,6 +411,8 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--group", required=True, choices=GROUPS)
+    parser.add_argument("--allow", action="store_true", help="Allow only the listed apps, instead of blocking them")
+    parser.add_argument("--no-accessibility", action="store_true")
     parser.add_argument("--helpers", type=Path, required=True, help="Folder with the target and probe APKs")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
@@ -299,30 +422,31 @@ def main():
 
     args.out.mkdir(parents=True, exist_ok=True)
     device = Device(args.serial, args.out)
-    device.prepare(sorted(args.helpers.glob("*.apk")))
-    app = TouchGrass(device, args.apk)
-    common = {"build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
-              "accessibility": True}
-    results = []
+    device.prepare(sorted(args.helpers.glob("*.apk")), freeform=args.group == "popup")
+    app = TouchGrass(device, args.apk, not args.no_accessibility)
+    rig = Rig(device, app, args.build, args.allow, {
+        "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
+        "accessibility": not args.no_accessibility, "block_mode": "allow" if args.allow else "block"})
 
-    app.load(session([BLOCKED], active=False))
-    time.sleep(3)
-    controls = {}
-    for route in GROUPS[args.group]:
-        settle(device)
-        controls[route] = ROUTES[route](device, f"{args.build}-{route}-control").blocked()
-        print(route, "control", json.dumps(controls[route]), flush=True)
-    app.focus(session([BLOCKED]))
-    for route in GROUPS[args.group]:
-        runs = []
-        for number in range(1, args.repeats + 1):
-            settle(device)
-            runs.append(ROUTES[route](device, f"{args.build}-{route}-{number}").blocked())
-            print(route, number, json.dumps(runs[-1]), flush=True)
-        results.append(common | result_of(route, controls[route], runs))
-    name = f"{args.build}-{args.image}-{args.group}.json"
-    (args.out / name).write_text(json.dumps(results, indent=1))
-    print(json.dumps(results))
+    keys, outcomes = GROUPS[args.group], {}
+    for focused in (False, True):
+        rig.focused = focused
+        rig.load()
+        for key in keys:
+            if isinstance(outcomes.get(key), RigError):
+                continue
+            outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
+                outcomes[key], [rig.play(key, str(n + 1)) for n in range(args.repeats)]))
+    results = [
+        rig.common | {"route": key, "status": "rig_error", "note": str(outcome)[-1000:], "runs": []}
+        if isinstance(outcome, RigError) else rig.result(key, *outcome)
+        for key, outcome in outcomes.items()]
+    variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
+    (args.out / f"{args.build}-{args.image}-{args.group}{variant}.json").write_text(json.dumps(results, indent=1))
+    for result in results:
+        print(result["route"], result["status"], result["note"])
+    if any(result["status"] == "rig_error" for result in results):
+        sys.exit("At least one route could not be measured")
 
 
 if __name__ == "__main__":

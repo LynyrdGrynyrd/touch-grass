@@ -4,11 +4,21 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.hardware.input.InputManager;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -17,47 +27,58 @@ import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.MotionEvent;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Watches the screen and taps it while a script of steps runs, then reports the timeline.
+ * Records every frame the screen shows and taps it while a script of steps runs, then writes the
+ * timeline to files/timeline.txt and a sheet of frames to files/sheet.jpg.
  *
- * Arguments: ms (length), period (least time between screenshots), taps ("x,y|x,y" in percent,
- * tapped in turn) and script (Base64, one step a line). Times are SystemClock.elapsedRealtime.
+ * Arguments: ms (length), taps ("x,y|x,y" in percent, tapped in turn; "aim" follows the blocked app
+ * to wherever it last showed) and script (Base64, one step a line). Times are
+ * SystemClock.elapsedRealtime. Lines in the timeline:
+ *   F stamp,arrival,run,blocked,phase,allowed,other   a frame, with each app's share in thousandths
+ *   S before,after,blocked                            a screenshot, to check the frames against
+ *   T before,took                                     a tap sent
+ *   X time step                                       a step of the script started
  */
 public final class Probe extends Instrumentation {
     private static final int BLOCKED = 0, ALLOWED = 1, OTHER = 2;
     private static final int COLUMNS = 24, ROWS = 48;
-    private static final int TILE_WIDTH = 108, TILES_ACROSS = 12, MAX_TILES = 72;
+    private static final int FRAME_WIDTH = 180;
+    /** Frames that can wait in the queue. The run count of a frame shows how close it came to that. */
+    private static final int QUEUE = 12;
+    private static final int TILE_WIDTH = 90, TILES_ACROSS = 14, MAX_TILES = 112;
     /** Least share of the screen, in thousandths, that counts as an app showing. */
     private static final int SHOWING = 20;
 
     private Bundle arguments;
     private UiAutomation ui;
+    private int width, height;
     private long end;
+    private PrintWriter timeline;
 
-    /** What the latest screenshot showed. */
+    /** Which apps a picture of the screen shows, and where, in thousandths. */
     private static final class Look {
         final int[] share = new int[3];
         final int[] x = new int[3];
         final int[] y = new int[3];
         /** Counter drawn by the blocked app, or -1. */
         int phase = -1;
-        long at;
     }
 
     private volatile Look latest = new Look();
     private volatile boolean tapping = true;
     private volatile long blockedGoneAt;
+    /** Where the blocked app last showed, in thousandths. */
+    private volatile int aimX = -1, aimY;
     private volatile String failure;
-    private final StringBuffer steps = new StringBuffer();
-    private final StringBuffer taps = new StringBuffer();
 
     @Override
     public void onCreate(Bundle arguments) {
@@ -68,94 +89,76 @@ public final class Probe extends Instrumentation {
 
     @Override
     public void onStart() {
-        Bundle result = new Bundle();
-        try {
-            result.putString("tg_samples", watch());
-            result.putString("tg_steps", steps.toString());
-            result.putString("tg_taps", taps.toString());
+        try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), "timeline.txt"))) {
+            timeline = out;
+            watch();
         } catch (Exception e) {
             failure = trace(e);
         }
-        if (failure != null) result.putString("tg_failure", failure);
+        Bundle result = new Bundle();
+        result.putString("tg_result", failure == null ? "ok" : failure);
         finish(Activity.RESULT_OK, result);
     }
 
-    private String watch() throws Exception {
-        ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
-        // Ask for no events, so apps don't produce more of them than they would for a user.
-        AccessibilityServiceInfo info = ui.getServiceInfo();
-        info.eventTypes = 0;
-        ui.setServiceInfo(info);
+    private synchronized void write(String line) {
+        timeline.println(line);
+    }
+
+    private void watch() throws Exception {
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Screenshots, touches and shell only. Accessibility never learns that the probe exists.
+            ui = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+        } else {
+            // Below that the probe is an accessibility service itself. Ask for no events, so
+            // apps don't produce more of them than they would for a user.
+            ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+            AccessibilityServiceInfo info = ui.getServiceInfo();
+            info.eventTypes = 0;
+            ui.setServiceInfo(info);
+        }
+        if (Build.VERSION.SDK_INT >= 29) ui.adoptShellPermissionIdentity();
 
         long length = Long.parseLong(arguments.getString("ms"));
-        long period = Long.parseLong(arguments.getString("period", "50"));
+        String points = arguments.getString("taps", "");
         String script = new String(Base64.decode(arguments.getString("script", ""), Base64.DEFAULT),
                 StandardCharsets.UTF_8);
-
         Bitmap first = ui.takeScreenshot();
-        int width = first.getWidth(), height = first.getHeight();
-        long start = SystemClock.elapsedRealtime();
-        end = start + length;
-        blockedGoneAt = start;
+        width = first.getWidth();
+        height = first.getHeight();
 
-        String points = arguments.getString("taps", "");
-        Thread tapper = new Thread(() -> guarded(() -> tap(points, width, height)), "tapper");
-        Thread actor = new Thread(() -> guarded(() -> act(script)), "actor");
-        if (!points.isEmpty()) tapper.start();
-        actor.start();
-
-        int tileHeight = TILE_WIDTH * height / width + 14;
-        Bitmap sheet = Bitmap.createBitmap(TILE_WIDTH * TILES_ACROSS,
-                tileHeight * (MAX_TILES / TILES_ACROSS), Bitmap.Config.RGB_565);
-        Canvas canvas = new Canvas(sheet);
-        Paint paint = new Paint();
-        paint.setColor(Color.WHITE);
-        paint.setTextSize(11);
-        long tilePeriod = Math.max(200, length / MAX_TILES);
-        int tiles = 0;
-
-        StringBuilder samples = new StringBuilder();
-        while (SystemClock.elapsedRealtime() < end) {
-            long before = SystemClock.elapsedRealtime();
-            Bitmap shot = ui.takeScreenshot();
-            long after = SystemClock.elapsedRealtime();
-            if (shot == null) continue;
-            Look look = look(shot);
-            look.at = (before + after) / 2;
-            if (look.share[BLOCKED] >= SHOWING) blockedGoneAt = Long.MAX_VALUE;
-            else if (blockedGoneAt == Long.MAX_VALUE) blockedGoneAt = look.at;
-            latest = look;
-            samples.append(look.at).append(',').append(after - before).append(',')
-                    .append(look.share[BLOCKED]).append(',').append(look.phase).append(',')
-                    .append(look.share[ALLOWED]).append(',').append(look.share[OTHER]).append(';');
-            if (tiles < MAX_TILES && look.at - start >= tiles * tilePeriod) {
-                int left = tiles % TILES_ACROSS * TILE_WIDTH, top = tiles / TILES_ACROSS * tileHeight;
-                canvas.drawBitmap(shot, null, new Rect(left, top, left + TILE_WIDTH - 2, top + tileHeight - 14), null);
-                canvas.drawText(String.valueOf(look.at - start), left + 2, top + tileHeight - 3, paint);
-                tiles++;
-            }
-            shot.recycle();
-            long rest = period - (SystemClock.elapsedRealtime() - before);
-            if (rest > 0) SystemClock.sleep(rest);
+        ImageReader reader = ImageReader.newInstance(
+                FRAME_WIDTH, FRAME_WIDTH * height / width, PixelFormat.RGBA_8888, QUEUE);
+        VirtualDisplay mirror = mirror(reader);
+        try {
+            end = SystemClock.elapsedRealtime() + length;
+            blockedGoneAt = SystemClock.elapsedRealtime();
+            Thread tapper = started("tapper", () -> tap(points));
+            Thread actor = started("actor", () -> act(script));
+            Thread checker = started("checker", this::screenshots);
+            frames(reader);
+            tapper.join(5_000);
+            actor.join(5_000);
+            checker.join(5_000);
+        } finally {
+            mirror.release();
+            reader.close();
         }
-        actor.join(5_000);
-        tapper.join(5_000);
-        try (FileOutputStream out = new FileOutputStream(getTargetContext().getFileStreamPath("sheet.jpg"))) {
-            sheet.compress(Bitmap.CompressFormat.JPEG, 70, out);
-        }
-        return samples.toString();
     }
 
     private interface Work {
         void run() throws Exception;
     }
 
-    private void guarded(Work work) {
-        try {
-            work.run();
-        } catch (Exception e) {
-            failure = trace(e);
-        }
+    private Thread started(String name, Work work) {
+        Thread thread = new Thread(() -> {
+            try {
+                work.run();
+            } catch (Exception e) {
+                failure = trace(e);
+            }
+        }, name);
+        thread.start();
+        return thread;
     }
 
     private static String trace(Exception e) {
@@ -164,30 +167,134 @@ public final class Probe extends Instrumentation {
         return text.toString();
     }
 
-    private static Look look(Bitmap shot) {
+    // ---- Frames
+
+    /** A small copy of the screen that SurfaceFlinger redraws for each frame it shows. */
+    private VirtualDisplay mirror(ImageReader reader) throws Exception {
+        int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
+        if (Build.VERSION.SDK_INT >= 34) {
+            return getContext().getSystemService(DisplayManager.class).createVirtualDisplay(
+                    "escape", reader.getWidth(), reader.getHeight(), 160, reader.getSurface(), flags);
+        }
+        // The shell identity can't record there. Take the way a screen recorder app does.
+        getContext().startActivity(new Intent(getContext(), Consent.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        Intent grant = Consent.GRANTS.poll(10, TimeUnit.SECONDS);
+        if (grant == null) throw new IllegalStateException("No screen recording grant");
+        MediaProjection projection = getContext().getSystemService(MediaProjectionManager.class)
+                .getMediaProjection(Activity.RESULT_OK, grant);
+        VirtualDisplay display = projection.createVirtualDisplay(
+                "escape", reader.getWidth(), reader.getHeight(), 160, flags, reader.getSurface(), null, null);
+        shell("input keyevent KEYCODE_HOME");
+        SystemClock.sleep(1_500);
+        return display;
+    }
+
+    private void frames(ImageReader reader) throws Exception {
+        int tileHeight = TILE_WIDTH * height / width + 14;
+        Bitmap sheet = Bitmap.createBitmap(TILE_WIDTH * TILES_ACROSS,
+                tileHeight * (MAX_TILES / TILES_ACROSS), Bitmap.Config.RGB_565);
+        Canvas canvas = new Canvas(sheet);
+        Paint paint = new Paint();
+        paint.setColor(Color.WHITE);
+        paint.setTextSize(11);
+        long start = SystemClock.elapsedRealtime(), length = end - start;
+        // Image stamps use the monotonic clock. The device never sleeps here, so the two move together.
+        long offset = SystemClock.elapsedRealtimeNanos() - System.nanoTime();
+        Bitmap picture = null;
+        long nextTile = 0;
+        int tiles = 0, run = 0;
+        boolean showed = false;
+        while (SystemClock.elapsedRealtime() < end) {
+            Image image = reader.acquireNextImage();
+            if (image == null) {
+                run = 0;
+                SystemClock.sleep(3);
+                continue;
+            }
+            run++;
+            long arrival = SystemClock.elapsedRealtime();
+            long stamp = (image.getTimestamp() + offset) / 1_000_000;
+            Image.Plane plane = image.getPlanes()[0];
+            ByteBuffer pixels = plane.getBuffer();
+            Look look = look(pixels, plane.getRowStride(), image.getWidth(), image.getHeight());
+            boolean shows = look.share[BLOCKED] >= SHOWING;
+            if (shows) {
+                blockedGoneAt = Long.MAX_VALUE;
+                aimX = look.x[BLOCKED];
+                aimY = look.y[BLOCKED];
+            } else if (blockedGoneAt == Long.MAX_VALUE) {
+                blockedGoneAt = stamp;
+            }
+            latest = look;
+            write("F " + stamp + ',' + arrival + ',' + run + ',' + look.share[BLOCKED] + ',' + look.phase
+                    + ',' + look.share[ALLOWED] + ',' + look.share[OTHER]);
+            // Every appearance and disappearance gets a tile, and so does every step of the way.
+            if (tiles < MAX_TILES && (shows != showed || stamp - start >= nextTile)) {
+                if (picture == null) {
+                    picture = Bitmap.createBitmap(plane.getRowStride() / 4, image.getHeight(), Bitmap.Config.ARGB_8888);
+                }
+                pixels.rewind();
+                picture.copyPixelsFromBuffer(pixels);
+                int left = tiles % TILES_ACROSS * TILE_WIDTH, top = tiles / TILES_ACROSS * tileHeight;
+                canvas.drawBitmap(picture, new Rect(0, 0, image.getWidth(), image.getHeight()),
+                        new Rect(left, top, left + TILE_WIDTH - 2, top + tileHeight - 14), null);
+                canvas.drawText(String.valueOf(stamp - start), left + 2, top + tileHeight - 3, paint);
+                tiles++;
+                nextTile = stamp - start + length / 56;
+            }
+            showed = shows;
+            image.close();
+        }
+        try (FileOutputStream out = new FileOutputStream(new File(getTargetContext().getFilesDir(), "sheet.jpg"))) {
+            sheet.compress(Bitmap.CompressFormat.JPEG, 75, out);
+        }
+    }
+
+    /** An independent, slower look at the real screen. */
+    private void screenshots() {
+        while (SystemClock.elapsedRealtime() < end) {
+            long before = SystemClock.elapsedRealtime();
+            Bitmap shot = ui.takeScreenshot();
+            long after = SystemClock.elapsedRealtime();
+            if (shot != null) {
+                int seen = 0;
+                for (int r = 0; r < ROWS; r++) {
+                    for (int c = 0; c < COLUMNS; c++) {
+                        int color = shot.getPixel((2 * c + 1) * shot.getWidth() / (2 * COLUMNS),
+                                (2 * r + 1) * shot.getHeight() / (2 * ROWS));
+                        if (app(Color.red(color), Color.green(color), Color.blue(color)) == BLOCKED) seen++;
+                    }
+                }
+                write("S " + before + ',' + after + ',' + seen * 1000 / (ROWS * COLUMNS));
+                shot.recycle();
+            }
+            SystemClock.sleep(500);
+        }
+    }
+
+    private static Look look(ByteBuffer pixels, int stride, int width, int height) {
         Look look = new Look();
         int[] phases = new int[256];
-        int[] row = new int[shot.getWidth()];
-        int[] count = new int[3];
-        long[] x = new long[3], y = new long[3];
+        int[] count = new int[3], x = new int[3], y = new int[3];
         for (int r = 0; r < ROWS; r++) {
-            int py = (2 * r + 1) * shot.getHeight() / (2 * ROWS);
-            shot.getPixels(row, 0, shot.getWidth(), 0, py, shot.getWidth(), 1);
+            int row = (2 * r + 1) * height / (2 * ROWS) * stride;
             for (int c = 0; c < COLUMNS; c++) {
-                int px = (2 * c + 1) * shot.getWidth() / (2 * COLUMNS);
-                int app = app(row[px]);
+                int at = row + (2 * c + 1) * width / (2 * COLUMNS) * 4;
+                int green = pixels.get(at + 1) & 0xff;
+                int app = app(pixels.get(at) & 0xff, green, pixels.get(at + 2) & 0xff);
                 if (app < 0) continue;
                 count[app]++;
-                x[app] += px;
-                y[app] += py;
-                if (app == BLOCKED) phases[Color.green(row[px])]++;
+                x[app] += (2 * c + 1) * 1000 / (2 * COLUMNS);
+                y[app] += (2 * r + 1) * 1000 / (2 * ROWS);
+                if (app == BLOCKED) phases[green]++;
             }
         }
         for (int app = 0; app < 3; app++) {
             look.share[app] = count[app] * 1000 / (ROWS * COLUMNS);
             if (count[app] == 0) continue;
-            look.x[app] = (int) (x[app] / count[app]);
-            look.y[app] = (int) (y[app] / count[app]);
+            look.x[app] = x[app] / count[app];
+            look.y[app] = y[app] / count[app];
         }
         for (int green = 0; count[BLOCKED] > 0 && green < 256; green++) {
             if (look.phase < 0 || phases[green] > phases[look.phase]) look.phase = green;
@@ -196,8 +303,7 @@ public final class Probe extends Instrumentation {
     }
 
     /** Which app's fill this is. A dimmed fill still counts: the app can be seen through a scrim. */
-    private static int app(int color) {
-        int r = Color.red(color), g = Color.green(color), b = Color.blue(color);
+    private static int app(int r, int g, int b) {
         if (r > 110 && b > 110 && Math.abs(r - b) < 30 && g * 3 < r) return BLOCKED;
         if (g > 110 && r * 3 < g && b * 3 < g && Math.abs(r - b) < 30) return ALLOWED;
         if (b > 110 && r * 3 < b && g * 3 < b && Math.abs(r - g) < 30) return OTHER;
@@ -206,46 +312,46 @@ public final class Probe extends Instrumentation {
 
     // ---- Touches
 
-    private void tap(String points, int width, int height) throws Exception {
+    private void tap(String points) throws Exception {
+        if (points.isEmpty()) return;
         String[] places = points.split("\\|");
         for (int i = 0; SystemClock.elapsedRealtime() < end; i++) {
             long before = SystemClock.elapsedRealtime();
-            if (tapping) {
-                String[] place = places[i % places.length].split(",");
-                tap(Integer.parseInt(place[0]) * width / 100, Integer.parseInt(place[1]) * height / 100);
-                taps.append(before).append(',').append(SystemClock.elapsedRealtime() - before).append(';');
+            if (tapping && !points.equals("aim")) {
+                tapPercent(places[i % places.length].split(","));
+            } else if (tapping && aimX >= 0) {
+                tap(aimX, aimY);
             }
             long rest = 40 - (SystemClock.elapsedRealtime() - before);
             if (rest > 0) SystemClock.sleep(rest);
         }
     }
 
-    private void tap(int x, int y) throws Exception {
-        long down = SystemClock.uptimeMillis();
-        inject(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0));
-        SystemClock.sleep(8);
-        inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0));
+    private void tapPercent(String[] place) throws Exception {
+        tap(Integer.parseInt(place[0]) * 10, Integer.parseInt(place[1]) * 10);
     }
 
-    private Method injectNow;
+    /** x and y in thousandths of the screen. */
+    private void tap(int x, int y) throws Exception {
+        long before = SystemClock.elapsedRealtime();
+        long down = SystemClock.uptimeMillis();
+        float px = x * width / 1000f, py = y * height / 1000f;
+        inject(MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, px, py, 0));
+        SystemClock.sleep(8);
+        inject(MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, px, py, 0));
+        write("T " + before + ',' + (SystemClock.elapsedRealtime() - before));
+    }
 
-    /** From API 30 the public call waits for window animations to end, which a finger doesn't. */
+    /** From API 29 UiAutomation holds a touch until window animations end, which a finger doesn't. */
     private void inject(MotionEvent event) throws ReflectiveOperationException {
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        if (android.os.Build.VERSION.SDK_INT < 30) {
+        if (Build.VERSION.SDK_INT < 29) {
             ui.injectInputEvent(event, false);
             return;
         }
-        if (injectNow == null) {
-            injectNow = UiAutomation.class.getMethod(
-                    "injectInputEvent", InputEvent.class, boolean.class, boolean.class);
-        }
-        try {
-            injectNow.invoke(ui, event, false, false);
-        } catch (InvocationTargetException e) {
-            // The dispatcher refuses touches while the display is off or changing.
-            if (!(e.getCause() instanceof RuntimeException)) throw e;
-        }
+        InputManager.class.getMethod("injectInputEvent", InputEvent.class, int.class)
+                .invoke(getContext().getSystemService(InputManager.class), event,
+                        0 /* INJECT_INPUT_EVENT_MODE_ASYNC */);
     }
 
     // ---- Script
@@ -260,42 +366,46 @@ public final class Probe extends Instrumentation {
             }
             String[] step = lines[i].split(" ", 2);
             String rest = step.length > 1 ? step[1] : "";
-            if (!step[0].isEmpty()) {
-                steps.append(SystemClock.elapsedRealtime()).append(' ').append(lines[i]).append('\n');
-            }
+            write("X " + SystemClock.elapsedRealtime() + ' ' + lines[i]);
             switch (step[0]) {
-                case "": break;
                 case "loop": loop = i + 1; break;
                 case "mark": break;
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
                 case "taps": tapping = rest.equals("on"); break;
+                case "tapat": tapPercent(rest.split(" ")); break;
+                case "seen": until(Long.parseLong(rest), () -> latest.share[BLOCKED] >= SHOWING); break;
                 case "gone": {
                     long quiet = Long.parseLong(rest);
-                    while (SystemClock.elapsedRealtime() < end
-                            && SystemClock.elapsedRealtime() - blockedGoneAt < quiet) SystemClock.sleep(20);
+                    until(Long.MAX_VALUE, () -> SystemClock.elapsedRealtime() - blockedGoneAt >= quiet);
                     break;
                 }
-                case "seen": {
-                    long until = SystemClock.elapsedRealtime() + Long.parseLong(rest);
-                    while (SystemClock.elapsedRealtime() < Math.min(until, end)
-                            && latest.share[BLOCKED] < SHOWING) SystemClock.sleep(20);
+                case "tapicon":
+                    // Whatever shows the blocked app's fill now, such as its bubble.
+                    if (until(5_000, () -> latest.share[BLOCKED] > 0)) {
+                        Look look = latest;
+                        tap(look.x[BLOCKED], look.y[BLOCKED]);
+                        write("X " + SystemClock.elapsedRealtime() + " tapped " + look.x[BLOCKED] + ' ' + look.y[BLOCKED]);
+                    }
                     break;
-                }
-                case "tapcolor": {
-                    // The middle of whatever shows the blocked app's fill, such as its icon.
-                    long until = SystemClock.elapsedRealtime() + 5_000;
-                    while (SystemClock.elapsedRealtime() < Math.min(until, end)
-                            && latest.share[BLOCKED] == 0) SystemClock.sleep(20);
-                    Look look = latest;
-                    if (look.share[BLOCKED] > 0) tap(look.x[BLOCKED], look.y[BLOCKED]);
-                    steps.append(SystemClock.elapsedRealtime()).append(" tapped ")
-                            .append(look.x[BLOCKED]).append(' ').append(look.y[BLOCKED]).append('\n');
-                    break;
-                }
                 default: throw new IllegalArgumentException(lines[i]);
             }
         }
+    }
+
+    private interface Check {
+        boolean ok();
+    }
+
+    /** Wait for a check, for at most this long and never past the end of the run. */
+    private boolean until(long most, Check check) {
+        long now = SystemClock.elapsedRealtime();
+        long limit = most < end - now ? now + most : end;
+        while (!check.ok()) {
+            if (SystemClock.elapsedRealtime() >= limit) return false;
+            SystemClock.sleep(10);
+        }
+        return true;
     }
 
     private void shell(String command) throws Exception {

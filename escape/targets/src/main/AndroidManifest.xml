@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:icon="@drawable/fill"
+        android:icon="@drawable/icon"
         android:label="@string/app_name"
         android:theme="@style/Dark">
 
@@ -34,9 +34,7 @@
             android:name=".LockScreen"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation"
             android:exported="true"
-            android:showWhenLocked="true"
-            android:taskAffinity=".lock"
-            android:turnScreenOn="true" />
+            android:taskAffinity=".lock" />
 
         <receiver
             android:name=".Poster"

@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application android:label="Escape probe" />
+    <application android:label="Escape probe">
+        <activity
+            android:name=".Consent"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
 
     <instrumentation
         android:name=".Probe"

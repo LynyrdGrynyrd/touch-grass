@@ -1,0 +1,68 @@
+"""Host tests for the timing arithmetic: python3 -B escape/test_timeline.py"""
+
+import unittest
+
+from timeline import Timeline, longest, merged
+
+APP = "blocked"
+
+
+def run(*shares, step=50, still=False, first=1000, extra="", log=""):
+    """One frame every step ms with the blocked app at each share, its counter moving unless still."""
+    lines = [f"X {first} mark"]
+    for i, share in enumerate(shares):
+        at = first + i * step
+        lines.append(f"F {at},{at + 5},1,{share},{0 if still else at // 100 % 12 * 4},0,0")
+    return Timeline("\n".join(lines) + "\n" + extra, log)
+
+
+class TimelineTest(unittest.TestCase):
+    def test_bounds_run_from_known_shown_to_known_gone(self):
+        result = run(0, 900, 900, 900, 0, 0).blocked(APP)
+        self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (100, 150 + 17 + 17))
+
+    def test_lost_frames_widen_the_upper_bound(self):
+        lost = run(0, 0, extra="F 1400,1405,11,0,-1,0,0").blocked(APP)
+        self.assertEqual((lost["longest_ms"], lost["longest_upper_ms"], lost["unknown_ms"]), (0, 350, 350))
+
+    def test_a_still_screen_hides_nothing_when_no_frame_was_lost(self):
+        quiet = run(0, 0, extra="F 1400,1405,1,0,-1,0,0").blocked(APP)
+        self.assertEqual((quiet["longest_ms"], quiet["longest_upper_ms"]), (0, 0))
+
+    def test_a_sliver_is_not_showing(self):
+        self.assertEqual(run(0, 19, 19, 0).blocked(APP)["longest_upper_ms"], 0)
+
+    def test_a_still_picture_is_reported_but_is_not_use(self):
+        result = run(0, *[900] * 14, 0, 0, still=True).blocked(APP)
+        self.assertEqual(result["longest_ms"], 0)
+        self.assertEqual(result["with_still_ms"], 700 + 17 + 17)
+
+    def test_an_app_still_showing_at_the_end_counts_to_the_end(self):
+        self.assertEqual(run(0, 900, 900, extra="T 1300,9").blocked(APP)["longest_ms"], 250)
+
+    def test_two_uses_seen_apart_stay_apart(self):
+        self.assertEqual(merged([[0, 100], [100, 200]]), [[0, 100], [100, 200]])
+        self.assertEqual(longest(merged([[0, 100], [90, 200]])), 200)
+
+    def test_touches_count_without_the_app_showing(self):
+        taps = "\n".join(f"T {t},9" for t in range(1000, 1400, 40))
+        log = "\n".join(f"{APP} touch {t}" for t in (1085, 1125, 1165))
+        result = run(0, extra=taps, log=log).blocked(APP)
+        self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (80, 160))
+        self.assertEqual((result["touches"], result["tap_gap_max_ms"], result["taps_per_s"]), (3, 40, 27.8))
+
+    def test_screenshots_check_the_frames(self):
+        shots = "S 1300,1320,900\nS 1310,1330,0"
+        self.assertEqual(run(*[900] * 12, extra=shots).checks(), (2, 1))
+
+    def test_the_allowed_app_has_to_stay(self):
+        def frames(*shares):
+            return Timeline("X 0 mark\n" + "\n".join(
+                f"F {i * 1000},{i * 1000},1,0,-1,{share},0" for i, share in enumerate(shares)) + "\nT 9000,9")
+        self.assertEqual(frames(0, 0, 450, 450, 450).kept("allowed", 300)["lost_ms"], 0)
+        self.assertEqual(frames(0, 0, 450, 0, 450).kept("allowed", 300)["lost_ms"], 1000)
+        self.assertEqual(frames(0, 0, 450, 450, 0).kept("allowed", 300)["lost_ms"], 5000)
+
+
+if __name__ == "__main__":
+    unittest.main()

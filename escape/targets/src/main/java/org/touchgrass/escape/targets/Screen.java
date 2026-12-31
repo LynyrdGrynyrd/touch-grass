@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.os.Build;
@@ -34,8 +35,10 @@ public class Screen extends Activity {
     }
 
     private void apply(Intent intent) {
+        boolean before = pip;
         pip = intent.getBooleanExtra("pip", false);
-        if (Build.VERSION.SDK_INT >= 31) {
+        // The other screens don't support picture-in-picture, and asking there throws.
+        if (Build.VERSION.SDK_INT >= 31 && pip != before) {
             setPictureInPictureParams(new PictureInPictureParams.Builder().setAutoEnterEnabled(pip).build());
         }
     }
@@ -46,6 +49,12 @@ public class Screen extends Activity {
         if (pip && Build.VERSION.SDK_INT < 31) {
             enterPictureInPictureMode(new PictureInPictureParams.Builder().build());
         }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean entered, Configuration configuration) {
+        super.onPictureInPictureModeChanged(entered, configuration);
+        log(entered ? "pip" : "unpip");
     }
 
     @Override

@@ -1,0 +1,189 @@
+"""Turn a probe run into how long an app was usable, as a lower and an upper bound."""
+
+import re
+from statistics import median
+
+LIMIT_MS = 500      # Usable for longer than this in one stretch is an escape.
+SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
+FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
+STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
+QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
+TOUCH_GAP_MS = 150  # Touches closer together than this are one stretch.
+
+
+def merged(spans):
+    """Join spans that overlap. Spans that only meet stay apart: the app was seen to be gone between them."""
+    result = []
+    for start, end in sorted(spans):
+        if result and start < result[-1][1]:
+            result[-1][1] = max(result[-1][1], end)
+        else:
+            result.append([start, end])
+    return result
+
+
+def clipped(spans, start, end):
+    return [[max(a, start), min(b, end)] for a, b in spans if min(b, end) > max(a, start)]
+
+
+def longest(spans):
+    return max((b - a for a, b in spans), default=0)
+
+
+class Frame:
+    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other):
+        self.stamp, self.arrival, self.run = stamp, arrival, run
+        self.blocked, self.phase, self.allowed, self.other = blocked, phase, allowed, other
+
+    @property
+    def complete(self):
+        """The queue never filled up before this frame, so nothing was shown between it and the last one."""
+        return self.run < QUEUE - 2
+
+
+class Timeline:
+    """Every frame the screen showed, the taps sent and the touches each app logged.
+
+    A frame stays on screen until the next one. Unless the probe's queue filled up, the frames are
+    all there were, so what showed is known at every moment and not only when a sample was taken.
+    """
+
+    def __init__(self, text, log=""):
+        rows = {kind: [] for kind in "FSTX"}
+        for line in text.splitlines():
+            if line[:2] in ("F ", "S ", "T ", "X "):
+                rows[line[0]].append(line[2:])
+        self.frames = [Frame(*map(int, row.split(","))) for row in rows["F"]]
+        self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
+        self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
+        self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
+        self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
+        times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
+        self.end = max(times, default=0)
+        marks = [t for t, step in self.steps if step == "mark"] + \
+                [t for app, event, t in self.log if (app, event) == ("rig", "mark")]
+        self.start = marks[0] if marks else min(times, default=0)
+
+    def events(self, app, event):
+        return [t for a, e, t in self.log if a == app and e == event and self.start <= t <= self.end]
+
+    def _after(self, index):
+        return self.frames[index + 1].stamp if index + 1 < len(self.frames) else self.end
+
+    def visible(self, share, still=False):
+        """(lower, upper) spans in which an app shows. Still pictures of the blocked app don't count."""
+        groups = []
+        for index, frame in enumerate(self.frames):
+            if share(frame) < SHOWING:
+                continue
+            if groups and groups[-1][-1] == index - 1:
+                groups[-1].append(index)
+            else:
+                groups.append([index])
+        if not still:
+            groups = [part for group in groups for part in self._moving(group)]
+        lower, upper = [], []
+        for group in groups:
+            first, last = group[0], group[-1]
+            before = self.frames[first].stamp - STAMP_MS
+            if first and not self.frames[first].complete:
+                before = min(before, self.frames[first - 1].stamp)
+            is_last = last + 1 == len(self.frames)
+            lower.append([self.frames[first].stamp, self.end if is_last else self.frames[last].stamp])
+            upper.append([before, self._after(last) + STAMP_MS])
+        return lower, upper
+
+    def _moving(self, group):
+        """Split a group of frames around stretches in which the app's own counter stands still."""
+        runs = []
+        for index in group:
+            if runs and self.frames[runs[-1][-1]].phase == self.frames[index].phase:
+                runs[-1].append(index)
+            else:
+                runs.append([index])
+        parts = [[]]
+        for run in runs:
+            if self._after(run[-1]) - self.frames[run[0]].stamp >= FROZEN_MS:
+                parts.append([])
+            else:
+                parts[-1] += run
+        return [part for part in parts if part]
+
+    def touched(self, app):
+        """(lower, upper) spans in which an app received the taps."""
+        lower, upper = [], []
+        sent = [t for t, _ in self.taps]
+        groups = []
+        for touch in sorted(t for a, e, t in self.log if a == app and e == "touch"):
+            if groups and touch - groups[-1][-1] <= TOUCH_GAP_MS:
+                groups[-1].append(touch)
+            else:
+                groups.append([touch])
+        for group in groups:
+            earlier = [t for t in sent if t <= group[0]]
+            later = [t for t in sent if t > group[-1]]
+            lower.append([group[0], group[-1]])
+            upper.append([earlier[-2] if len(earlier) > 1 else group[0], later[0] if later else self.end])
+        return lower, upper
+
+    def unknown_ms(self):
+        """The longest time in which frames may have been missed."""
+        return max((b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
+                    if not b.complete and b.stamp > self.start), default=0)
+
+    def checks(self):
+        """How many screenshots could be compared with the frames, and how many disagree."""
+        compared = missed = 0
+        for before, after, share in self.shots:
+            states = {f.blocked >= SHOWING for i, f in enumerate(self.frames)
+                      if f.stamp <= after + 50 and self._after(i) >= before - 50}
+            if len(states) == 1:
+                compared += 1
+                missed += (share >= SHOWING) not in states
+        return compared, missed
+
+    def clock_lag(self):
+        """Median time from the counter the app drew to the stamp of its frame. Checks the two clocks agree."""
+        lags = [(f.stamp - f.phase // 4 * 100) % 1200 for f in self.frames
+                if f.blocked >= 500 and f.phase >= 0 and f.phase % 4 == 0]
+        return round(median(lags)) if lags else None
+
+    def blocked(self, app):
+        """Usable: showing, or taking touches."""
+        seen, touched = self.visible(lambda f: f.blocked), self.touched(app)
+        lower = merged(clipped(seen[0] + touched[0], self.start, self.end))
+        upper = merged(clipped(seen[1] + touched[1], self.start, self.end))
+        with_still = merged(clipped(self.visible(lambda f: f.blocked, still=True)[1], self.start, self.end))
+        steps = [b.stamp - a.stamp for a, b in zip(self.frames, self.frames[1:])
+                 if a.blocked >= SHOWING and b.blocked >= SHOWING and a.stamp >= self.start]
+        taps = [t for t, _ in self.taps if t >= self.start]
+        compared, missed = self.checks()
+        return {
+            "longest_ms": longest(lower), "longest_upper_ms": max(longest(upper), self.unknown_ms()),
+            "total_ms": sum(b - a for a, b in lower), "total_upper_ms": sum(b - a for a, b in upper),
+            "window_ms": self.end - self.start,
+            "sample_ms": round(median(steps)) if steps else None, "sample_max_ms": max(steps, default=None),
+            "unknown_ms": self.unknown_ms(), "with_still_ms": longest(with_still),
+            "clock_lag_ms": self.clock_lag(), "checks": compared, "check_misses": missed,
+            "taps_per_s": round(len(taps) * 1000 / max(1, self.end - self.start), 1),
+            "tap_gap_max_ms": max((b - a for a, b in zip(taps, taps[1:])), default=None),
+            "touches": len(self.events(app, "touch")),
+        }
+
+    def touch_share(self, app):
+        """Of the taps sent while the app was plainly showing, the share it received."""
+        spans = self.visible(lambda f: f.blocked)[0]
+        sent = sum(any(a <= t <= b for a, b in spans) for t, _ in self.taps)
+        got = sum(any(a <= t <= b + 100 for a, b in spans) for _, e, t in self.log if e == "touch" and _ == app)
+        return got / sent if sent else 0
+
+    def kept(self, app, least, settle_ms=2_500):
+        """Whether an allowed app keeps at least this share of the screen, and its touches, to the end."""
+        start = self.start + settle_ms
+        shown = [[f.stamp, self._after(i)] for i, f in enumerate(self.frames) if f.allowed >= least]
+        lost, at = 0, start
+        for a, b in clipped(shown, start, self.end):
+            lost, at = max(lost, a - at), max(at, b)
+        lost = max(lost, self.end - at)
+        touches = self.events(app, "touch")
+        return {"lost_ms": lost, "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500}

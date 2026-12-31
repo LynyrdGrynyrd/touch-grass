@@ -10,7 +10,8 @@ android {
     defaultConfig {
         applicationId = "org.touchgrass.escape.probe"
         minSdk = 26
-        targetSdk = 36
+        // Later targets need a foreground service to record the screen on API 29 to 33.
+        targetSdk = 28
         versionCode = 1
     }
 

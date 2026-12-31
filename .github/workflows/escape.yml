@@ -31,6 +31,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Test the timing arithmetic
+        run: python3 -B escape/test_timeline.py
       - name: Build
         run: |
           mkdir -p apks/helpers "$RUNNER_TEMP/old"
@@ -48,43 +50,15 @@ jobs:
           path: apks
           retention-days: 3
 
-  explore:
-    name: Explore ${{ matrix.api }}
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        api: ['26', '29', '31', '34', '36', '37.0', '37.2']
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: escape-apks
-          path: apks
-      - name: Boot
-        run: bash escape/emulator.sh "${{ matrix.api }}"
-      - name: Explore
-        run: bash escape/explore.sh explore apks/helpers > explore.log 2>&1 || true; mkdir -p explore; mv explore.log explore/
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: explore-${{ matrix.api }}
-          path: explore
-          retention-days: 3
-
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        api: ['34']
+        api: ['26', '29', '34', '37.0']
         build: [old]
-        group: [open]
+        group: [reopen, windows, popup]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -109,3 +83,19 @@ jobs:
           name: results-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}
           path: results
           retention-days: 14
+
+  summary:
+    name: Table
+    needs: time
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - run: python3 -B escape/summary.py results | tee -a "$GITHUB_STEP_SUMMARY"

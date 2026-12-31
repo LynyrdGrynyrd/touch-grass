@@ -219,10 +219,15 @@ class BlockerServiceTickTest {
         return check.getCompleted()
     }
 
-    /** Run one check while the main thread is stuck, and say how long it took to give up on it. */
-    private fun tickWithoutMain(service: BlockerService): Long {
+    /**
+     * Run one check while the main thread is stuck, and say how long it took to give up on it.
+     * @param meanwhile runs once the check is waiting for that thread.
+     */
+    private fun tickWithoutMain(service: BlockerService, meanwhile: () -> Unit = {}): Long {
         val began = worker.scheduler.currentTime
         val check = CoroutineScope(worker).async { service.checkCurrentApp() }
+        worker.scheduler.runCurrent()
+        meanwhile()
         while (!check.isCompleted) {
             check(worker.scheduler.currentTime - began < 10_000) { "the check waits for the main thread" }
             worker.scheduler.advanceTimeBy(10)
@@ -537,6 +542,11 @@ class BlockerServiceTickTest {
         screen(interactive = true, locked = true)
         assertEquals(0, homesWith(blocked))
         screen(interactive = true, locked = false)
+        for ((interactive, locked) in listOf(true to true, false to false)) {
+            tickWithoutMain(service) { screen(interactive, locked) }
+            assertEquals("HOME would close the emergency dialer", 0, homes())
+            screen(interactive = true, locked = false)
+        }
         // Focus ends, and the service hears of it only on the main thread.
         BlockerService.stop(app)
         assertEquals(0, homesWith(blocked))

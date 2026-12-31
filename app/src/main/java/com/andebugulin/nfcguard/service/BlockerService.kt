@@ -468,7 +468,7 @@ class BlockerService : Service() {
         }
         withTimeoutOrNull(MAIN_WAIT_MS) { look.join() }
         if (!look.isCompleted && taken.compareAndSet(false, true)) {
-            return goHomeUnseen(command, rule, packages, locked)
+            return goHomeUnseen(command, rule, packages)
         }
         return look.await()
     }
@@ -478,13 +478,13 @@ class BlockerService : Service() {
      * Usage events and HOME work from here. Only an app that is alone in front is sent Home, because we can't
      * see what else HOME would close.
      */
-    private fun goHomeUnseen(command: Long, rule: BlockDecider.Rule, packages: PhonePackages.Found, locked: Boolean): Found {
+    private fun goHomeUnseen(command: Long, rule: BlockDecider.Rule, packages: PhonePackages.Found): Found {
         val inFront = foregroundAppDetector.inFront(packages.launchers).orEmpty()
         // Between two apps there is none in front. That does not end a visit.
         val visiting = if (inFront.isEmpty()) null else visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
         val app = inFront.singleOrNull()?.takeIf {
-            // The person may have ended focus. The service hears of it on the main thread.
-            !locked && command == checkingCommand && command == latestCommand &&
+            // The person may have ended focus or locked the phone. The service hears of it on the main thread.
+            isScreenUsable() && command == checkingCommand && command == latestCommand &&
                 it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
         }
         val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)

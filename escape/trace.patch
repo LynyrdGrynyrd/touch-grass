@@ -46,6 +46,20 @@ index 5f00e00..4dae6cf 100644
          }, FIRST_FRAME_MS)
      }
  
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+index 4d1a94f..e46ddd7 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+@@ -414,7 +414,9 @@ class BlockerService : Service() {
+     ): Found? {
+         if (!ForegroundDetectorService.isRunning) return null
+         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
++        val asked = android.os.SystemClock.elapsedRealtime()
+         return withContext(Dispatchers.Main) {
++            Trace.log("main free after=${android.os.SystemClock.elapsedRealtime() - asked}")
+             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
+             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
+                 !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 index 915dd4e..2297111 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
@@ -96,10 +110,10 @@ index 0000000..fe95549
 +    }
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 62088dc..194e4f1 100644
+index a6d92c2..f316998 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -97,8 +97,12 @@ internal class WindowEnforcer(
+@@ -100,8 +100,12 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -112,7 +126,7 @@ index 62088dc..194e4f1 100644
              clear()
              return null
          }
-@@ -135,7 +139,19 @@ internal class WindowEnforcer(
+@@ -146,7 +150,20 @@ internal class WindowEnforcer(
              }
          }
  
@@ -120,7 +134,7 @@ index 62088dc..194e4f1 100644
          val complete = covers.show(plan.covers, reason)
 +        Trace.log("look event-to-look=${if (woken == 0L) -1 else began - woken} list=${listedAt - began} " +
 +            "plan=${planned - listedAt} show=${SystemClock.elapsedRealtime() - planned}")
-+        Trace.changed("windows " + listed.zip(windows).joinToString("; ") { (raw, window) ->
++        Trace.changed("windows " + listed.zip(seen).joinToString("; ") { (raw, window) ->
 +            "${raw.id} type=${raw.type} layer=${raw.layer} app=${window.app} focus=${raw.isFocused} " +
 +                "active=${raw.isActive} pip=${window.pip} " +
 +                window.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
@@ -128,11 +142,12 @@ index 62088dc..194e4f1 100644
 +            "${cover.window}:${cover.app}:leaving=${cover.leaving}:" +
 +                cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" } + ":under-divider=" +
 +                cover.underDivider.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
-+        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked stuck=$stuck")
-         val sent = plan.home?.let {
++        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
++            "stuck=$stuck out-of-focus=${outOfFocus.keys} left=$left")
+         // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
+         val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
              leaving = it.window
-             home.sendHome(it.app)
-@@ -229,6 +245,7 @@ internal class WindowEnforcer(
+@@ -243,6 +260,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -140,8 +155,8 @@ index 62088dc..194e4f1 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -243,7 +260,10 @@ internal class WindowEnforcer(
-         closing[window.id] = Closing(now, (last?.tries ?: 0) + 1)
+@@ -257,7 +275,10 @@ internal class WindowEnforcer(
+         closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {
 -            withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }

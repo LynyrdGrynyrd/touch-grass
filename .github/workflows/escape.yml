@@ -20,7 +20,7 @@ jobs:
   build:
     name: Build old and new
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     outputs:
       jobs: ${{ steps.order.outputs.jobs }}
     steps:
@@ -48,6 +48,13 @@ jobs:
           patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace" < escape/trace.patch
           (cd "$RUNNER_TEMP/trace" && ./gradlew --init-script "$init" :app:assembleDebug)
           cp "$RUNNER_TEMP/trace/app/build/outputs/apk/debug/app-debug.apk" apks/trace.apk
+          # Keeps one hidden cover ready. Here only until we have chosen between the two. Temporary.
+          for build in attached trace-attached; do
+            mkdir "$RUNNER_TEMP/$build"
+            git archive HEAD | tar -x -C "$RUNNER_TEMP/$build"
+            patch -p1 --fuzz=0 -d "$RUNNER_TEMP/$build" < escape/attached.patch
+          done
+          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace-attached" < escape/trace-attached.patch
           cp app/build/outputs/apk/debug/app-debug.apk apks/new.apk
           cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" apks/old.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
@@ -61,7 +68,7 @@ jobs:
             -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old trace; do
+          for build in new old trace attached trace-attached; do
             tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
             (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
             "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
@@ -69,7 +76,9 @@ jobs:
           done
           rm -f apks/*.idsig
           # Turns the short names in a release trace back into ours.
-          cp "$RUNNER_TEMP/trace/app/build/outputs/mapping/release/mapping.txt" apks/trace-release-mapping.txt
+          for build in trace trace-attached; do
+            cp "$RUNNER_TEMP/$build/app/build/outputs/mapping/release/mapping.txt" "apks/$build-release-mapping.txt"
+          done
           ls -lR apks
       - name: Order the timing jobs
         id: order
@@ -92,7 +101,8 @@ jobs:
           add(["new"], ["own_screen"], some)
           released = ["reopen", "split", "pip", "own_screen"]
           add(["new-release"], released, some)
-          add(["new-release"], ["allowed"], ["34"])
+          add(["attached-release"], ["reopen", "pip"], some)
+          add(["new-release", "attached-release"], ["allowed"], ["34"])
           add(["old-release"], released, some)
           add(["new"], others)
           add(["old"], escapes)
@@ -123,6 +133,7 @@ jobs:
           - {build: trace-release, api: '34', group: reopen}
           - {build: trace-release, api: '37.0', group: reopen}
           - {build: trace-release, api: '37.0', group: pip, repeats: 5}
+          - {build: trace-attached-release, api: '34', group: reopen}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -138,7 +149,7 @@ jobs:
       - name: Trace the routes
         run: |
           mkdir trace
-          ${{ matrix.build == 'trace-release' && 'cp apks/trace-release-mapping.txt trace/mapping.txt' || '' }}
+          ${{ endsWith(matrix.build, '-release') && format('cp apks/{0}-mapping.txt trace/mapping.txt', matrix.build) || '' }}
           python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" --build "${{ matrix.build }}" \
             --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
             --repeats ${{ matrix.repeats || 1 }} --helpers apks/helpers --out trace

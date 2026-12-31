@@ -201,6 +201,18 @@ public final class Probe extends Instrumentation {
         }
     }
 
+    /** Ask Android about the blocker while the app that it should have blocked is still open. */
+    private void evidence() throws Exception {
+        try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), "evidence.txt"))) {
+            out.println("Asked at " + SystemClock.elapsedRealtime());
+            for (String command : script("evidence").split("\n")) {
+                out.println("\n$ " + command);
+                out.println(shell(command));
+                out.flush();
+            }
+        }
+    }
+
     /** The buttons' bar, or the low strip that gestures leave. */
     private int navigationBarHeight() throws Exception {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -273,7 +285,8 @@ public final class Probe extends Instrumentation {
         Bitmap picture = null;
         long nextTile = 0;
         int tiles = 0, run = 0;
-        boolean showed = false;
+        boolean showed = false, asked = arguments.getString("evidence") == null;
+        long opened = 0, focusEnds = Long.parseLong(arguments.getString("focusends", "" + Long.MAX_VALUE));
         Look previous = null;
         while (SystemClock.elapsedRealtime() < finish) {
             Image image = reader.acquireNextImage();
@@ -295,6 +308,11 @@ public final class Probe extends Instrumentation {
                 aimY = look.y[BLOCKED];
             } else if (blockedGoneAt == Long.MAX_VALUE) {
                 blockedGoneAt = stamp;
+            }
+            if (shows && !showed) opened = stamp;
+            if (shows && !asked && stamp - opened >= 4_000 && stamp < focusEnds) {
+                asked = true;
+                started("evidence", this::evidence);
             }
             if (previous == null || !look.sameCells(previous)) {
                 write("M " + stamp + ',' + hex(look.cover) + ',' + hex(look.blocked));

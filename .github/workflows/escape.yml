@@ -88,8 +88,8 @@ jobs:
           import json
           jobs = []
 
-          def add(builds, groups, images=("26", "29", "31", "34", "36", "37.0")):
-              jobs.extend({"api": api, "build": build, "group": group,
+          def add(builds, groups, images=("26", "29", "31", "34", "36", "37.0"), copy=""):
+              jobs.extend({"api": api, "build": build, "group": group, "copy": copy,
                            # A cover that stays up too long there doesn't show every time.
                            "repeats": 5 if (api, group) == ("37.0", "pip") else 3}
                           for build in builds for group in groups for api in images)
@@ -97,6 +97,9 @@ jobs:
           escapes = ["reopen", "split", "pip", "floating"]
           others = ["dialogs", "chat_head --allow", "return", "allowed", "website", "clock", "restart", "update"]
           some = ["29", "34", "37.0"]
+          # Blocking stopped there once.
+          for copy in ("-2", "-3", "-4"):
+              add(["new"], ["restart"], ["34"], copy)
           add(["new"], escapes)
           add(["new"], ["own_screen"], some)
           released = ["reopen", "split", "pip", "own_screen"]
@@ -109,7 +112,7 @@ jobs:
           add(["old"], ["own_screen"], some)
           add(["old"], others)
           # Whether Android's core also goes down there without Touch Grass.
-          jobs.append({"api": "26", "build": "none", "group": "reopen", "repeats": 5})
+          jobs.append({"api": "26", "build": "none", "group": "reopen", "repeats": 5, "copy": ""})
           print("jobs=" + json.dumps({"include": jobs}))
           END
       - uses: actions/upload-artifact@v4
@@ -119,7 +122,7 @@ jobs:
           retention-days: 3
 
   trace:
-    name: Trace on API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
+    name: Trace on API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
     needs: build
     strategy:
       fail-fast: false
@@ -128,6 +131,8 @@ jobs:
         api: ['26', '29', '34']
         group: [split, reopen]
         include:
+          - {build: trace, api: '34', group: restart, repeats: 3, copy: '-1'}
+          - {build: trace, api: '34', group: restart, repeats: 3, copy: '-2'}
           - {build: trace, api: '37.0', group: pip, repeats: 5}
           - {build: trace-release, api: '29', group: reopen}
           - {build: trace-release, api: '34', group: reopen}
@@ -135,7 +140,7 @@ jobs:
           - {build: trace-release, api: '37.0', group: pip, repeats: 5}
           - {build: trace-attached-release, api: '34', group: reopen}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -158,7 +163,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.build }}-${{ matrix.api }}-${{ matrix.group }}
+          name: ${{ matrix.build }}-${{ matrix.api }}-${{ matrix.group }}${{ matrix.copy }}
           path: trace
           retention-days: 14
 
@@ -170,7 +175,7 @@ jobs:
       - run: 'true'
 
   time:
-    name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}
+    name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
     needs: [build, lead]
     strategy:
       fail-fast: false
@@ -210,7 +215,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}
+          name: results-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}${{ matrix.copy }}
           path: results
           retention-days: 14
 

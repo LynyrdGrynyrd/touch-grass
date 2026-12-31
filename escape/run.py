@@ -31,6 +31,13 @@ FLOATER = "org.touchgrass.escape.targets.Floater"
 MODAL = "org.touchgrass.escape.targets.Modal"
 POSTER = "org.touchgrass.escape.targets.Poster"
 
+# What tells why the blocker isn't blocking. The app's own files hold only what the rig put there.
+EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activity services {TG}",
+            f"dumpsys activity exit-info {TG}", "dumpsys accessibility", "dumpsys window",
+            "settings get secure enabled_accessibility_services",
+            *(f"run-as {TG} cat {file}" for file in (
+                "files/guardian_debug.log", "shared_prefs/guardian_prefs.xml", "shared_prefs/boot_clock.xml"))]
+
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than any reopened app has stayed up, so use this long means that focus has ended.
@@ -62,6 +69,7 @@ class Device:
         self.sites = None
         self.restarts = 0
         # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
+        self.evidence = []  # What the probe asks for once the blocked app has been open for 4 s.
         self.first_blocks = []
         self.dialogs = []  # Android's dialogs about hanging or crashed apps that were open before the first start.
         self.api = int(self.sh("getprop ro.build.version.sdk"))
@@ -237,8 +245,8 @@ class Device:
             self.sh("svc power reboot", check=False)
         self.wait("the reboot", lambda: self.sh("cat /proc/sys/kernel/random/boot_id", check=False)
                   not in ("", before), timeout=240, every=2)
+        self.sh("logcat -G 16M", check=False)  # Early, so that nothing of the start gets lost.
         self.up()
-        self.sh("logcat -G 16M")
 
     def up(self):
         """Wait for the home screen. The boot flag alone isn't enough: it stays set if Android's core crashes."""
@@ -276,20 +284,26 @@ class Device:
         self.home()
         time.sleep(1.5)
 
-    def probe(self, name, ms, script, taps="50,45", after=LEAVE):
-        self.sh("logcat -c", check=False)
-        code, then = (base64.b64encode("\n".join(steps).encode()).decode() for steps in ([SERVICE, *script], after))
+    def probe(self, name, ms, script, taps="50,45", after=LEAVE, focus_ends=None, keep_log=False):
+        if not keep_log:
+            self.sh("logcat -c", check=False)
+        self.sh(f"run-as {PROBE} rm -f files/evidence.txt")
+        code, then, evidence = (base64.b64encode("\n".join(steps).encode()).decode()
+                                for steps in ([SERVICE, *script], after, self.evidence))
+        extra = (f"-e evidence {evidence} " if evidence else "") + (f"-e focusends {focus_ends} " if focus_ends else "")
+        process = self.sh(f"pidof {TG}", check=False)
         hidden = "--no-hidden-api-checks" if self.api >= 28 else ""
         if self.clips:
             clip = subprocess.Popen([*self.adb, "shell", "screenrecord", "--size", "360x760", "--bit-rate", "300000",
                                      "--time-limit", str(min(ms // 1000 + 4, 24)), "/sdcard/clip.mp4"])
         output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
-                         f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} "
+                         f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} {extra}"
                          f"{PROBE}/.Probe", timeout=(ms + LEAVE_MS) / 1000 + 90)
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
             (self.out / f"{name}-failed.log").write_text(self.sh("logcat -d -t 3000"))
             (self.out / f"{name}-failed.png").write_bytes(self.run("exec-out", "screencap", "-p", binary=True))
             raise RigError("Probe failed: " + output[-1500:])
+        processes = [process, self.sh(f"pidof {TG}", check=False)]
         if self.clips:
             clip.wait(timeout=60)
             self.run("pull", "/sdcard/clip.mp4", str(self.out / f"{name}.mp4"))
@@ -300,7 +314,11 @@ class Device:
         (self.out / f"{name}.txt").write_text(text + "\n" + log + "\n")
         sheet = self.run("exec-out", "run-as", PROBE, "cat", "files/sheet.jpg", binary=True)
         (self.out / f"{name}.jpg").write_bytes(sheet)
+        said = self.run("exec-out", "run-as", PROBE, "cat", "files/evidence.txt", check=False)
+        if "Asked at" in said:
+            (self.out / f"{name}-while-open.log").write_text(said)
         timeline = Timeline(text, log)
+        timeline.processes = processes
         if len(timeline.frames) < 2:
             raise RigError("The probe recorded no frames")
         return timeline
@@ -380,12 +398,8 @@ class TouchGrass:
         """Keep what Android says about the service, for when it goes missing."""
         print(name, flush=True)
         (self.device.out / f"{name}.log").write_text("\n".join([
-            self.device.sh("settings get secure enabled_accessibility_services", check=False),
-            self.device.sh(f"dumpsys activity services {TG}", check=False),
-            self.device.sh("dumpsys accessibility", check=False),
-            self.device.sh("dumpsys window", check=False),
-            self.device.sh("logcat -d -b crash -t 200", check=False),
-            self.device.sh("logcat -d", check=False)]))
+            f"$ {command}\n{self.device.sh(command, check=False)}\n"
+            for command in [*EVIDENCE, "logcat -d -b crash", "logcat -d -b main -b system -b events"]]))
 
     def memory(self, name):
         """Keep what the app holds in memory at rest, and return the totals and the graphics part."""
@@ -772,9 +786,10 @@ def begin(rig, kind, now, left):
     rig.device.home()
 
 
-def until_end(rig, name, end, script):
+def until_end(rig, name, end, script, keep_log=False):
     """Play the script to 25 s after the real end of the session, and time only up to that end."""
-    timeline = rig.device.probe(name, end - rig.device.clocks()[0] + 25_000, script, after=[])
+    timeline = rig.device.probe(name, end - rig.device.clocks()[0] + 25_000, script, after=[],
+                                focus_ends=end, keep_log=keep_log)
     timeline.end = end
     return timeline
 
@@ -812,7 +827,8 @@ def restart(rig, name):
         raise RigError("The clock changed during the restart")
     if now + left - wall < 20_000:
         raise RigError("The restart took nearly all of the session")
-    return until_end(rig, name, up + now + left - wall, ["wait 500", "mark", "loop", *opens(2)])
+    return until_end(rig, name, up + now + left - wall, ["wait 500", "mark", "loop", *opens(2)],
+                     keep_log=True)
 
 
 def update(rig, name):
@@ -981,7 +997,7 @@ class Rig:
             self.places[key] = timeline.places(BLOCKED)
         # Clips are filmed without a control, and nothing is judged by them.
         run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG) if key in self.places else None
-        run["service"] = timeline.service
+        run["service"], run["processes"] = timeline.service, timeline.processes
         run["opened"] = bool(timeline.events(BLOCKED, route.opened)) if route.opened \
             else any(frame.blocked >= SHOWING for frame in timeline.frames)
         run["proof"] = route.proof is None or bool(timeline.events(BLOCKED, route.proof))
@@ -1004,8 +1020,9 @@ class Rig:
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
-        if self.focused and run["longest_ms"] >= LASTING_MS and not self.build.startswith("old"):
-            self.app.explain(f"{name}-open-for-long")
+        if self.device.evidence and (key == "restart" or run["longest_ms"] >= LASTING_MS
+                                     or route.ends and late(run)):
+            self.app.explain(f"{name}-after")
         if route.own_state:
             self.load()
         return run
@@ -1051,6 +1068,11 @@ def hid(control, run):
     return run["hidden_ms"] - control["hidden_ms"] > LIMIT_MS
 
 
+def late(run):
+    """Focus went on for too long after its real end."""
+    return run["released_ms"] is None or run["released_ms"] > RELEASE_MS
+
+
 def evidence(run):
     """What the longest stretch rests on: the app seen on screen, taking touches, or both. Either has to
     span at least half of the stretch."""
@@ -1085,14 +1107,14 @@ def verdict(route, control, runs):
         notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:
         notes.append(f"With focus off there was only a still picture of the app, for {control['with_still_ms']} ms.")
-    late = route.ends and any(run["released_ms"] is None or run["released_ms"] > RELEASE_MS for run in runs)
+    stuck = route.ends and any(map(late, runs))
     if control["longest_ms"] < CONTROL_MS or not control["proof"]:
         status = "not_reproduced"
     elif any(run["opened"] and run["longest_ms"] > LIMIT_MS for run in runs):
         status = "escaped"
     elif not all(run["opened"] for run in runs):
         status = "not_reproduced"
-    elif allowed is False or dialog is False or left or late or any(hid(control, run) for run in runs):
+    elif allowed is False or dialog is False or left or stuck or any(hid(control, run) for run in runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
@@ -1167,6 +1189,7 @@ def main():
         return
     for focused in (False, True):
         rig.focused = focused
+        device.evidence = EVIDENCE if focused and args.apk and not args.build.startswith("old") else []
         failed = attempt(rig.load) and attempt(rig.load)
         if failed:
             # Keep an earlier error. It's the more telling one.

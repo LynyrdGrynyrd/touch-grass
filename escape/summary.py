@@ -26,10 +26,11 @@ def row(result):
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
                   {True: "yes", False: "no", None: "-"}[result["cover_left"]],
                   {True: "yes", False: "no", None: "-"}[result.get("focus_lasted")],
+                  ", ".join("yes" if first != last else "no" for first, last in (run["processes"] for run in runs)),
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent"]
     else:
-        cells += ["-"] * 12
+        cells += ["-"] * 13
     return "| " + " | ".join(cells) + " |"
 
 
@@ -52,7 +53,7 @@ def main():
                  "Cover over something else, by run", "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
                  "Allowed app stays usable", "Cover left behind", "Focus lasted to its real end",
-                 "Longest use rests on, by run", "Touch evidence"]
+                 "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
             print(row(result))

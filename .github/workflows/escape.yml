@@ -90,7 +90,10 @@ jobs:
           some = ["29", "34", "37.0"]
           add(["new"], escapes)
           add(["new"], ["own_screen"], some)
-          add(["new-release", "old-release"], ["reopen", "split", "pip", "own_screen"], some)
+          released = ["reopen", "split", "pip", "own_screen"]
+          add(["new-release"], released, some)
+          add(["new-release"], ["allowed"], ["34"])
+          add(["old-release"], released, some)
           add(["new"], others)
           add(["old"], escapes)
           add(["old"], ["own_screen"], some)

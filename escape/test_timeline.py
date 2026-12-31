@@ -83,6 +83,9 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(frames(0, 0, 450, 450, 450).kept("allowed", 300)["lost_ms"], 0)
         self.assertEqual(frames(0, 0, 450, 0, 450).kept("allowed", 300)["lost_ms"], 1000)
         self.assertEqual(frames(0, 0, 450, 450, 0).kept("allowed", 300)["lost_ms"], 5000)
+        taps = Timeline("X 0 mark\n" + "\n".join(f"T {at},9,500,500" for at in range(1000, 5000, 1000)),
+                        "allowed touch 2005\nallowed touch 3005")
+        self.assertEqual(taps.kept("allowed", 300)["touch_share"], 0.5)
 
 
     def test_a_cover_may_only_hide_the_blocked_app(self):

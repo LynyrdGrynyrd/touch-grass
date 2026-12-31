@@ -312,9 +312,11 @@ class Timeline:
 
     def kept(self, app, least, settle_ms=2_500):
         """Whether an allowed app keeps at least this share of the screen, and its touches, to the end."""
-        touches = self.events(app, "touch")
-        return {"lost_ms": self.lost(lambda f: f.allowed, least, self.opened(app) + settle_ms, self.end),
-                "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500}
+        start, touches = self.opened(app) + settle_ms, self.events(app, "touch")
+        taps = [t for t, *_ in self.taps if start <= t <= self.end]
+        return {"lost_ms": self.lost(lambda f: f.allowed, least, start, self.end),
+                "touched_at_end": bool(touches) and self.end - touches[-1] < 1_500,
+                "touch_share": round(sum(t >= start for t in touches) / len(taps), 2) if taps else None}
 
     def lost(self, share, least, start, end):
         """The longest stretch in which something showed on less than this share of the screen."""

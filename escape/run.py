@@ -386,6 +386,13 @@ class TouchGrass:
             self.device.sh("logcat -d -b crash -t 200", check=False),
             self.device.sh("logcat -d", check=False)]))
 
+    def memory(self, name):
+        """Keep what the app holds in memory at rest, and return the totals and the graphics part."""
+        self.device.settle()
+        dump = self.device.sh(f"dumpsys meminfo {TG}")
+        (self.device.out / f"{name}-meminfo.txt").write_text(dump)
+        return [" ".join(line.split()) for line in dump.splitlines() if re.search(r"GL|TOTAL|Graphics", line)]
+
     def ready(self):
         """Accessibility is as this run claims it is."""
         return ("ForegroundDetectorService" in self.services()) == self.accessibility
@@ -1163,6 +1170,8 @@ def main():
                 continue
             outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
                 outcomes[key], [rig.repeat(key, n + 1) for n in range(args.repeats)]))
+        if focused and args.apk:
+            print("Memory with focus on and no blocked app open:", attempt(lambda: app.memory(args.build)), flush=True)
         print(f"Focus {'on' if focused else 'off'} done after {time.monotonic() - began:.0f} s", flush=True)
     results = [
         rig.common | {"route": key, "status": "not_offered" if isinstance(outcome, NotOffered) else "rig_error",

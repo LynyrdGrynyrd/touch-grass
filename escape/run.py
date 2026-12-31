@@ -51,6 +51,8 @@ TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing to
 LEAVE_MS = 8_000
 SERVICE = f"service {TG} ForegroundDetectorService"
 LEAVE = [SERVICE, "activities", "left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed",
+         # Up to Android 11 it would stay in its half of a split screen otherwise.
+         f"sh am force-stop {ALLOWED}",
          f"watch {TG} 2500", f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,15", "taps on", f"watch {TG} 3000"]
 
 

@@ -13,7 +13,6 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.MainThread
 import androidx.core.util.valueIterator
 import com.andebugulin.nfcguard.BlockDecider
-import com.andebugulin.nfcguard.BlockedSite
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.ScreenWindow
 import com.andebugulin.nfcguard.WindowPlanner
@@ -37,11 +36,9 @@ import kotlinx.coroutines.withContext
 internal class WindowEnforcer(
     private val service: AccessibilityService,
     private val requestCheck: () -> Unit,
-    /**
-     * Browser windows showing a blocked site, by window ID. Called on every look with the windows in
-     * view, so it has to answer from memory, read address bars elsewhere and then ask for a check.
-     */
-    private val blockedSites: (List<ScreenWindow>) -> Map<Int, BlockedSite> = { emptyMap() }
+    watchContent: (Boolean) -> Unit,
+    readAddress: (AccessibilityWindowInfo, browser: String) -> AddressBar.Reading? =
+        { window, browser -> window.rootOnly()?.let { AddressBar.read(it, browser) } }
 ) {
     /** What one look at the screen led to. */
     data class Look(
@@ -60,6 +57,7 @@ internal class WindowEnforcer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val covers = BlockCovers(service, requestCheck)
     private val home = ForceCloseEnforcer(service)
+    private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
 
     /** Whose window is whose. Android sends the name with an event, once the window comes into view. */
     private val owners = object : LinkedHashMap<Int, String>(64, .75f, true) {
@@ -75,9 +73,11 @@ internal class WindowEnforcer(
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
 
-    fun observed(window: Int, app: String) {
-        owners[window] = app
+    fun observed(window: Int, app: String, activity: String?) {
+        owners[window] = pages.ownerOf(app, activity, known = owners[window])
     }
+
+    fun contentChanged(window: Int) = pages.contentChanged(window)
 
     /**
      * @param visiting names the app of a gentle visit, given the apps in view, or null while that is unclear.
@@ -96,15 +96,18 @@ internal class WindowEnforcer(
             return null
         }
         val now = SystemClock.elapsedRealtime()
-        val windows = listed.map { it.toScreenWindow() }
+        val exempt = phone.launchers + phone.essential
+        val windows = listed.map { window ->
+            window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
+        }
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
         findNames(listed, apps, now)
         val newest = nameless.values.maxOrNull()?.let { now - it }
 
         // A window without a name may belong to the visit, and an open notification shade hides every app.
         val unclear = apps.isEmpty() || newest != null && newest < NAME_LIMIT_MS
-        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app })
-        val sites = blockedSites(windows)
+        val sites = pages.blocked(listed, windows, rule, exempt)
+        val visit = visiting(if (unclear) null else apps.mapNotNullTo(HashSet()) { it.app } + sites.values.map { it.app })
         fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, visit, locked, stuck, sites)
         var plan = plan()
         val covered = plan.covers.mapTo(HashSet()) { it.window }
@@ -148,6 +151,7 @@ internal class WindowEnforcer(
 
     fun clear() {
         covers.clear()
+        pages.clear()
         home.forget()
         leaving = null
         stuck.clear()
@@ -164,7 +168,7 @@ internal class WindowEnforcer(
             service.windowsOnAllDisplays.valueIterator().asSequence().flatten().toList()
         } else service.windows
 
-    private fun AccessibilityWindowInfo.toScreenWindow(): ScreenWindow {
+    private fun AccessibilityWindowInfo.toScreenWindow(app: String?): ScreenWindow {
         val kind = when (type) {
             AccessibilityWindowInfo.TYPE_APPLICATION -> ScreenWindow.Kind.APP
             AccessibilityWindowInfo.TYPE_INPUT_METHOD -> ScreenWindow.Kind.KEYBOARD
@@ -173,7 +177,7 @@ internal class WindowEnforcer(
             else -> ScreenWindow.Kind.SYSTEM
         }
         return ScreenWindow(
-            id, owners[id], area(), layer, kind, isInPictureInPictureMode, isFocused,
+            id, app, area(), layer, kind, isInPictureInPictureMode, isFocused,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) displayId else ScreenWindow.MAIN_DISPLAY
         )
     }
@@ -234,12 +238,9 @@ internal class WindowEnforcer(
         }
     }
 
-    private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root
-
     /**
      * After any app content is read, Android keeps sending us every change on the screen so that a
-     * cache of it stays correct. We never read twice, so turn that off again.
+     * cache of it stays correct. We always read afresh, so turn that off again.
      */
     fun stopNodeEvents() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
@@ -255,3 +256,7 @@ internal class WindowEnforcer(
         const val MAX_CLOSE_TRIES = 3
     }
 }
+
+/** The top of a window's content, without the rest of it that Android would otherwise send along. */
+private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root

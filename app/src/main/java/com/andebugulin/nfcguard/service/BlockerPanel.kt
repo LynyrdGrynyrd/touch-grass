@@ -89,9 +89,9 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
-    internal fun showReason(reason: BlockReason?, newBlock: Boolean = false) {
+    internal fun showReason(reason: BlockReason?, newBlock: Boolean = false, site: String? = null) {
         if (newBlock) meadow.newBlock()
-        val heading = reason?.title(context) ?: context.getString(R.string.tg_block_title)
+        val heading = reason?.title(context, site) ?: context.getString(R.string.tg_block_title)
         val details = reason?.details(context).orEmpty()
         if (title.text != heading) title.text = heading
         if (modes.text != details) modes.text = details

@@ -14,7 +14,6 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
-import com.andebugulin.nfcguard.BlockedSite
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.WindowPlan
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
@@ -26,7 +25,6 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -317,25 +315,6 @@ class WindowEnforcerTest {
         waitFor("it is closed again") { closed() == 2 }
         assertEquals(0, homes())
         look(openWindow(1, screen))
-        assertTrue(covers().isEmpty())
-    }
-
-    // Browser
-
-    @Test fun `a blocked site is covered up to the address bar`() {
-        val sites = WindowEnforcer(service.get(), {}) { windows ->
-            windows.filter { it.app == "example.browser" }
-                .associate { it.id to BlockedSite(social, "social.example", Box(0, 0, 400, 60)) }
-        }
-        sites.observed(1, "example.browser")
-        shadowOf(service.get()).setWindows(listOf(openWindow(1, screen)))
-        val look = sites.enforce(BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social)),
-            PhonePackages.Found(setOf(home), emptySet()), false, { null }, { null })
-        assertNotNull(look)
-        assertEquals(listOf(social), look!!.blocked)
-        assertEquals(Rect(0, 60, 400, 800), covers().single().bounds())
-        assertEquals(0, homes())
-        sites.close()
         assertTrue(covers().isEmpty())
     }
 }

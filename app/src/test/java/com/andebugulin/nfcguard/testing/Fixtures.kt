@@ -5,6 +5,13 @@ import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
 
 import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import android.os.Bundle
+import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
+import android.content.IntentFilter
+import android.content.Intent
+import android.content.ComponentName
 import android.graphics.Rect
 import android.graphics.Region
 import android.os.Build
@@ -139,8 +146,26 @@ fun openWindow(
 }
 
 /** What an app sends when its window comes into view. This is how the service learns whose it is. */
-fun windowEvent(id: Int, app: String): AccessibilityEvent =
+fun windowEvent(id: Int, app: String, activity: String? = null): AccessibilityEvent =
     AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
         packageName = app
+        className = activity
         ReflectionHelpers.setField(AccessibilityRecord::class.java, this, "mSourceWindowId", id)
     }
+
+/** An installed app. One with [schemes] opens web addresses: those of [host], or all of them like a browser. */
+fun installApp(name: String, vararg schemes: String, host: String? = null, metaData: Bundle? = null) {
+    val packages = shadowOf(ApplicationProvider.getApplicationContext<Context>().packageManager)
+    packages.installPackage(PackageInfo().apply {
+        packageName = name
+        applicationInfo = ApplicationInfo().apply { packageName = name; this.metaData = metaData }
+    })
+    val activity = ComponentName(name, "$name.Main")
+    packages.addActivityIfNotPresent(activity)
+    if (schemes.isNotEmpty()) packages.addIntentFilterForActivity(activity, IntentFilter(Intent.ACTION_VIEW).apply {
+        addCategory(Intent.CATEGORY_DEFAULT)
+        addCategory(Intent.CATEGORY_BROWSABLE)
+        schemes.forEach(::addDataScheme)
+        if (host != null) addDataAuthority(host, null)
+    })
+}

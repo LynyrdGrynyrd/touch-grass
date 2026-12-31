@@ -153,16 +153,22 @@ object SiteRules {
     /**
      * The blocked app whose site [host] is, or null when the site stays open.
      *
-     * Apps can share a site, as the two TikTok apps do. One blocked app is enough under
-     * BLOCK_SELECTED. Under ALLOW_SELECTED every unlisted app counts as blocked, so one allowed app
-     * keeps the site open.
+     * Apps can share a site, as the TikTok apps do. One blocked app is enough under BLOCK_SELECTED.
+     * Under ALLOW_SELECTED every unlisted app counts as blocked, so one allowed app keeps the site
+     * open. So does having none of its apps: nobody left out an app this phone does not have.
      */
-    fun blockedAppFor(host: String, blockMode: BlockMode, isBlocked: (String) -> Boolean): String? {
+    fun blockedAppFor(
+        host: String, blockMode: BlockMode, isBlocked: (String) -> Boolean, isInstalled: (String) -> Boolean
+    ): String? {
         val apps = appsFor(host)
-        val blocked = apps.filter(isBlocked)
-        if (blockMode == BlockMode.ALLOW_SELECTED && blocked.size < apps.size) return null
-        return blocked.firstOrNull()
+        return when (blockMode) {
+            BlockMode.BLOCK_SELECTED -> apps.firstOrNull(isBlocked)
+            BlockMode.ALLOW_SELECTED -> if (apps.all(isBlocked)) apps.firstOrNull(isInstalled) else null
+        }
     }
+
+    /** Whether blocking [app] blocks any site too. */
+    fun hasSite(app: String): Boolean = app in DOMAINS_BY_APP
 
     /** The most specific site wins, so music.youtube.com belongs to YouTube Music alone. */
     private fun appsFor(host: String): List<String> {

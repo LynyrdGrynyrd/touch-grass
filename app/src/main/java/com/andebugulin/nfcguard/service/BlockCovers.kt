@@ -49,7 +49,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             group.flatMap { it.area }.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
                 val cover = place(key, box, largest = i == 0, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
-                (cover?.view as? BlockerPanel)?.showReason(reason(key.app))
+                (cover?.view as? BlockerPanel)?.showReason(reason(key.app), site = key.host)
                 cover
             }
         }

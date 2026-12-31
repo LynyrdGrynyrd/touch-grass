@@ -268,6 +268,15 @@ class WindowPlanTest {
         assertUntouched(plan(window(1, "browser", screen, 1), sites = mapOf(1 to site), visiting = "social"))
     }
 
+    @Test fun `a blocked site in picture-in-picture is covered whole and closed`() {
+        val small = Box(600, 1200, 960, 1500)
+        val site = BlockedSite("video", "video.example", Box(600, 1200, 960, 1250))
+        val plan = plan(window(1, "notes", screen, 1), window(2, "browser", small, 2, pip = true), sites = mapOf(2 to site))
+        assertEquals(listOf(2), plan.dismiss)
+        assertEquals(listOf(small), plan.covers.single().area)
+        assertNull(plan.home)
+    }
+
     @Test fun `a blocked browser goes Home whatever it shows`() {
         val site = BlockedSite("video", "video.example", Box(0, 0, 1000, 100))
         val plan = plan(window(1, "social", screen, 1), sites = mapOf(1 to site))

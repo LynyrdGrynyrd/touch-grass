@@ -171,8 +171,8 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 33 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
-| `SiteRulesTest` | 22 | address text to host, which app a site belongs to, lookalike and shared hosts |
+| `WindowPlanTest` | 34 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
 
@@ -202,13 +202,14 @@ self-chaining, boot restore, service-restart re-sync.
 
 | Suite | Tests | Covers |
 |---|---|---|
-| `WindowEnforcerTest` | 16 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 15 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 35 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 12 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 5 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
+| `WebPagesTest` | 15 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
 | `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
@@ -235,9 +236,26 @@ screen now and an old event cannot throw anyone out of the next app. Window
 events ask for a look at once. The 5-second check is a backstop. Android calls the
 covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
 
+`WebPages` finds the websites of blocked apps. While a browser is in view and the
+rule could block a site, it reads the address bar on a background thread, at most
+once every 200 ms, and the page below the bar is covered. A site never leads Home,
+so another address can be typed. The last address belongs to its window: it survives
+a hidden bar and goes away with the window. A web app installed by Chrome is blocked
+like the app whose site it shows.
+
 Without accessibility, `BlockerService` reads usage events every 200 ms and covers
-the whole screen, or goes Home when an allowed app shares it. It cannot see
-picture-in-picture windows there.
+the whole screen, or goes Home when an allowed app shares it.
+
+Known limits:
+
+- **With an allow list, nothing is covered over the lock screen.** An alarm, the
+  camera or a call must never be hidden there, and an allow list cannot tell them
+  from other apps. A block list does cover its apps there.
+- **Without accessibility, picture-in-picture is not seen.** Neither are websites,
+  chat heads or the exact halves of a split screen.
+- **A web app is recognized only while it opens.** If its page was already open when
+  accessibility connected, or a browser not built from Chrome shows it, its site is
+  not known.
 
 `BlockerServiceTickTest` covers one check of the monitoring loop. The plan is
 `WindowPlanner`'s and each enforcer is covered alone. What only lives here is

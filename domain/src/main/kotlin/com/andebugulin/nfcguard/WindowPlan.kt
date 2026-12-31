@@ -128,12 +128,14 @@ object WindowPlanner {
 
                 val app = site?.app ?: requireNotNull(window.app)
                 seen += window to app
-                if (isBlocked && window.pip) dismiss += window.id
+                if (window.pip) dismiss += window.id
                 if (isBlocked && !window.pip && window.kind == ScreenWindow.Kind.APP && window.id !in stuck) {
                     leavable += window
                 }
 
-                val area = (listOfNotNull(site?.bar) + covered).fold(visible) { left, box -> left - box }
+                // A picture-in-picture window has no address bar, only a place where it used to be.
+                val bar = site?.bar?.takeUnless { window.pip }
+                val area = (listOfNotNull(bar) + covered).fold(visible) { left, box -> left - box }
                 if (area.isEmpty()) continue
                 covered += area
                 exact += WindowPlan.Cover(window.id, app, display, area, host = site?.host)

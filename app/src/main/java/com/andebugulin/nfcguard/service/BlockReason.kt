@@ -82,10 +82,11 @@ internal fun blockReason(
     )
 }
 
-internal fun BlockReason.title(context: Context): String {
-    val label = InstalledApps.label(context, packageName)
-    return if (label == packageName || label.isBlank()) context.getString(R.string.tg_block_title)
-    else context.getString(R.string.block_app_title, label)
+/** @param site the blocked website on screen. It names the block when its app is not installed. */
+internal fun BlockReason.title(context: Context, site: String? = null): String {
+    val name = InstalledApps.label(context, packageName).takeIf { it != packageName && it.isNotBlank() } ?: site
+    return if (name == null) context.getString(R.string.tg_block_title)
+    else context.getString(R.string.block_app_title, name)
 }
 
 internal fun BlockReason.details(context: Context, now: Long = System.currentTimeMillis()): String {

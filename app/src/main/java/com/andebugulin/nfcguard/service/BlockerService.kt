@@ -50,6 +50,8 @@ class BlockerService : Service() {
     /** When each blocked app was last in view. Only the worker uses it. */
     private val blockedSeenAt = HashMap<String, Long>()
     private var blockedInView = emptySet<String>()
+    /** The blocked app that was sent Home and has yet to go. Only the worker uses it. */
+    private var goingHome: String? = null
 
     // A repeated set of mode IDs can belong to a *new* tap. Only a check made
     // for the latest service command can acknowledge it to the UI.
@@ -385,12 +387,17 @@ class BlockerService : Service() {
                 else if (top != null) mutableRecentBlock.value = top
             }
         }
-        // Only fresh, confirmed HOME actions get a card. Never wait for its UI on this worker.
-        if (top != null && found.sentHome && confirmed != null && command == checkingCommand && command == latestCommand) {
-            val gentle = blockReason(repository.current, top, enforcement = confirmed)?.gentle == true
+        // Only fresh, confirmed HOME actions get a card, and only once the app has gone: building the card
+        // takes the main thread, which has a cover to take down first. Never wait for its UI on this worker.
+        if (top != null) {
+            goingHome = top.takeIf { found.sentHome || it == goingHome }
+        } else goingHome?.let { app ->
+            goingHome = null
+            if (found.otherApp || confirmed == null || command != checkingCommand || command != latestCommand) return@let
+            val gentle = blockReason(repository.current, app, enforcement = confirmed)?.gentle == true
             feedback.show(gentle) {
                 serviceScope.isActive && command == checkingCommand && command == latestCommand &&
-                    mutableEnforcement.value == confirmed && mutableRecentBlock.value == top &&
+                    mutableEnforcement.value == confirmed && mutableRecentBlock.value == app &&
                     isScreenUsable() && Settings.canDrawOverlays(this)
             }
         }
@@ -399,6 +406,7 @@ class BlockerService : Service() {
 
     /** There is nothing to confirm behind the lock screen, and nothing left to explain. */
     private suspend fun standDown() {
+        goingHome = null
         feedback.clear()
         visits.reset()
         mutableEnforcement.value = null

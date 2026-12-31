@@ -40,6 +40,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -435,13 +438,65 @@ class BlockerServiceTickTest {
         tick(service)
         tick(service)
         ShadowLooper.idleMainLooper()
+        assertEquals("the app is still there", 0, ShadowToast.shownToastCount())
+        repeat(2) {
+            noWindowListBut(launcher)
+            tick(service)
+            ShadowLooper.idleMainLooper()
+        }
         assertEquals(1, ShadowToast.shownToastCount())
         assertEquals("App blocked. Open Touch Grass to see why.", ShadowToast.getTextOfLatestToast())
+    }
+
+    /** Building the card keeps the main thread busy, and the cover has to come down first. */
+    @Test fun `the card waits until the blocked app has gone`() {
+        val service = service()
+        fun card() = Shadow.extract<ShadowWindowManagerImpl>(
+            requireNotNull(accessibility).get().getSystemService(WindowManager::class.java)
+        ).views.filterIsInstance<BlockSplashCard>().singleOrNull()
+        fun see(vararg apps: String) {
+            windowsOf(*apps)
+            tick(service)
+            // Long enough for the frame that other work on the main thread waits for.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        }
+        see(blocked)
+        assertTrue(covered())
+        assertNull(card())
+        see(launcher)
+        assertFalse(covered())
+        val first = card()
+        assertNotNull(first)
+        see(blocked)
+        see(launcher)
+        assertSame("the same card is still up", first, card())
+        see("com.example.notes")
+        assertNull("an allowed app is open", card())
+
+        see(blocked)
+        see("com.example.notes")
+        assertNull("the person went on to an allowed app", card())
+        see(launcher)
+        assertNull(card())
+
+        see(blocked)
+        screen(interactive = false, locked = true)
+        tick(service)
+        screen(interactive = true, locked = false)
+        see(launcher)
+        assertNull("the screen was locked in between", card())
+
+        see(blocked)
+        service.onStartCommand(command(setOf("com.example.other")), 0, 1)
+        see(launcher)
+        assertNull("the rule no longer blocks it", card())
     }
 
     @Test fun `locking takes the card down`() {
         val service = service()
         noWindowListBut(blocked)
+        tick(service)
+        noWindowListBut(launcher)
         tick(service)
         ShadowLooper.idleMainLooper()
         assertEquals(1, ShadowToast.shownToastCount())
@@ -454,6 +509,8 @@ class BlockerServiceTickTest {
 
     @Test fun `a gentle block directs the user to the optional visit without granting one`() {
         val service = confirmedGentleBlock(::noWindowListBut)
+        noWindowListBut(launcher)
+        tick(service)
         ShadowLooper.idleMainLooper()
         assertEquals("App paused. Open Touch Grass for a short visit.", ShadowToast.getTextOfLatestToast())
         assertEquals(blocked, BlockerService.recentBlock.value)

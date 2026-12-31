@@ -289,6 +289,22 @@ class WindowEnforcerTest {
         assertFalse(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(home))).blocked.isNotEmpty())
     }
 
+    /** A window without the focus takes the touches too. The notification shade always has the focus. */
+    @Test fun `a full-screen window without a name or the focus does not hide a blocked app from us`() {
+        opened(90, "com.android.systemui")
+        val belowTheBar = Rect(0, statusBar.bottom, screen.right, screen.bottom)
+        for ((id, bounds) in listOf(92 to screen, 93 to belowTheBar)) {
+            val windows = arrayOf(system(id, bounds), system(90, statusBar))
+            look(*windows)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(*windows)).askUsage)
+            assertTrue(requireNotNull(look(*windows, inFront = listOf(social))).sentHome)
+            requireNotNull(look(*windows, inFront = listOf(home)))
+            look(openWindow(3, screen))
+        }
+        assertEquals(2, homes())
+    }
+
     @Test fun `when the list catches up, the same HOME and the same cover count`() {
         opened(90, "com.android.systemui")
         look(system(90, statusBar))

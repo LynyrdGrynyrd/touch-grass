@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 24 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 25 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 9 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 37 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -244,7 +244,8 @@ the navigation bar stay free, so either one still ends it.
 Android can list a window that is no longer on the screen. It also makes a
 picture-in-picture window full size just before taking it away. So a blocked app that
 hides the one with the focus is given half a second to come or go, and is then ignored
-until it gets the focus itself. HOME is not repeated while another app has the focus.
+until it gets the focus itself. Time in which nothing has the focus does not count,
+because an app that opens slowly looks like that. HOME is not repeated while another app has the focus.
 
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most

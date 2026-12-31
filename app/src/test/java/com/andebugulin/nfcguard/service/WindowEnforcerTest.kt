@@ -464,6 +464,21 @@ class WindowEnforcerTest {
         assertEquals(screen, covers().single().bounds())
     }
 
+    @Test fun `an app that opens slowly stays covered until it has the focus`() {
+        opened(1, home)
+        opened(3, social)
+        look(openWindow(1, screen, focused = true), openWindow(3, screen))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        repeat(20) {
+            look(openWindow(1, screen), openWindow(3, screen))
+            assertEquals("round $it", screen, covers().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        }
+        look(openWindow(3, screen, focused = true))
+        assertEquals(screen, covers().single().bounds())
+        assertEquals("Home came too early the first time", 2, homes())
+    }
+
     /** Counting it would take the "App blocked" card off the home screen and keep a visit going. */
     @Test fun `a window that is only still listed is not an app in use`() {
         opened(1, home)

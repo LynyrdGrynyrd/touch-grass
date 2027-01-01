@@ -268,6 +268,12 @@ class Device:
         return [Node(window, tuple(map(int, box)), clickable == "1", name.rpartition("/")[2], text, about)
                 for window, *box, clickable, name, text, about in rows]
 
+    def plain(self):
+        """A black wallpaper, where even a faint trace of the blocked app can be told from it."""
+        said = self.sh(f"am instrument -w -r -e plain yes {PROBE}/.Probe")
+        if "INSTRUMENTATION_RESULT: tg_result=ok" not in said:
+            raise RigError("The wallpaper couldn't be changed: " + said[-1000:])
+
     def size(self):
         return tuple(map(int, re.search(r"(\d+)x(\d+)", self.sh("wm size")).groups()))
 
@@ -611,6 +617,8 @@ def home_from_cover(way):
         width, height = device.size()
         home = "sh input keyevent HOME" if way == "button" else \
             f"sh input swipe {width // 2} {height - 2} {width // 2} {height // 2} 120"
+        if device.api <= 31:
+            device.plain()  # Pink otherwise. Later ones are blue and white.
         before = navigation(device, way)
         try:
             timeline = device.probe(name, 50_000, [

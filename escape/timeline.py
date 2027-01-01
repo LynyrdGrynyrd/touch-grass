@@ -80,10 +80,11 @@ def logged(log):
 
 
 class Frame:
-    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip):
+    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip, faint=0):
         self.stamp, self.arrival, self.run = stamp, arrival, run
         self.blocked, self.phase, self.allowed, self.other = blocked, phase, allowed, other
         self.strip = strip  # The blocked app's share with what shows behind the navigation bar.
+        self.faint = faint  # How much has at least a trace of its colour. Recordings from before have none.
 
     @property
     def complete(self):
@@ -395,7 +396,10 @@ class Timeline:
 
     def leaving(self, app, home):
         """For each time someone went Home: whether the app left the front, when its cover began to go and was gone, and
-        for how long the app showed from then on, still or not and small or not. Without a cover it counts from HOME."""
+        for how long the app showed from then on, still or not and small or not. Without a cover it counts from HOME.
+
+        Through a cover the app is surely seen only when it is near half visible. So the upper bound has all of the time
+        until the last trace of its colour. Something pink on the home screen would count as one too."""
         began = [at for at, step in self.steps if step == home and at + 2_000 < self.end]  # The rest is cut off.
         opened = [at for at, step in self.steps if step.startswith("sh am start")]
         low, high = self.visible(lambda f: f.blocked, still=True)
@@ -406,10 +410,14 @@ class Timeline:
             later = [(t, cover.bit_count()) for t, cover, _ in self.cells if at < t < until]
             # Words that come onto a cover take cells out of its colour too, but then the app doesn't show.
             goes, gone = (next((t for t, left in later if left * 10 < before * tenths), None) for tenths in (9, 1))
+            since = goes or at
+            faint = max((min(self._after(index) + STAMP_MS, until) for index, frame in enumerate(self.frames)
+                         if since <= frame.stamp < until and frame.faint >= SHOWING), default=since)
             tries.append({
                 "left": any(at <= t < until for t in self.events(app, "pause")),
                 "cover_goes_ms": goes and goes - at, "cover_gone_ms": gone and gone - at,
-                "app_ms": [longest(clipped(spans, goes or at, until)) for spans in (low, high)]})
+                "app_ms": [longest(clipped(low, since, until)),
+                           max(longest(clipped(high, since, until)), faint - since)]})
         return tries
 
     def step(self, name):

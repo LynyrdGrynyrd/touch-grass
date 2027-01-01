@@ -185,6 +185,21 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([tried["cover_goes_ms"] for tried in tries[1:]], [None, None])
         self.assertEqual(([tried["left"] for tried in tries[1:]], tries[1]["app_ms"]), ([True, False], [100, 217]))
 
+    def test_a_faint_app_counts_only_in_the_upper_bound(self):
+        screen, nothing = "f" * 288, "0" * 288
+
+        def tried(*frames):
+            rows = "\n".join(f"F {at},{at},1,{share},-1,0,0,{share},{faint}" for at, share, faint in frames)
+            return Timeline(f"X 1000 mark\nX 4000 home\nX 9000 left\n{rows}\nM 1200,{screen},{nothing}\nM 4300,{nothing},{nothing}",
+                            f"{APP} pause 4050").leaving(APP, "home")[0]["app_ms"]
+        # The cover is at 70% and then at 30%, so the app is at 30% and then at 70%. At 4900 it is gone.
+        self.assertEqual(tried((1200, 0, 0), (4300, 0, 900), (4700, 900, 900), (4750, 0, 400), (4900, 0, 0)), [0, 617])
+        # Never more than 30% of it: the old rule saw nothing at all.
+        self.assertEqual(tried((1200, 0, 0), (4300, 0, 900), (4700, 0, 900), (4900, 0, 0)), [0, 617])
+        self.assertEqual(tried((1200, 0, 0), (4300, 0, 0), (4700, 0, 0)), [0, 0])
+        # A cover that stops halfway leaves it there, although nothing on the screen moves any more.
+        self.assertEqual(tried((1200, 0, 0), (4300, 0, 900), (9100, 0, 0)), [0, 4700])
+
     def test_a_dialog_has_to_stay_readable(self):
         # The cover fills the lower half, then the upper half too, then nothing.
         half, full, nothing = "0" * 144 + "f" * 144, "f" * 288, "0" * 288

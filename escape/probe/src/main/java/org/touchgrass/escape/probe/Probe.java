@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.app.WallpaperManager;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -64,12 +65,13 @@ import java.util.regex.Pattern;
  * Arguments: ms (length), taps ("x,y|x,y" in percent, tapped in turn; "aim" follows the blocked app
  * to wherever it last showed), script (Base64, one step a line), and after with afterms: a second
  * script that starts when the first one's time is up. Times are
- * SystemClock.elapsedRealtime. Lines in the timeline:
+ * SystemClock.elapsedRealtime. With "plain" it only makes the wallpaper black. Lines in the timeline:
  *   B row,height                                      the grid's first row behind the navigation bar, and how
  *                                                     high Android says that the bar is, in pixels
- *   F stamp,arrival,run,blocked,phase,allowed,other,strip
- *                                                     a frame, with each app's share in thousandths, and the
- *                                                     blocked app's with what shows behind the navigation bar
+ *   F stamp,arrival,run,blocked,phase,allowed,other,strip,faint
+ *                                                     a frame, with each app's share in thousandths, the
+ *                                                     blocked app's with what shows behind the navigation bar,
+ *                                                     and how much has at least a trace of its colour
  *   M stamp,cover,blocked                             from this frame on, which cells of the grid show Touch
  *                                                     Grass's cover and the blocked app: a bit each, row by
  *                                                     row from the top left, in hexadecimal. The rows behind
@@ -120,6 +122,8 @@ public final class Probe extends Instrumentation {
         final int[] share = new int[3];
         /** The blocked app's share with what shows behind the navigation bar. */
         int strip;
+        /** The share with at least a trace of the blocked app's colour: from a tenth of it on over the cover or black. */
+        int faint;
         final int[] x = new int[3];
         final int[] y = new int[3];
         /** Which cells of the grid show the cover and the blocked app: one int a row, one bit a column. */
@@ -153,6 +157,7 @@ public final class Probe extends Instrumentation {
         try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), "timeline.txt"))) {
             timeline = out;
             if (arguments.containsKey("read")) read();
+            else if (arguments.containsKey("plain")) blacken();
             else watch();
         } catch (Exception e) {
             failure = trace(e);
@@ -164,6 +169,13 @@ public final class Probe extends Instrumentation {
 
     private synchronized void write(String line) {
         timeline.println(line);
+    }
+
+    /** Some versions come with a pink wallpaper, which a faint trace of the blocked app can't be told from. */
+    private void blacken() throws Exception {
+        Bitmap black = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        black.eraseColor(Color.BLACK);
+        WallpaperManager.getInstance(getTargetContext()).setBitmap(black);
     }
 
     private void watch() throws Exception {
@@ -376,7 +388,7 @@ public final class Probe extends Instrumentation {
             previous = look;
             latest = look;
             write("F " + stamp + ',' + arrival + ',' + run + ',' + look.share[BLOCKED] + ',' + look.phase
-                    + ',' + look.share[ALLOWED] + ',' + look.share[OTHER] + ',' + look.strip);
+                    + ',' + look.share[ALLOWED] + ',' + look.share[OTHER] + ',' + look.strip + ',' + look.faint);
             // Every appearance and disappearance gets a tile, and so does every step of the way.
             if (tiles < MAX_TILES && (shows != showed || stamp - start >= nextTile)) {
                 if (picture == null) {
@@ -425,7 +437,7 @@ public final class Probe extends Instrumentation {
         Look look = new Look();
         int[] phases = new int[256];
         int[] count = new int[3], x = new int[3], y = new int[3];
-        int strip = 0;
+        int strip = 0, faint = 0;
         for (int r = STATUS_BAR; r < ROWS; r++) {
             int row = (2 * r + 1) * height / (2 * ROWS) * stride;
             for (int c = 0; c < COLUMNS; c++) {
@@ -439,6 +451,8 @@ public final class Probe extends Instrumentation {
                     phases[green]++;
                     strip++;
                 }
+                // Red icons are no trace of it.
+                if (r < navigationBar && Math.min(red, blue) - green >= 15 && red - blue < 30) faint++;
                 if (app < 0 || r >= navigationBar) continue;
                 count[app]++;
                 x[app] += (2 * c + 1) * 1000 / (2 * COLUMNS);
@@ -452,6 +466,7 @@ public final class Probe extends Instrumentation {
             look.y[app] = y[app] / count[app];
         }
         look.strip = strip * 1000 / (ROWS * COLUMNS);
+        look.faint = faint * 1000 / (ROWS * COLUMNS);
         for (int green = 0; strip > 0 && green < 256; green++) {
             if (look.phase < 0 || phases[green] > phases[look.phase]) look.phase = green;
         }

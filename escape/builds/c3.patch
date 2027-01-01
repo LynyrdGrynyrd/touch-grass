@@ -1,8 +1,139 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
+index 97a24a1..3ed3793 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
+@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.data
+ import com.andebugulin.nfcguard.AppState
+ import com.andebugulin.nfcguard.ClockAnchor
+ import com.andebugulin.nfcguard.ClockGuard
++import com.andebugulin.nfcguard.ClockReading
+ import com.andebugulin.nfcguard.Mode
+ import com.andebugulin.nfcguard.ScheduleTransitions
+ import com.andebugulin.nfcguard.sync.StateSyncer
+@@ -70,7 +71,8 @@ class AppStateRepository private constructor(private val appContext: Context) {
+      */
+     suspend fun followClock() = writeMutex.withLock { follow() }
+ 
+-    private fun follow() {
++    /** @return the reading that the stored times now belong to. */
++    private fun follow(): ClockReading {
+         val now = DeviceClock.read(appContext)
+         val saved = clock
+         // The clock may have been changed between the start of this boot and now.
+@@ -85,6 +87,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
+         } else if (saved == null || !next.isSameClock(saved)) {
+             prefs.edit { putClock() }
+         }
++        return now
+     }
+ 
+     // All activation paths (including the widget) use the same clock. Store no
+@@ -137,9 +140,16 @@ class AppStateRepository private constructor(private val appContext: Context) {
+      * The transform returns `(newState, returnValue)`. Mutex semantics
+      * and the no-op equality short-circuit are the same as [update].
+      */
+-    suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = writeMutex.withLock {
+-        follow()
+-        val (next, returned) = transform(current)
++    suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = updateAt { state, _ -> transform(state) }
++
++    /**
++     * Variant of [updateWith] for comparing stored times with the clock. The
++     * clock can change at any moment, so [transform] gets the very reading that
++     * the stored times were just brought onto.
++     */
++    suspend fun <R> updateAt(transform: (AppState, ClockReading) -> Pair<AppState, R>): R = writeMutex.withLock {
++        val now = follow()
++        val (next, returned) = transform(current, now)
+         persist(next)
+         returned
+     }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/receiver/ScheduleAlarmReceiver.kt b/app/src/main/java/com/andebugulin/nfcguard/receiver/ScheduleAlarmReceiver.kt
+index f1643f0..bab8d33 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/receiver/ScheduleAlarmReceiver.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/receiver/ScheduleAlarmReceiver.kt
+@@ -1,6 +1,7 @@
+ package com.andebugulin.nfcguard.receiver
+ 
+ import com.andebugulin.nfcguard.AppState
++import com.andebugulin.nfcguard.ClockReading
+ import com.andebugulin.nfcguard.DayTime
+ import com.andebugulin.nfcguard.data.AppLogger
+ import com.andebugulin.nfcguard.data.AppStateRepository
+@@ -229,27 +230,33 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
+          */
+         fun catchUpMissedTransitions(context: Context) {
+             val repo = AppStateRepository.getInstance(context)
+-            runBlocking { repo.followClock() }
+-            val now = System.currentTimeMillis()
+-            val moment = ScheduleClock.momentOf(now)
++            val seen = runBlocking { repo.followClock() }
+ 
+-            fun missedEnds(state: AppState) =
+-                ScheduleTransitions.missedScheduleEnds(state, moment.day, moment.minuteOfDay, now)
+-            fun missedStarts(state: AppState) =
+-                ScheduleTransitions.missedScheduleStarts(state, moment.day, moment.minuteOfDay, now)
++            fun missedEnds(state: AppState, clock: ClockReading): List<String> {
++                val zone = TimeZone.getTimeZone(clock.zone)
++                val moment = ScheduleClock.momentOf(clock.wall, zone)
++                return ScheduleTransitions.missedScheduleEnds(state, moment.day, moment.minuteOfDay, clock.wall, zone)
++            }
++            fun missedStarts(state: AppState, clock: ClockReading): List<String> {
++                val zone = TimeZone.getTimeZone(clock.zone)
++                val moment = ScheduleClock.momentOf(clock.wall, zone)
++                return ScheduleTransitions.missedScheduleStarts(state, moment.day, moment.minuteOfDay, clock.wall, zone)
++            }
+ 
+             val current = repo.current
+-            if (current.timedModeDeactivations.values.none { it <= now } &&
+-                current.timedModeReactivations.values.none { it <= now } &&
+-                missedEnds(current).isEmpty() && missedStarts(current).isEmpty()
++            if (current.timedModeDeactivations.values.none { it <= seen.wall } &&
++                current.timedModeReactivations.values.none { it <= seen.wall } &&
++                missedEnds(current, seen).isEmpty() && missedStarts(current, seen).isEmpty()
+             ) return
+             try {
+                 val (ended, started) = runBlocking {
+-                    repo.updateWith { state ->
+-                        // Re-check inside the lock: an alarm may have just run.
++                    repo.updateAt { state, clock ->
++                        // Re-check inside the lock: an alarm may have just run, or the
++                        // clock may have changed and every deadline with it.
++                        val now = clock.wall
+                         // Ends first, so a schedule ending and another starting
+                         // over the same modes leaves the new one in charge.
+-                        val endIds = missedEnds(state)
++                        val endIds = missedEnds(state, clock)
+                         val afterEnds = endIds.fold(state) { s, id ->
+                             ScheduleTransitions.applyScheduleDeactivation(s, id).newState
+                         }
+@@ -257,9 +264,11 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
+                             .filterValues { it <= now }.keys.fold(afterEnds) { s, id ->
+                                 ScheduleTransitions.applyTimedModeDeactivation(s, id).newState
+                             }
+-                        val startIds = missedStarts(afterTimers)
++                        val startIds = missedStarts(afterTimers, clock)
+                         val afterStarts = startIds.fold(afterTimers) { s, id ->
+-                            ScheduleTransitions.applyScheduleActivation(s, id, now).newState
++                            ScheduleTransitions.applyScheduleActivation(
++                                s, id, now, timeZone = TimeZone.getTimeZone(clock.zone)
++                            ).newState
+                         }
+                         // A schedule can cancel a pending resume. Only process
+                         // deadlines that survived those changes, under the lock.
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-index d8a0fd0..f823004 100644
+index d8a0fd0..0050ac6 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-@@ -36,13 +36,22 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -8,6 +8,7 @@ import android.os.Build
+ import android.view.Gravity
+ import android.view.MotionEvent
+ import android.view.WindowManager
++import android.view.accessibility.AccessibilityEvent
+ import android.widget.FrameLayout
+ import androidx.annotation.MainThread
+ import androidx.compose.ui.geometry.Size
+@@ -36,13 +37,24 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
  
      /** One app can need several rectangles, for example around the notification shade. */
      private data class Key(val display: Int, val app: String, val host: String?, val touchable: Boolean)
@@ -19,42 +150,60 @@ index d8a0fd0..f823004 100644
 +     * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
 +     *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
 +     *   known by now: Android picks the animation when it is told to remove the window, whatever we change later.
++     * @param waiting put them up out of sight and out of reach, because showing them later takes far less time than
++     *   a new window. They are never hidden again: that waits for the main thread, which can be busy for seconds.
 +     * @return false when Android refused one of the windows.
 +     */
 +    fun show(
-+        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null,
++        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null, waiting: Boolean = false,
 +        reason: (app: String) -> BlockReason?
 +    ): Boolean {
          var complete = true
          val previous = shown
          // Put new windows up before taking old ones down, so nothing shows through in between.
-@@ -52,11 +61,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -52,11 +64,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
              val leaving = group.any { it.leaving }
              val boxes = group.flatMap { if (key.touchable) it.area else it.underDivider }
              key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
 -                val cover = place(key, box, leaving, previous[key]?.getOrNull(i))
-+                val cover = place(key, box, fades = key.app == sentHome, previous[key]?.getOrNull(i))
++                val cover = place(key, box, fades = key.app == sentHome, waiting, previous[key]?.getOrNull(i))
                  if (cover == null) complete = false
                  val says = when {
                      // HOME takes a moment. The card that follows says what happened.
 -                    i > 0 || !key.touchable || leaving -> CoverView.Says.NOTHING
-+                    i > 0 || !key.touchable || leaving && !explain -> CoverView.Says.NOTHING
++                    i > 0 || !key.touchable || leaving && !explain || waiting -> CoverView.Says.NOTHING
                      // About to close, even if it has yet to shrink.
                      group.all { it.pip } -> CoverView.Says.LOCK
                      else -> CoverView.Says.WORDS
-@@ -75,22 +84,22 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -70,27 +82,38 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+         return complete
+     }
+ 
++    /** Takes down what can be seen. */
++    fun uncover() {
++        shown = shown.mapValues { (_, covers) ->
++            covers.partition { it.view.waiting }.let { (waiting, seen) ->
++                seen.forEach(::remove)
++                waiting
++            }
++        }
++    }
++
+     fun clear() {
+         shown.values.flatten().forEach(::remove)
          shown = emptyMap()
      }
  
 -    private fun place(key: Key, box: Box, leaving: Boolean, current: Shown?): Shown? {
-+    private fun place(key: Key, box: Box, fades: Boolean, current: Shown?): Shown? {
++    private fun place(key: Key, box: Box, fades: Boolean, waiting: Boolean, current: Shown?): Shown? {
          val display = contextFor(key.display) ?: return null
 -        val params = params(box, leaving, key.touchable)
-+        val params = params(box, fades, key.touchable)
++        val params = params(box, fades, key.touchable && !waiting).apply { if (waiting) alpha = 0f }
          return try {
              if (current != null) {
 -                if (current.box != box || current.leaving != leaving) {
-+                if (current.box != box || current.fades != fades) {
++                if (current.box != box || current.fades != fades || current.view.waiting != waiting) {
++                    current.view.waiting = waiting
                      current.windows.updateViewLayout(current.view, params)
                      current.box = box
 -                    current.leaving = leaving
@@ -62,7 +211,8 @@ index d8a0fd0..f823004 100644
                  }
                  current
              } else {
-                 val view = CoverView(display, onTouch)
+-                val view = CoverView(display, onTouch)
++                val view = CoverView(display, onTouch).apply { this.waiting = waiting }
                  val windows = display.getSystemService(WindowManager::class.java)
                  windows.addView(view, params)
 -                Shown(view, windows, box, leaving)
@@ -70,7 +220,7 @@ index d8a0fd0..f823004 100644
              }
          } catch (e: RuntimeException) {
              // The accessibility service or the display went away. The next check tries again.
-@@ -110,7 +119,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -110,7 +133,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
              ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
      }
  
@@ -79,7 +229,7 @@ index d8a0fd0..f823004 100644
          box.right - box.left, box.bottom - box.top, box.left, box.top,
          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-@@ -122,7 +131,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -122,7 +145,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      ).apply {
          // Window bounds are absolute, so START would mirror them in right-to-left languages.
          gravity = Gravity.TOP or Gravity.LEFT
@@ -88,6 +238,50 @@ index d8a0fd0..f823004 100644
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
              layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
              fitInsetsTypes = 0
+@@ -148,6 +171,31 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+     private var marked = false
+     private var ready = false
+ 
++    private val getReady = Runnable {
++        ready = true
++        update()
++    }
++
++    /** Up but not shown yet. Screen readers are not told about it either. */
++    var waiting = false
++        set(value) {
++            if (field == value) return
++            field = value
++            importantForAccessibility =
++                if (value) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
++            if (!value && isAttachedToWindow) waitForFirstFrame()
++        }
++
++    override fun sendAccessibilityEventUnchecked(event: AccessibilityEvent) {
++        if (!waiting) super.sendAccessibilityEventUnchecked(event)
++    }
++
++    private fun waitForFirstFrame() {
++        ready = false
++        removeCallbacks(getReady)
++        postDelayed(getReady, FIRST_FRAME_MS)
++    }
++
+     init {
+         setBackgroundColor(GrassPalette.Night.toArgb())
+         setWillNotDraw(false)
+@@ -155,10 +203,7 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+ 
+     override fun onAttachedToWindow() {
+         super.onAttachedToWindow()
+-        postDelayed({
+-            ready = true
+-            update()
+-        }, FIRST_FRAME_MS)
++        waitForFirstFrame()
+     }
+ 
+     /** Words need room. Without it they turn into the lock. */
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
 index 293e7f6..5708ff2 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
@@ -318,10 +512,61 @@ index e868217..8d1c4b3 100644
          val now = System.currentTimeMillis()
          val offset = now - SystemClock.elapsedRealtime()
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-index 87f4056..8cc0c53 100644
+index 87f4056..fba7904 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-@@ -151,7 +151,7 @@ class ForegroundDetectorService : AccessibilityService() {
+@@ -8,6 +8,8 @@ import android.accessibilityservice.AccessibilityService
+ import android.accessibilityservice.AccessibilityServiceInfo
+ import android.content.Context
+ import android.content.Intent
++import android.os.Handler
++import android.os.Looper
+ import android.os.SystemClock
+ import android.provider.Settings
+ import android.text.TextUtils
+@@ -27,6 +29,7 @@ class ForegroundDetectorService : AccessibilityService() {
+     private val splash = BlockSplash(this)
+     private var enforcer: WindowEnforcer? = null
+     private var browserInView = false
++    private val main = Handler(Looper.getMainLooper())
+ 
+     override fun onServiceConnected() {
+         super.onServiceConnected()
+@@ -101,11 +104,16 @@ class ForegroundDetectorService : AccessibilityService() {
+      * switch reaches us, which makes this the place to notice: start any
+      * schedule whose start was missed, and if the blocker service is gone,
+      * restore it (which also re-arms the alarms). Throttled so a busy user
+-     * costs one state read per [HEAL_INTERVAL_MS].
++     * costs one state read per [HEAL_INTERVAL_MS]. While the blocker runs, that
++     * read waits: this thread has its cover to put up first.
+      */
+     private fun healIfDue(now: Long) {
+         if (now - lastHealAt < HEAL_INTERVAL_MS) return
+         lastHealAt = now
++        if (BlockerService.isRunning()) main.postDelayed(heal, HEAL_DELAY_MS) else heal.run()
++    }
++
++    private val heal = Runnable {
+         try {
+             ScheduleAlarmReceiver.catchUpMissedTransitions(this)
+             StateSyncer.restartIfMissing(this)
+@@ -121,6 +129,7 @@ class ForegroundDetectorService : AccessibilityService() {
+ 
+     private fun disconnect() {
+         splash.dismiss()
++        main.removeCallbacks(heal)
+         if (instance === this) {
+             instance = null
+             isRunning = false
+@@ -144,6 +153,7 @@ class ForegroundDetectorService : AccessibilityService() {
+         internal val blockSplash: BlockSplash? get() = instance?.splash
+ 
+         private const val HEAL_INTERVAL_MS = 15_000L
++        private const val HEAL_DELAY_MS = 1_000L
+ 
+         @Volatile
+         private var lastHealAt = -HEAL_INTERVAL_MS
+@@ -151,7 +161,7 @@ class ForegroundDetectorService : AccessibilityService() {
          /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
          @Volatile internal var onWindowsChanged: (() -> Unit)? = null
  
@@ -331,7 +576,7 @@ index 87f4056..8cc0c53 100644
  
          private var watching = false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index e8702d9..97991d2 100644
+index e8702d9..155d3da 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -1,17 +1,19 @@
@@ -365,10 +610,12 @@ index e8702d9..97991d2 100644
  /**
   * Keeps blocked apps out of sight on every display, from the list of open windows.
   *
-@@ -117,6 +122,22 @@ internal class WindowEnforcer(
+@@ -117,9 +122,29 @@ internal class WindowEnforcer(
      }
      private val outOfFocus = HashMap<Int, OutOfFocus>()
  
+-    /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
+-    private class Call(val window: Int?, val until: Long) {
 +    /** A blocked app that is alone in view. HOME waits until nothing else is going on. */
 +    private class Quiet(val app: String, val seen: Long, val system: Set<Int>) {
 +        var since = seen
@@ -385,10 +632,17 @@ index e8702d9..97991d2 100644
 +    private var heardBefore: Heard? = null
 +    private var blockedAt: Long? = null
 +
-     /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
-     private class Call(val window: Int?, val until: Long) {
++    /**
++     * A call or the emergency dialer is opening: in this window, or in a pop-up if that is null.
++     * @param before the windows that were there already, if another one can turn out to be it.
++     */
++    private class Call(val window: Int?, val until: Long, private val before: Set<Int>? = null) {
          var listed = false
-@@ -132,7 +153,11 @@ internal class WindowEnforcer(
++        fun canBe(window: Int) = window == this.window || before != null && window !in before
+     }
+     private var call: Call? = null
+     /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
+@@ -132,19 +157,29 @@ internal class WindowEnforcer(
      fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
          val owner = pages.ownerOf(app, activity, known = owners[window])
          owners[window] = owner
@@ -401,15 +655,27 @@ index e8702d9..97991d2 100644
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
-@@ -145,6 +170,7 @@ internal class WindowEnforcer(
+             val now = SystemClock.elapsedRealtime()
+-            val opening = Call(window, now - age + CALL_WAIT_MS)
++            // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
++            // listed, but the next window is, sometimes before it reports itself. Later versions hold an event back
++            // until they list its window.
++            val before = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
++                owners.keys + lastList.map { it.id } else null
++            val opening = Call(window, now - age + CALL_WAIT_MS, before)
+             if (isOneMoreDialog(now)) {
+                 maybeCall = opening
+                 return
+             }
              call = opening
              clearedForPhoneApp = now
-             covers.clear()
+-            covers.clear()
++            covers.uncover()
 +            quiet = null
          }
      }
  
-@@ -154,7 +180,7 @@ internal class WindowEnforcer(
+@@ -154,7 +189,7 @@ internal class WindowEnforcer(
      private fun isOneMoreDialog(now: Long) =
          clearedForPhoneApp?.let { now - it < PHONE_APP_REST_MS } ?: false &&
              lastList.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && isPhoneApp(owners[it.id]) } &&
@@ -418,25 +684,43 @@ index e8702d9..97991d2 100644
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
-@@ -164,6 +190,7 @@ internal class WindowEnforcer(
+@@ -162,8 +197,9 @@ internal class WindowEnforcer(
+         if (call.let { it == null || it.until <= now }) {
+             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
          }
-         covers.clear()
+-        covers.clear()
++        covers.uncover()
          home.overtakenBy(null)
 +        quiet = null
      }
  
      fun contentChanged(window: Int) = pages.contentChanged(window)
-@@ -234,7 +261,8 @@ internal class WindowEnforcer(
+@@ -203,7 +239,10 @@ internal class WindowEnforcer(
+             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
+         }
+         val opening = call?.takeIf { now < it.until }
+-        val callInFront = opening != null && listed.any { it.id == opening.window && it.isFocused }
++        // Until the window has a size, it may be a call that is about to fill the screen.
++        val callInFront = opening != null && seen.any { window ->
++            window.focused && opening.canBe(window.id) && isPhoneApp(owners[window.id]) && window.area.any { it.size > 0 }
++        }
+         if (callInFront || opening?.window == null &&
+             listed.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
+         val callFirst = opening != null && !opening.listed
+@@ -233,8 +272,10 @@ internal class WindowEnforcer(
+         val inView = apps.filter { it.id !in left }
          val visit = visiting(if (unclear) null
              else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-         fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else WindowPlanner.plan(windows, rule, screen(),
+-        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else WindowPlanner.plan(windows, rule, screen(),
 -            phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left)
++        fun fullPlan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen(),
 +            phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left,
 +            animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
++        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
          var plan = plan()
          val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
          shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
-@@ -245,23 +273,19 @@ internal class WindowEnforcer(
+@@ -245,23 +286,19 @@ internal class WindowEnforcer(
          val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
          if (waiting != null) plan = plan(stuck + shared.keys)
          else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
@@ -464,16 +748,19 @@ index e8702d9..97991d2 100644
                  stuck += it.window
                  leaving = null
                  home.forget()
-@@ -269,18 +293,35 @@ internal class WindowEnforcer(
+@@ -269,18 +306,38 @@ internal class WindowEnforcer(
              }
          }
  
 -        val complete = covers.show(plan.covers, reason)
 -        val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
 +        val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
-+        fun cover() = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
-+            sentHome = plan.home?.app?.takeIf(home::sentFor), reason)
-+        val complete = cover()
++        // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
++        val next = if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) fullPlan().covers.filterNot { it.leaving }
++            else plan.covers
++        fun cover() = covers.show(next, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
++            sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
++        val complete = cover() || callFirst
 +        // What an app floats over everything can't be covered.
 +        val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
 +        listen(nothingBlocked, now)
@@ -504,7 +791,7 @@ index e8702d9..97991d2 100644
              outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
              waiting?.let { it.until - now },
              opening?.takeIf { callFirst }?.let { it.until - now },
-@@ -296,26 +337,70 @@ internal class WindowEnforcer(
+@@ -296,26 +353,70 @@ internal class WindowEnforcer(
              otherApp = otherApp,
              nextLook = waits.min(),
              noApp = noApp && unlisted == null,
@@ -518,7 +805,13 @@ index e8702d9..97991d2 100644
 -     * @param app a blocked app that is alone in front, or null if there is none.
 +     * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
 +     * send it and closes whatever is in front by then, and nothing takes it back.
-+     */
+      */
+-    @AnyThread
+-    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
+-        if (app != null) return home.sendHome(app, stillInFront = false)
+-        // It may still be on its way out in the window list. That must not bring a second HOME.
+-        if (home.settling() == 0L) home.forget()
+-        return null
 +    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
 +        // Without a cover the first one can't wait.
 +        if (!covered && home.tries == 0) return !service.isCallOn()
@@ -550,13 +843,7 @@ index e8702d9..97991d2 100644
 +     *
 +     * @param app the blocked app that is alone in view, or null if there is none.
 +     * @return how long until then, at least.
-      */
--    @AnyThread
--    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
--        if (app != null) return home.sendHome(app, stillInFront = false)
--        // It may still be on its way out in the window list. That must not bring a second HOME.
--        if (home.settling() == 0L) home.forget()
--        return null
++     */
 +    private fun untilQuiet(app: String?, seen: List<ScreenWindow>, now: Long): Long? {
 +        if (app == null) {
 +            quiet = null
@@ -585,7 +872,7 @@ index e8702d9..97991d2 100644
          leaving = null
          stuck.clear()
          outOfFocus.clear()
-@@ -445,28 +530,33 @@ internal class WindowEnforcer(
+@@ -445,28 +546,33 @@ internal class WindowEnforcer(
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
      }
  
@@ -634,8 +921,68 @@ index e8702d9..97991d2 100644
      }
  }
  
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/ui/GuardianViewModel.kt b/app/src/main/java/com/andebugulin/nfcguard/ui/GuardianViewModel.kt
+index a6ee37b..e884265 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/ui/GuardianViewModel.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/ui/GuardianViewModel.kt
+@@ -217,8 +217,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
+         }
+     }
+ 
+-    fun activateMode(modeId: String, timedUntilMillis: Long? = null): ActivationResult {
+-        val result = ModeActivationLogic.applyModeActivation(repo.current, modeId, timedUntilMillis)
++    /** @param forMillis how long it stays on, or null for no timer. */
++    fun activateMode(modeId: String, forMillis: Long? = null): ActivationResult {
++        val result = ModeActivationLogic.applyModeActivation(repo.current, modeId, timedUntilMillis = null)
+         return when (result) {
+             is ModeActivationLogic.ActivateModeResult.ModeNotFound -> ActivationResult.MODE_NOT_FOUND
+             is ModeActivationLogic.ActivateModeResult.Conflict -> {
+@@ -228,11 +229,11 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
+             }
+             is ModeActivationLogic.ActivateModeResult.Activated -> {
+                 val mode = repo.current.modes.find { it.id == modeId }
+-                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${timedUntilMillis != null})")
++                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${forMillis != null})")
+                 viewModelScope.launch {
+-                    repo.update { current ->
+-                        val latest = ModeActivationLogic.applyModeActivation(current, modeId, timedUntilMillis)
+-                        if (latest is ModeActivationLogic.ActivateModeResult.Activated) latest.newState else current
++                    repo.updateAt { current, clock ->
++                        val latest = ModeActivationLogic.applyModeActivation(current, modeId, forMillis?.let { clock.wall + it })
++                        (if (latest is ModeActivationLogic.ActivateModeResult.Activated) latest.newState else current) to Unit
+                     }
+                 }
+                 ActivationResult.SUCCESS
+@@ -554,21 +555,21 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
+         }
+     }
+ 
+-    /** User confirmed unlock duration from dialog. null = permanent, otherwise epoch millis to reactivate.
++    /** User confirmed unlock duration from dialog. null = permanent, otherwise how long until it is back on.
+      *  selectedModeIds = which modes to actually unlock (subset of pending.modeIds). null = all. */
+-    fun confirmUnlock(reactivateAtMillis: Long? = null, selectedModeIds: Set<String>? = null) {
++    fun confirmUnlock(forMillis: Long? = null, selectedModeIds: Set<String>? = null) {
+         val pending = _pendingUnlock.value ?: return
+         _pendingUnlock.value = null
+ 
+         viewModelScope.launch {
+-            val result = repo.updateWith { currentState ->
+-                val now = System.currentTimeMillis()
+-                val moment = ScheduleClock.momentOf(now)
++            val result = repo.updateAt { currentState, clock ->
++                val now = clock.wall
++                val moment = ScheduleClock.momentOf(now, java.util.TimeZone.getTimeZone(clock.zone))
+                 val decision = NfcUnlockLogic.applyUnlock(
+                     state = currentState,
+                     pending = pending,
+                     selectedModeIds = selectedModeIds,
+-                    reactivateAtMillis = reactivateAtMillis,
++                    reactivateAtMillis = forMillis?.let { now + it },
+                     now = now,
+                     currentDayOfWeek = moment.day,
+                     currentMinuteOfDay = moment.minuteOfDay
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt b/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
-index 1bf1e1e..2f7c2f5 100644
+index 1bf1e1e..3a6dfb4 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
 @@ -83,7 +83,6 @@ class MainActivity : ComponentActivity() {
@@ -646,6 +993,98 @@ index 1bf1e1e..2f7c2f5 100644
          super.onCreate(savedInstanceState)
  
          // Initialize logger first
+@@ -340,8 +339,8 @@ internal fun MainNavigation(
+             UnlockDurationDialog(
+                 modes = unlockModes,
+                 onDismiss = { viewModel.dismissUnlock() },
+-                onConfirm = { reactivateAtMillis, selectedModeIds ->
+-                    viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
++                onConfirm = { forMillis, selectedModeIds ->
++                    viewModel.confirmUnlock(forMillis, selectedModeIds)
+                 }
+             )
+         }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModeDialogs.kt b/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModeDialogs.kt
+index bfb50c9..b672451 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModeDialogs.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModeDialogs.kt
+@@ -111,7 +111,7 @@ fun ActivationOptionsDialog(
+     mode: Mode,
+     hasLinkedSchedules: Boolean,
+     onDismiss: () -> Unit,
+-    onActivate: (timedUntilMillis: Long?) -> Unit
++    onActivate: (forMillis: Long?) -> Unit
+ ) {
+     var selectedOption by remember { mutableIntStateOf(0) } // 0 = until schedule/tag, 1 = timed
+     var duration by remember { mutableStateOf(DurationInput(30L)) }
+@@ -224,8 +224,7 @@ fun ActivationOptionsDialog(
+             TextButton(
+                 onClick = {
+                     if (selectedOption == 1) {
+-                        val deactivateAt = System.currentTimeMillis() + (totalMinutes * 60 * 1000)
+-                        onActivate(deactivateAt)
++                        onActivate(totalMinutes * 60_000L)
+                     } else {
+                         onActivate(null)
+                     }
+@@ -255,7 +254,7 @@ data class UnlockModeInfo(
+ fun UnlockDurationDialog(
+     modes: List<UnlockModeInfo>,
+     onDismiss: () -> Unit,
+-    onConfirm: (reactivateAtMillis: Long?, selectedModeIds: Set<String>) -> Unit
++    onConfirm: (forMillis: Long?, selectedModeIds: Set<String>) -> Unit
+ ) {
+     var selectedModeIds by remember { mutableStateOf(modes.map { it.id }.toSet()) }
+ 
+@@ -475,8 +474,7 @@ fun UnlockDurationDialog(
+             TextButton(
+                 onClick = {
+                     if (selectedOption == 1 && cappedMinutes > 0) {
+-                        val reactivateAt = System.currentTimeMillis() + (cappedMinutes * 60 * 1000)
+-                        onConfirm(reactivateAt, selectedModeIds)
++                        onConfirm(cappedMinutes * 60_000L, selectedModeIds)
+                     } else if (selectedOption == 0) {
+                         onConfirm(null, selectedModeIds)
+                     }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModesScreen.kt b/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModesScreen.kt
+index 357a192..a0133ab 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModesScreen.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/ui/modes/ModesScreen.kt
+@@ -396,9 +396,9 @@ fun ModesScreen(
+                 }
+             },
+             onDismiss = { showActivationOptionsDialog = null },
+-            onActivate = { timedUntilMillis ->
++            onActivate = { forMillis ->
+                 showActivationOptionsDialog = null
+-                val result = viewModel.activateMode(mode.id, timedUntilMillis)
++                val result = viewModel.activateMode(mode.id, forMillis)
+                 if (result == ActivationResult.BLOCK_MODE_CONFLICT) {
+                     scope.launch {
+                         snackbarHostState.showSnackbar(
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/widget/GuardianWidget.kt b/app/src/main/java/com/andebugulin/nfcguard/widget/GuardianWidget.kt
+index 3d9f685..f9b82f3 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/widget/GuardianWidget.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/widget/GuardianWidget.kt
+@@ -217,14 +217,15 @@ class GuardianWidget : AppWidgetProvider() {
+ 
+         val durationIndex = wPrefs.getInt("duration_$widgetId", 0).coerceIn(0, DURATIONS.lastIndex)
+         val durationMinutes = DURATIONS[durationIndex]
+-        val timedUntil = if (durationMinutes > 0) System.currentTimeMillis() + durationMinutes * 60_000L else null
+         runBlocking {
+-            repo.update { current ->
++            repo.updateAt { current, clock ->
++                val timedUntil = if (durationMinutes > 0) clock.wall + durationMinutes * 60_000L else null
+                 val result = com.andebugulin.nfcguard.ModeActivationLogic
+                     .applyModeActivation(current, mode.id, timedUntil)
+-                if (result is com.andebugulin.nfcguard.ModeActivationLogic.ActivateModeResult.Activated) {
++                val next = if (result is com.andebugulin.nfcguard.ModeActivationLogic.ActivateModeResult.Activated) {
+                     result.newState
+                 } else current
++                next to Unit
+             }
+         }
+         // All side effects (service, schedule alarms, per-mode timer alarm,
 diff --git a/app/src/main/res/values/themes.xml b/app/src/main/res/values/themes.xml
 index 741cf53..1a3fb8c 100644
 --- a/app/src/main/res/values/themes.xml

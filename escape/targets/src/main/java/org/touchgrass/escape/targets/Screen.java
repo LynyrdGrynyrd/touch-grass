@@ -25,7 +25,9 @@ public class Screen extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setContentView(new Fill(this));
+        Fill fill = new Fill(this);
+        fill.still = getIntent().getBooleanExtra("still", false);
+        setContentView(fill);
         apply(getIntent());
     }
 

@@ -497,6 +497,25 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(cost.against(old, [3130, 3200, 3300]), "unclear")
         self.assertEqual(cost.against(old, [2000, 2570, 9000]), "passed")
 
+    def test_processor_time_is_told_by_kind_of_thread(self):
+        stat = lambda *threads: "\n".join(f"{n} ({name}) S {' '.join('0' * 10)} {user} {kernel} 0 0 20" for n, name, user, kernel in threads)
+        before, after = (cost.threads(SimpleNamespace(sh=lambda *_, **__: said)) for said in (
+            stat((7, "system_server", 5, 5), (9, "binder:7_1", 10, 0), (11, "android.display", 1, 1), (12, "ended", 9, 9)),
+            stat((7, "system_server", 5, 5), (9, "binder:7_1", 12, 3), (10, "binder:7_2", 1, 0), (11, "android.display", 9, 2),
+                 (12, "pool-2-thread-1", 1, 1))))
+        self.assertEqual(list(cost.spent(before, after).items()),
+                         [("android.display", 90), ("binder", 60), ("pool-2-thread", 20)])
+
+    def test_an_app_left_open_is_timed_from_when_it_is_opened(self):
+        now, started = [50_000], []
+        device = SimpleNamespace(
+            clocks=lambda: (now[0], 0), notes_home=True, homes=lambda: [49_000, 50_400, 110_400], shows=lambda _: False, top=lambda: "home",
+            start=lambda app, options: started.append(options) or now.__setitem__(0, now[0] + 500))
+        with patch.object(cost, "time", SimpleNamespace(sleep=lambda s: now.__setitem__(0, now[0] + s * 1000))), \
+                patch.object(cost, "over", lambda device, work: work() or {"both_ms": now[0]}):
+            result = cost.left_open(device, 300, still=True)["left_open"]
+        self.assertEqual((result["both_ms"], result["home_s"], started), (350_500, [0.4, 60.4], ["--ez still true"]))
+
     def test_the_screen_goes_off_between_two_looks_or_not_at_all(self):
         def lit(off_after):
             now, said = [0], []

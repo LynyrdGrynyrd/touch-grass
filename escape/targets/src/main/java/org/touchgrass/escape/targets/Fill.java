@@ -11,6 +11,8 @@ import android.view.View;
 /** A flat fill that keeps moving, and a log of every touch that arrives. */
 class Fill extends View {
     private final int color;
+    /** Stands still, as an app does that only shows text. */
+    boolean still;
 
     Fill(Context context) {
         super(context);
@@ -29,7 +31,7 @@ class Fill extends View {
                 Math.max(Color.red(color), phase),
                 Math.max(Color.green(color), phase),
                 Math.max(Color.blue(color), phase)));
-        postInvalidateDelayed(50);
+        if (!still) postInvalidateDelayed(50);
     }
 
     @Override

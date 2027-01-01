@@ -2,6 +2,7 @@
 """Compare the processor time builds use, on one emulator, taking turns. Stands in for battery use."""
 
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -28,14 +29,32 @@ def used(device):
     return total
 
 
+def threads(device):
+    """Processor time so far of each thread of system_server, in ms, by its number and name."""
+    said = device.sh("su 0 sh -c 'cat /proc/$(pidof system_server)/task/*/stat'", check=False)  # Some end meanwhile.
+    return {(number, name): sum(map(int, rest.split()[11:13])) * 10
+            for number, name, rest in re.findall(r"^(\d+) \((.*)\) (.*)$", said, re.M)}
+
+
+def spent(before, after):
+    """What each kind of thread used in between, the busiest first. The time of one that has ended isn't known."""
+    kinds = Counter()
+    for (number, name), ms in after.items():
+        kinds[re.sub(r"(:.*|[-\d]+)$", "", name)] += ms - before.get((number, name), 0)
+    return {name: ms for name, ms in kinds.most_common() if ms}
+
+
 def over(device, work):
+    earlier = threads(device)
     before, began = used(device), time.monotonic()
     switches = work()
     after, took = used(device), time.monotonic() - began
     if any(before[name][0] != after[name][0] for name in before):
         raise RigError("A process restarted while its processor time was measured")
+    later = threads(device)
     own, system, phone = (after[name][1] - before[name][1] for name in (TG, "system_server", "phone"))
-    return dict(zip(TIMES, (own + system, own, system, phone))) | {"seconds": round(took, 1)} | (
+    return dict(zip(TIMES, (own + system, own, system, phone))) | {
+        "seconds": round(took, 1), "system_server_threads_ms": spent(earlier, later)} | (
         {"switches": switches} if switches else {})
 
 
@@ -87,13 +106,18 @@ def covering(device):
     return {"card_kb": card, "cover_kb": cover, "cover_30_s": cost}
 
 
-def left_open(device, seconds):
-    """The blocked app is opened and nobody does anything about it. Either a cover stays up or the home screen does."""
-    device.start(BLOCKED)
-    time.sleep(5)
-    covered = device.shows(TG)
-    cost = over(device, lambda: time.sleep(seconds))
-    return {"left_open": cost | {"covered": [covered, device.shows(TG)], "in_front": device.top()}}
+def left_open(device, seconds, still):
+    """The blocked app is opened and nobody does anything about it. From then on, either a cover or the home screen stays.
+
+    home_s is how many seconds after that each HOME went out, or None where Android doesn't log it."""
+    def work():
+        device.start(BLOCKED, f"--ez still {str(still).lower()}")
+        time.sleep(seconds)
+
+    opened = device.clocks()[0]
+    cost = over(device, work)
+    homes = [round((at - opened) / 1000, 1) for at in device.homes() if at >= opened] if device.notes_home else None
+    return {"left_open": cost | {"home_s": homes, "covered_at_end": device.shows(TG), "in_front": device.top()}}
 
 
 def lit(device, awake):
@@ -148,6 +172,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--left-open", type=int, metavar="SECONDS",
                         help="Only measure this long with a blocked app opened and left alone")
+    parser.add_argument("--still", action="store_true", help="That app stands still, so what it uses itself is left out")
     parser.add_argument("--screen-on", action="store_true",
                         help="Only measure how long a blocked app that asks for it keeps the screen on")
     args = parser.parse_args()
@@ -173,7 +198,7 @@ def main():
             device.settle()
             device.start(ALLOWED)
             time.sleep(10)
-            run = left_open(device, args.left_open) if args.left_open else {
+            run = left_open(device, args.left_open, args.still) if args.left_open else {
                 "idle": over(device, lambda: time.sleep(60)),
                 "switching_2_a_minute": over(device, lambda: switching(device, 60, 30)),
                 "switching": over(device, lambda: switching(device, 60, 2))}
@@ -192,12 +217,19 @@ def main():
         result["per_switch"] = {phase: {name: round(median(run[phase][name] / run[phase]["switches"] for run in result["runs"]), 1)
                                         for name in TIMES}
                                 for phase, first in result["runs"][0].items() if "switches" in first}
+        names = {name for run in result["runs"] for phase in run.values() for name in phase["system_server_threads_ms"]}
+        result["system_server_threads_ms"] = {phase: {name: ms for name, ms in Counter({
+            name: median(run[phase]["system_server_threads_ms"].get(name, 0) for run in result["runs"])
+            for name in names}).most_common() if ms} for phase in result["runs"][0]}
         old = results.get("old-release")
         if old and result is not old:
-            result["against_old"] = {phase: against(*([run[phase]["both_ms"] for run in tried["runs"]] for tried in (old, result)))
+            # A blocked app that goes on behind a cover uses the battery too.
+            result["against_old"] = {phase: {name: against(*([run[phase][name] for run in tried["runs"]] for tried in (old, result)))
+                                             for name in (("both_ms", "phone_ms") if args.left_open else ("both_ms",))}
                                      for phase in result["runs"][0]}
-        print(build, json.dumps({key: result.get(key) for key in ("median", "per_switch", "against_old")}), flush=True)
-    (args.out / f"cost-{args.image}{'-left-open' if args.left_open else ''}.json").write_text(json.dumps(list(results.values()), indent=1))
+        print(build, json.dumps({key: result.get(key) for key in (
+            "median", "per_switch", "system_server_threads_ms", "against_old")}), flush=True)
+    (args.out / f"cost-{args.image}{'-left-open' if args.left_open else ''}{'-still' if args.still else ''}.json").write_text(json.dumps(list(results.values()), indent=1))
 
 
 if __name__ == "__main__":

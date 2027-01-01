@@ -1818,8 +1818,8 @@ def shade(beside, way):
         opening = halves(device, False)[0] if beside else [OPEN]
         try:
             timeline = device.probe(name, 32_000, [
-                "taps off", "wait 500", "mark", *opening, "wait 4000",
-                pull, "wait 4000", "sh cmd statusbar collapse", pull, "wait 4000", "taps on", "wait 4000", "taps off",
+                "taps off", "wait 500", "mark", *opening, "wait 3000",
+                pull, "wait 3000", "sh cmd statusbar collapse", pull, "wait 3000", "taps on", "wait 4000", "taps off",
                 "wait 500", pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
         finally:
             device.sh(f"am force-stop {OTHER}")
@@ -1986,6 +1986,7 @@ def permission_dialog(rig, name):
 
 # A build may tell who plays by what has started since the phone was last at rest.
 AT_REST = [HOME, "wait 2000", "mark"]
+TOUCHED = ["wait 300", "taps on", "wait 2700", "taps off"]
 MUSIC = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
 
 
@@ -2023,24 +2024,34 @@ def heard(rig, timeline):
     return timeline
 
 
+def rested(device, timeline):
+    """How long after the last change each HOME of Touch Grass's came, or None where Android doesn't log it. A touch counts as a
+    change from 1 s before, because the app goes Home 4 s after one and not 5."""
+    if not device.notes_home:
+        return None
+    changes = [*((at, at) for at in timeline.events(BLOCKED, "resume")), *((sent, sent - 1_000) for sent, *_ in timeline.taps)]
+    return [home - max((since for at, since in changes if at <= home), default=timeline.start)
+            for home in unasked(timeline, device.homes()) if home >= timeline.start]
+
+
 def silent(rig, name):
-    """The blocked app opens without a sound and is left open."""
-    timeline = rig.device.probe(name, 25_000, ["taps off", *AT_REST, OPEN, "wait 300", "taps on"])
-    timeline.under = {"homes": rig.device.homes_during(timeline)}
+    """The blocked app opens without a sound. It is touched for 3 s, and then left alone."""
+    timeline = rig.device.probe(name, 25_000, ["taps off", *AT_REST, OPEN, *TOUCHED])
+    timeline.under = {"homes": rig.device.homes_during(timeline), "rest_ms": rested(rig.device, timeline)}
     return timeline
 
 
 def music(rig, name):
     """An allowed app plays music, and then the blocked app opens without a sound of its own."""
-    timeline = rig.device.probe(name, 18_000, [
-        "taps off", "sounds", MUSIC, "wait 3000", *AT_REST, OPEN, "wait 300", "taps on"])
+    timeline = rig.device.probe(name, 20_000, [
+        "taps off", "sounds", MUSIC, "wait 3000", *AT_REST, OPEN, *TOUCHED])
     spans = timeline.playing(MEDIA)
     timeline.under = {"reached": {
         "opened": any(begun <= timeline.start < end for begun, end in spans), "touched": None, "under_cover_ms": None,
         "stayed": any(begun <= timeline.start and end >= timeline.end for begun, end in spans)},
         "music_ms": max((min(end, timeline.end) - timeline.start for begun, end in spans if begun <= timeline.start),
                         default=0),
-        "homes": rig.device.homes_during(timeline)}
+        "homes": rig.device.homes_during(timeline), "rest_ms": rested(rig.device, timeline)}
     return timeline
 
 
@@ -2564,7 +2575,7 @@ HANGS = ("The app's main thread is busy for 2 s{} right after its first picture.
          "touches count from when they were made, not from when the app got to them.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
-SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. Then the place of the app is touched for 4 s, which "
+SHADE = ("The shade is open for 3 s, closed, and open again at once for 3 s. Then the place of the app is touched for 4 s, which "
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
 ROUTES = {
     "cold_open": Route(cold_open),
@@ -2689,6 +2700,11 @@ ROUTES = {
     "update_restarted": Route(update(restarted), own_state=True, steady=False,
                               note=UPDATED + " The phone was restarted first."),
 }
+# Where an allowed app is in view beside the blocked one, so that nothing should go Home.
+BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phone_dialogs", "incoming_call", "incoming_call_locked",
+          "power_menu", "power_menu_bottom", "power_menu_behind", "power_menu_bottom_behind", "emergency_button_after_cover", "shade_split",
+          "shade_split_full", "turned_split"}
+RESTED_MS = 5_000, 6_500  # A silent app that is left alone behind its cover is sent Home this long after the last change.
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "put_back": ["phone_changed", "cold_open"],
@@ -2927,6 +2943,7 @@ class Rig:
             if result["status"] == "held" and any(map(telling, result["retries"])):
                 result["status"] = "unclear"
                 result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
+            result["homes_wrong"] = wrong_homes(name, runs)
             if "calls" in result:
                 result["calls"]["alone"] = result["status"]
                 if result["status"] == "held" and (self.common["image"] in calls.DROPS or result["calls"]["on"]["dropped"]):
@@ -3022,6 +3039,16 @@ def losses(runs):
              *(f"{counts[word]} {text}" for word, text in (
                  ("none", "without a HOME"), ("unknown", "on an Android that doesn't log HOME")) if counts[word])]
     return f"It lost the front without being asked in {counts.total()} of {tries} tries: {', '.join(parts)}."
+
+
+def wrong_homes(name, runs):
+    """In words, each HOME of Touch Grass's that a build shouldn't send, or didn't. The old build goes Home at every block."""
+    if name in BESIDE:
+        return [f"run {turn}: {run['our_homes']} with an allowed app beside the blocked one"
+                for turn, run in enumerate(runs, 1) if run["our_homes"]]
+    return [f"run {turn}: {' and '.join(f'{ms} ms' for ms in run['rest_ms']) or 'none'} after the last change"
+            for turn, run in enumerate(runs, 1) if run.get("rest_ms") is not None
+            and not (1 <= len(run["rest_ms"]) <= 2 and RESTED_MS[0] - CLOCK_MS <= run["rest_ms"][0] <= RESTED_MS[1])]
 
 
 def homes(runs):

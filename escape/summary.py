@@ -107,7 +107,9 @@ def main():
           f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
     tipped = [f"{r['route']} on {r['image']}, build {r['build']}" for r in results if r.get("tipped_by_fading")]
     print(f"\nRows over the limit only because a darkened or faded app or cover counts too: {', '.join(tipped) or 'none'}.")
-    for line in (*lost, *louder(results)):
+    gone = [f"HOME wasn't sent as it should be in {r['route']} on {r['image']}, build {r['build']}, {'; '.join(r['homes_wrong'])}."
+            for r in results if r.get("homes_wrong") and not r["build"].startswith("old")]
+    for line in (*lost, *louder(results), *gone):
         print("\n" + line)
     for result in results:
         for retry in result["retries"]:

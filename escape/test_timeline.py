@@ -14,10 +14,10 @@ from unittest.mock import patch
 import calls
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
+from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, card_note, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
-                 popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
-                 website_hidden_bar, WORDS_MS)
+                 popped_up, reachable, recents_open, rested, starting, telling, telltale, typed, typing, unasked, verdict,
+                 website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
@@ -37,7 +37,7 @@ def run(*shares, step=50, still=False, first=1000, extra="", log=""):
 def called(after, cover=0):
     """A try of a call: answered, lost this many ms after Android began to answer, or lost before that."""
     lost = after != "answered"
-    return {"opened": True, "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "reached": {
+    return {"opened": True, "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "our_homes": 0, "reached": {
         "opened": True, "stayed": True, "touched": not lost, "under_cover_ms": cover, "tapped": "Answer", "picture_ms": 900, "cover_in_search_ms": 0}
         | ({"ended": ["MISSED"], "dropped_ms": after} if lost else {})}
 
@@ -990,6 +990,28 @@ class TimelineTest(unittest.TestCase):
             return row["status"]
         self.assertEqual([status(0, 500), status(500, 501), status(501, 501)], ["held", "unclear", "broke_allowed"])
 
+    def test_a_silent_app_goes_home_once_it_has_been_left_alone(self):
+        def rests(*homes, rig_sent=()):
+            """The app came at 1200 and was touched until 4200. Each HOME, and those that the rig asked for itself."""
+            timeline = Timeline("X 1000 mark\n" + "".join(f"X {at} sh input keyevent HOME\n" for at in rig_sent)
+                                + "T 1500,9,500,500\nT 4200,9,500,500\nF 900,900,0,0,0,0,0,0\nF 20000,20000,0,0,0,0,0,0\n",
+                                f"{BLOCKED} resume 1200\n")
+            return rested(SimpleNamespace(notes_home=True, homes=lambda: [*homes, *rig_sent]), timeline)
+
+        self.assertEqual([rests(), rests(8_300), rests(7_900, 9_000), rests(4_100, rig_sent=(9_300,))],
+                         [[], [5_100], [4_700, 5_800], [2_900]])
+        self.assertIsNone(rested(SimpleNamespace(notes_home=False), None))
+        wrong = lambda *runs: wrong_homes("silent", [{"rest_ms": list(rest), "our_homes": len(rest)} for rest in runs])
+        self.assertEqual(wrong((5_100,), (6_500, 7_400), (4_980,)), [])
+        self.assertEqual(wrong((4_900,), (), (6_600,), (5_100, 6_000, 7_000)), [
+            "run 1: 4900 ms after the last change", "run 2: none after the last change", "run 3: 6600 ms after the last change",
+            "run 4: 5100 ms and 6000 ms and 7000 ms after the last change"])
+        # Nothing may send a split screen Home. Elsewhere it's no fault, and neither is an Android that doesn't log it.
+        homes = [{"our_homes": None}, {"our_homes": 0}, {"our_homes": 2}]
+        self.assertEqual(wrong_homes("incoming_call", homes), ["run 3: 2 with an allowed app beside the blocked one"])
+        self.assertEqual(wrong_homes("dialer", homes), [])
+        self.assertLessEqual(BESIDE, set(ROUTES))
+
     def test_the_button_that_ends_a_call_is_red_in_the_middle(self):
         def shown(row, column, colour):
             cells = ["f0f0f8"] * 72
@@ -1630,7 +1652,8 @@ class TimelineTest(unittest.TestCase):
         rig = Rig(None, None, "new", False, {"build": "new", "image": "34"})
         made = lambda use: run(*[900] * 100).blocked(APP) | {
             "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 10, "hidden_upper_ms": 10, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
-            "service": [True], "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 30, "tapped": "Answer"}}
+            "service": [True], "our_homes": 0,
+            "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 30, "tapped": "Answer"}}
         rows = rig.results("incoming_call", made(5000), [made(0), made(800)])
         self.assertEqual([(row["route"], row["status"], row["judged_use"], row["judged_cover"]) for row in rows],
                          [("incoming_call", "held", None, [30, 30]), ("incoming_call_behind", "escaped", [800, 800], None)])

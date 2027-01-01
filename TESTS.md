@@ -465,6 +465,8 @@ Known limits:
   dialer included, and over the dialog in which Android offers to close Touch Grass. Then our process ends itself, the
   cover goes with it and Android starts the service again. The log says where the thread was stuck. While a cover is
   up, this costs a short wake-up every 2.5 seconds.
+- **If a check fails with an error, every cover comes down until one works again.** The next one comes after half a
+  second. Otherwise a cover could stay over a call. The log names the kind of error.
 - **While focus is on, Android isn't told when Touch Grass crashes.** Its own way is to show a dialog first and end our
   process after that, up to 5 minutes later, with our cover over everything until then. So our process ends itself, and
   Android starts the service again. No crash appears in the system's or the store's reports. The log has the stack trace.

@@ -20,6 +20,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.telecom.TelecomManager
+import android.util.SparseArray
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
@@ -28,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.Mode
+import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.receiver.BootReceiver
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
@@ -345,6 +347,34 @@ class BlockerServiceTickTest {
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(own)
         }
+    }
+
+    @Implements(AccessibilityService::class)
+    class BreaksDown : ShadowAccessibilityService() {
+        @Implementation(minSdk = 30) public override fun getWindowsOnAllDisplays(): SparseArray<List<AccessibilityWindowInfo>> =
+            if (broken) error("broken") else super.getWindowsOnAllDisplays()
+
+        companion object { var broken = false }
+    }
+
+    /** Nobody knows what fails on a phone that we have never seen. */
+    @Config(sdk = [34], shadows = [BreaksDown::class])
+    @Test fun `when a check fails no cover stays up, and the checks go on`() {
+        BreaksDown.broken = false
+        AppLogger.clear()
+        windowsOf(blocked)
+        controller = Robolectric.buildService(BlockerService::class.java, command(setOf(blocked))).create().startCommand(0, 0)
+        idleMainUntil { covered() && BlockerService.enforcement.value != null }
+
+        BreaksDown.broken = true
+        fun event() = requireNotNull(accessibility).get().onAccessibilityEvent(windowEvent(blocked.hashCode(), blocked))
+        event()
+        idleMainUntil { !covered() && BlockerService.enforcement.value == null }
+        assertTrue(AppLogger.getLogText().contains("Monitoring error: IllegalStateException"))
+
+        BreaksDown.broken = false
+        event()
+        idleMainUntil { covered() && BlockerService.enforcement.value != null }
     }
 
     // ---------------- a main thread that hangs ----------------

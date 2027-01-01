@@ -140,9 +140,10 @@ class BlockerService : Service() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    visits.reset()
-                    mutableEnforcement.value = null
                     AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
+                    // If every check fails from now on, nothing would take a cover off a call any more.
+                    withContext(Dispatchers.Main) { ForegroundDetectorService.windows?.clear() }
+                    standDown()
                     SLOW_POLL_MS // Retry transient detector errors.
                 }
             }

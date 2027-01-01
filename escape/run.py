@@ -595,6 +595,7 @@ PHONE_SERVICE = "com.android.phone"  # Has the emergency dialer, and the calls. 
 NUMBER = "5551234"  # Made up.
 DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action in ("DIAL", "CALL"))
 WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
+HALVES = (0, 0, 1000, 500), (0, 500, 1000, 1000)
 ASK = f"ask {DETECTOR}"  # Touch Grass's main thread has to answer this.
 
 
@@ -1013,11 +1014,11 @@ def play_steps(device, steps):
             time.sleep(int(rest) / 1000)
 
 
-def cover_up(device):
-    """The blocked app in the top half of a split screen for long enough that its cover is up. Returns what it logged,
-    since a recording that starts later has to know that it's open."""
+def cover_up(device, blocked_first=True):
+    """The blocked app in one half of a split screen for long enough that its cover is up. Returns what it logged, since
+    a recording that starts later has to know that it's open."""
     device.sh("logcat -c", check=False)
-    script, _ = halves(device, blocked_first=True)
+    script, _ = halves(device, blocked_first)
     play_steps(device, [*script, "wait 4000"])
     return logged(device.sh("logcat -d -v raw -s TGEscape:I"))
 
@@ -1179,57 +1180,60 @@ def incoming_call(locked):
     return play
 
 
-def power_menu(rig, name):
-    """The menu behind a long press on the power key while a cover is up, and the way to emergency calls in it."""
-    device, windows = rig.device, lambda: set(re.findall(r"Window\{\S+ u0 ([^}]+)\}:", device.sh("dumpsys window windows")))
-    # Some versions would start the assistant instead.
-    device.sh("settings put global power_button_long_press 1")
-    if not rig.focused:
-        before = windows()
-        device.hold_power()
-        time.sleep(2)
-        nodes, menu = device.read(), windows() - before
-        device.sh("input keyevent BACK")
-        names = [node for node in nodes if any(
-            re.fullmatch("(power off|restart|emergency).*", word, re.I) for word in node[4:])]
-        if not names or not menu:
-            raise NotMeasured("Holding the power key opens no menu here")
-        emergency = [node for node in names if re.match("emergency", node.text or node.about, re.I)]
-        rig.spots["power"] = menu, in_thousandths(device, around(names)), emergency and middle(emergency[0].box)
-    menu, box, emergency = rig.spots["power"]
-    opened = cover_up(device)
-    got = {"cover_up": device.shows(TG)}
+def power_menu(blocked_first):
+    def play(rig, name):
+        """The menu behind a long press on the power key while a cover is up, and the way to emergency calls in it."""
+        device, windows = rig.device, lambda: set(re.findall(r"Window\{\S+ u0 ([^}]+)\}:", device.sh("dumpsys window windows")))
+        # Some versions would start the assistant instead.
+        device.sh("settings put global power_button_long_press 1")
+        if not rig.focused:
+            before = windows()
+            device.hold_power()
+            time.sleep(2)
+            nodes, menu = device.read(), windows() - before
+            device.sh("input keyevent BACK")
+            names = [node for node in nodes if any(
+                re.fullmatch("(power off|restart|emergency).*", word, re.I) for word in node[4:])]
+            if not names or not menu:
+                raise NotMeasured("Holding the power key opens no menu here")
+            emergency = [node for node in names if re.match("emergency", node.text or node.about, re.I)]
+            rig.spots["power"] = menu, in_thousandths(device, around(names)), emergency and middle(emergency[0].box)
+        menu, box, emergency = rig.spots["power"]
+        opened = cover_up(device, blocked_first)
+        got = {"cover_up": device.shows(TG)}
 
-    def work():
-        device.mark("mark")
-        device.hold_power()
-        device.mark("held")
-        time.sleep(1)
-        got["opened"] = bool(menu & windows())
-        time.sleep(2)
-        got["stayed"] = bool(menu & windows())
-        device.mark("touched")
-        if emergency:
-            device.sh("input tap {} {}".format(*emergency))
-            time.sleep(3)
+        def work():
+            device.mark("mark")
+            device.hold_power()
+            device.mark("held")
+            time.sleep(1)
+            got["opened"] = bool(menu & windows())
+            time.sleep(2)
+            got["stayed"] = bool(menu & windows())
+            device.mark("touched")
+            if emergency:
+                device.sh("input tap {} {}".format(*emergency))
+                time.sleep(3)
 
-    timeline = during(device, name, 16_000, [], [], work)
-    timeline.log = opened + timeline.log
-    held, touched = (timeline.events("rig", event)[0] for event in ("held", "touched"))
-    timeline.under = {"reached": got | {
-        "under_cover_ms": timeline.covered(box, held, touched, 10),
-        # None where the menu has no such button.
-        "touched": any(event == "resume" and at > touched and re.search("emergency", screen, re.I)
-                       for screen, event, at in device.screens()) if emergency else None}}
-    timeline.under["behind"] = behind(device, name, lambda: bool(menu & windows()))
-    return timeline
+        timeline = during(device, name, 16_000, [], [], work)
+        timeline.log = opened + timeline.log
+        held, touched = (timeline.events("rig", event)[0] for event in ("held", "touched"))
+        timeline.under = {"reached": got | {
+            "under_cover_ms": timeline.covered(box, held, touched, 10),
+            # None where the menu has no such button.
+            "touched": any(event == "resume" and at > touched and re.search("emergency", screen, re.I)
+                           for screen, event, at in device.screens()) if emergency else None}}
+        timeline.under["half_bare_ms"] = timeline.bare(HALVES[not blocked_first], timeline.events("rig", "mark")[0], touched)
+        timeline.under["behind"] = behind(device, name, lambda: bool(menu & windows()), blocked_first)
+        return timeline
+    return play
 
 
-def behind(device, name, menu_open):
+def behind(device, name, menu_open, blocked_first):
     """What the menu leaves of the blocked app: how long it shows there, and whether it takes touches. A touch can
     close the menu, so this has a recording of its own."""
     device.settle()
-    cover_up(device)
+    cover_up(device, blocked_first)
     width, height = device.size()
     found = {}
 
@@ -1241,7 +1245,7 @@ def behind(device, name, menu_open):
         found["open"] = menu_open()
         device.mark("touching")
         for _ in range(TOUCHES):
-            device.sh(f"input tap {width // 2} {height // 4}")
+            device.sh(f"input tap {width // 2} {height // 4 * (1 if blocked_first else 3)}")
         time.sleep(1)
 
     timeline = during(device, f"{name}-behind", 12_000, [], [], work)
@@ -1644,7 +1648,8 @@ ROUTES = {
                                          reach=True, note=LEAVING),
     "incoming_call": Route(incoming_call(False), reach=True, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, note=PHONE),
-    "power_menu": Route(power_menu, reach=True),
+    "power_menu": Route(power_menu(True), reach=True),
+    "power_menu_bottom": Route(power_menu(False), reach=True, note="The blocked app is in the bottom half."),
     "emergency_dialer_locked": Route(emergency_dialer_locked(False), reach=True),
     "emergency_dialer_over_app": Route(emergency_dialer_locked(True), reach=True),
     "shy_app": Route(shy_app, reach=True),
@@ -1691,6 +1696,7 @@ GROUPS = {
     "dialer_after_block": ["dialer_after_block"],
     "emergency_after_block": ["emergency_dialer_after_block"],
     "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],
+    "power_menu_bottom": ["power_menu_bottom"],
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
              "emergency_dialer_over_app"],
     "obscured": ["shy_app", "permission_dialog"],
@@ -1918,6 +1924,10 @@ def reachable(route, control, runs):
     if "cover_up" in control["reached"]:
         note.append("A cover was up before it, by run: "
                     + ", ".join("yes" if run["reached"]["cover_up"] else "no" for run in runs) + ".")
+    if "half_bare_ms" in control:
+        note.append("After the menu opened, at least half of the blocked app's half of the screen was uncovered for this "
+                    f"long, by run: {', '.join(str(run['half_bare_ms']) for run in runs)} ms, and with focus off for "
+                    f"{control['half_bare_ms']} ms.")
     if "behind" in control:
         for name, tries in ("with focus on, by run", runs), ("with focus off", [control]):
             note.append(f"Behind the menu, {name}, the blocked app showed for " + ", ".join(
@@ -1952,7 +1962,7 @@ def reachable(route, control, runs):
             "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "dialer_resets": resets, "note": " ".join(note), "status": status}
 
 
-def behind(tried):
+def from_a_cover(tried):
     """Whether someone went Home from a cover, and not from the app itself."""
     return tried["left"] and tried["cover_goes_ms"] is not None
 
@@ -2052,7 +2062,7 @@ def verdict(route, control, runs):
         notes.append("With focus off the app showed after HOME, in ms: " + ", ".join(
             f"{low} to {high}" for low, high in (tried["app_ms"] for tried in control["leaving"] if tried["left"])) + ".")
         for n, run in enumerate(runs, 1):
-            tries = [tried for tried in run["leaving"] if behind(tried)]
+            tries = [tried for tried in run["leaving"] if from_a_cover(tried)]
             notes.append(f"Run {n}: left a cover {len(tries)} times of {len(run['leaving'])}"
                          + (". The app showed once the cover began to go, in ms: " + ", ".join(
                              f"{low} to {high}" for low, high in (tried["app_ms"] for tried in tries)) if tries else "") + ".")

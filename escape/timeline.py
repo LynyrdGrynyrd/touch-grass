@@ -478,12 +478,19 @@ class Timeline:
     def covers(self, box, start, end, part=2):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
         for 3 and so on."""
+        return self._fills([(at, cover) for at, cover, _ in self.cells], box, start, end, part)
+
+    def _fills(self, pictures, box, start, end, part):
         left, top, right, bottom = box
         inside = sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
                      if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
-        spans = [[at, after] for (at, cover, _), (after, *_) in zip(self.cells, [*self.cells[1:], (self.last,)])
-                 if (cover & inside).bit_count() * part >= inside.bit_count()]
+        spans = [[at, after] for (at, cells), (after, *_) in zip(pictures, [*pictures[1:], (self.last,)])
+                 if (cells & inside).bit_count() * part >= inside.bit_count()]
         return joined(clipped(spans, start, end))
+
+    def bare(self, box, start, end):
+        """The longest stretch in which the blocked app itself could be seen in at least half of a box."""
+        return longest(self._fills([(at, blocked) for at, _, blocked in self.cells], box, start, end, 2))
 
     def covered(self, *stretch):
         return longest(self.covers(*stretch))

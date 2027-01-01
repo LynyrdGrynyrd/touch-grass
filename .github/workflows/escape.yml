@@ -81,6 +81,8 @@ jobs:
           add(["trace-c3-release"], ["emergency_after_block"], ["29", "31"], 40)
           # A cover stays over the split screen while a call is answered. Run 53088046149 has the same with new.
           add(["c3-release"], ["phone_dialogs", "help allowed"], ["29", "34"])
+          # While the power menu is open Android lists no app. The other half of the split screen has to stay free.
+          add(["c3-release"], ["power_menu_bottom"], ["26", "29", "34"])
           # How soon Android shows a cover that was kept ready.
           add(["trace-c3-release"], ["phone_dialogs"], ["29", "31"])
           # The other way round in a split screen: the allowed app is there first.

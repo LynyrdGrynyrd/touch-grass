@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import DIALER, EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
+from run import DIALER, EMERGENCY, HALVES, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -153,6 +153,12 @@ class TimelineTest(unittest.TestCase):
         run = Timeline(f"{steps}M 1000,{screen},{nothing}\nM 3700,{small},{nothing}",
                        f"{APP} resume 900\n{APP} pip 3700\n{APP} unpip 3800")
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1, "pip": control.stays(APP)[2][1]}, "own", 600), 100)
+
+    def test_half_a_screen_is_bare_while_most_of_the_app_in_it_shows(self):
+        top, strip, nothing = "f" * 144 + "0" * 144, "0" * 132 + "f" * 12 + "0" * 144, "0" * 288
+        run = Timeline("X 0 mark\nX 9000 left\n" + "\n".join(f"M {at},{nothing},{cells}" for at, cells in (
+            (500, nothing), (1100, top), (1800, strip))), "")
+        self.assertEqual([run.bare(half, 1000, 5000) for half in HALVES], [700, 0])
 
     def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
         half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288

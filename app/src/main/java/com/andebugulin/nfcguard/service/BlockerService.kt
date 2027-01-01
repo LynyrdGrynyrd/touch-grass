@@ -12,6 +12,7 @@ import com.andebugulin.nfcguard.data.InstalledApps
 import com.andebugulin.nfcguard.data.StatsRepository
 import com.andebugulin.nfcguard.receiver.ScheduleAlarmReceiver
 import com.andebugulin.nfcguard.receiver.ServiceRestartReceiver
+import com.andebugulin.nfcguard.sync.AlarmDelivery
 import com.andebugulin.nfcguard.sync.StateSyncer
 import com.andebugulin.nfcguard.ui.MainActivity
 
@@ -111,6 +112,7 @@ class BlockerService : Service() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(this, systemChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        serviceScope.launch { guardStart() }
         serviceScope.launch {
             monitor.run {
                 try {
@@ -127,13 +129,42 @@ class BlockerService : Service() {
         }
     }
 
+    /**
+     * When our process is killed twice within 2 minutes, Android waits 30 minutes before it restarts the service.
+     * It also drops every broadcast to us, the watchdog's included. An alarm that starts the service itself still
+     * arrives. While the process lives, this keeps moving that alarm ahead.
+     */
+    internal suspend fun guardStart() {
+        val alarms = getSystemService(AlarmManager::class.java)
+        val until = android.os.SystemClock.elapsedRealtime() + GUARD_MS
+        while (android.os.SystemClock.elapsedRealtime() < until) {
+            if (StateSyncer.needsMonitoring(repository.current)) {
+                AlarmDelivery.schedule(alarms, System.currentTimeMillis() + GUARD_AHEAD_MS, guard())
+            }
+            delay(GUARD_AHEAD_MS / 2)
+        }
+        alarms.cancel(guard())
+        ScheduleAlarmReceiver.scheduleWatchdog(this)
+    }
+
+    private fun guard() = PendingIntent.getForegroundService(
+        this, 0, Intent(this, BlockerService::class.java).setAction(ACTION_GUARD),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val guarding = intent?.action == ACTION_GUARD
+        if (guarding && checkingCommand != -1L) return START_STICKY // Nobody killed us.
+        if (guarding && !StateSyncer.needsMonitoring(repository.current)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         checkingCommand = -1L
         feedback.clear()
         visits.reset()
         mutableIdle.value = false
         mutableEnforcement.value = null
-        if (intent == null) {
+        if (intent == null || guarding) {
             // Android can recreate a sticky foreground service without its original intent.
             val state = repository.current
             val rule = BlockDecider.ruleFor(state)
@@ -215,6 +246,9 @@ class BlockerService : Service() {
 
     companion object {
         private const val COMMAND_NUMBER = "command_number"
+        private const val ACTION_GUARD = "com.andebugulin.nfcguard.GUARD"
+        private const val GUARD_MS = 150_000L
+        private const val GUARD_AHEAD_MS = 10_000L
         private val confirmationLock = Any()
         @Volatile private var latestCommand = 0L
         private val mutableIdle = MutableStateFlow(true)
@@ -685,7 +719,7 @@ class BlockerService : Service() {
 
                 val alarmManager =
                     applicationContext.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
-                com.andebugulin.nfcguard.sync.AlarmDelivery.schedule(
+                AlarmDelivery.schedule(
                     alarmManager, System.currentTimeMillis() + 1000, pendingIntent
                 )
             }
@@ -707,6 +741,7 @@ class BlockerService : Service() {
 
         unregisterReceiver(systemChanges)
         serviceScope.cancel()
+        getSystemService(AlarmManager::class.java).cancel(guard())
         if (ForegroundDetectorService.onWindowsChanged === windowsChanged) {
             ForegroundDetectorService.onWindowsChanged = null
             ForegroundDetectorService.watchWindows(false)

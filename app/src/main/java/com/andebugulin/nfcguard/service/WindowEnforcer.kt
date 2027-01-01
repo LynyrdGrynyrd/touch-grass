@@ -79,11 +79,18 @@ internal class WindowEnforcer(
     }
     private val nameless = HashMap<Int, Nameless>()
 
+    /** How far up and left of its real place a pop-up is [listed]. */
+    private class Shadow(val listed: Box, val x: Int, val y: Int)
+    private val shadows = HashMap<Int, Shadow>()
+
     private class Closing(val at: Long, val tries: Int, val area: List<Box>)
     private val closing = HashMap<Int, Closing>()
 
     /** Since when the list has had no app, though one could be seen. */
     private var noAppSince: Long? = null
+
+    /** When a blocked app was last covered in place because it shared the screen with an allowed one. */
+    private val shared = HashMap<Int, Long>()
 
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
@@ -130,9 +137,9 @@ internal class WindowEnforcer(
         }
         val now = SystemClock.elapsedRealtime()
         val exempt = phone.launchers + phone.essential
-        val seen = listed.map { window ->
+        val seen = withoutShadows(listed, listed.map { window ->
             window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
-        }
+        })
         val hidingTheFocus = WindowPlanner.outOfFocus(seen, emptySet())
         outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys))
         for (id in outOfFocus.keys + hidingTheFocus) {
@@ -164,9 +171,16 @@ internal class WindowEnforcer(
         val inView = apps.filter { it.id !in left }
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-        fun plan() = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential, phone.dialers,
-            phone.chosen, visit, locked, stuck, sites, left)
+        fun plan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential,
+            phone.dialers, phone.chosen, visit, locked, stay, sites, left)
         var plan = plan()
+        val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
+        shared.keys.retainAll(windows.mapTo(HashSet()) { it.id })
+        // While the allowed app moves to the front, Android can leave it out for a moment. HOME would close it.
+        val unsettled = shared.filter { (id, at) -> now - at < SHARED_WAIT_MS && windows.none { it.id == id && it.focused } }
+        val waiting = plan.home?.window in unsettled
+        if (waiting) plan = plan(stuck + unsettled.keys)
+        else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = now
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
@@ -198,6 +212,7 @@ internal class WindowEnforcer(
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
+            unsettled.values.minOfOrNull { it + SHARED_WAIT_MS - now }.takeIf { waiting },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
             noAppSince?.let {
                 if (!askUsage) it + NO_APP_WAIT_MS - now else if (inFront == null) 0L else NO_APP_WAIT_MS
@@ -207,7 +222,7 @@ internal class WindowEnforcer(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1,
-            otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked },
+            otherApp = otherApp,
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
             askUsage = askUsage
@@ -234,6 +249,7 @@ internal class WindowEnforcer(
         stuck.clear()
         outOfFocus.clear()
         closing.clear()
+        shared.clear()
         noAppSince = null
     }
 
@@ -272,6 +288,37 @@ internal class WindowEnforcer(
         }
         getBoundsInScreen(rect)
         return listOf(rect.toBox())
+    }
+
+    /**
+     * Android 9 and 10 list a free-floating window too far up and left, by the size of its shadow. That size is
+     * up to the maker of the phone, so ask the app where its window really is.
+     */
+    private fun withoutShadows(listed: List<AccessibilityWindowInfo>, seen: List<ScreenWindow>): List<ScreenWindow> {
+        if (Build.VERSION.SDK_INT !in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) return seen
+        val screen = screen()
+        fun floats(window: ScreenWindow) = window.kind == ScreenWindow.Kind.APP && !window.pip &&
+            window.area.all { it.right - it.left < screen.right && it.bottom - it.top < screen.bottom }
+        shadows.keys.retainAll(seen.filter(::floats).mapTo(HashSet()) { it.id })
+        return seen.map { window ->
+            if (!floats(window)) return@map window
+            val box = window.area.single()
+            val last = shadows[window.id]
+            if (last?.listed != box) {
+                shadows[window.id] = Shadow(box, last?.x ?: 0, last?.y ?: 0)
+                measureShadow(listed.first { it.id == window.id }, box)
+            }
+            val shadow = shadows.getValue(window.id)
+            window.copy(area = listOf(Box(box.left + shadow.x, box.top + shadow.y, box.right + shadow.x, box.bottom + shadow.y)))
+        }
+    }
+
+    private fun measureShadow(window: AccessibilityWindowInfo, listed: Box) = scope.launch {
+        val real = withContext(Dispatchers.IO) { window.rootOnly()?.let { Rect().apply(it::getBoundsInScreen).toBox() } }
+        // It may have moved or changed its size meanwhile. Then it is listed anew and measured again.
+        if (real == null || real.size != listed.size || shadows[window.id]?.listed != listed) return@launch
+        shadows[window.id] = Shadow(listed, real.left - listed.left, real.top - listed.top)
+        requestCheck()
     }
 
     private fun Rect.toBox() = Box(left, top, right, bottom)
@@ -336,6 +383,7 @@ internal class WindowEnforcer(
         const val CLOSE_WAIT_MS = 1_000L
         /** Longer than apps take to open or close. */
         const val OUT_OF_FOCUS_MS = 500L
+        const val SHARED_WAIT_MS = 500L
         const val MAX_HOME_TRIES = 3
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events

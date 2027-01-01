@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -205,6 +206,56 @@ class WindowEnforcerTest {
         look(openWindow(1, screen))
         assertTrue(covers().isEmpty())
         assertTrue(requireNotNull(look(openWindow(2, screen))).sentHome)
+    }
+
+    /** Seen on Android 14 and 16: HOME came just after the allowed app got the focus, and closed it. */
+    @Test fun `tapping the allowed app below a pop-up does not send it Home`() {
+        opened(1, notes)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        fun popup(focused: Boolean = false) = openWindow(2, popup, focused = focused)
+        repeat(3) {
+            look(openWindow(1, screen), popup(focused = true))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+            look(openWindow(1, screen, focused = true), popup())
+            // While the allowed app moves to the front, Android leaves it out for a moment.
+            val alone = requireNotNull(look(popup()))
+            assertEquals(popup, covers().single().bounds())
+            assertEquals(500L, alone.nextLook)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertEquals(300L, requireNotNull(look(popup())).nextLook)
+            assertEquals(popup, covers().single().bounds())
+            look(popup(), openWindow(1, screen, focused = true, layer = 3))
+            assertTrue(covers().isEmpty())
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test fun `a pop-up that is really alone goes Home`() {
+        opened(1, notes)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        fun shared() = look(openWindow(1, screen, focused = true), openWindow(2, popup))
+        shared()
+        assertTrue("it has the focus", requireNotNull(look(openWindow(2, popup, focused = true))).sentHome)
+        look(openWindow(1, screen, focused = true))
+        shared()
+        repeat(2) {
+            assertFalse(requireNotNull(look(openWindow(2, popup))).sentHome)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+        }
+        assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup))).sentHome)
+        look(openWindow(1, screen, focused = true))
+        shared()
+        look(openWindow(1, screen, focused = true))
+        assertTrue("opened again", requireNotNull(look(openWindow(3, screen).also { opened(3, social) })).sentHome)
+    }
+
+    @Test fun `an app that grows as it opens over the home screen goes Home at once`() {
+        opened(1, home)
+        opened(2, social)
+        assertFalse(requireNotNull(look(openWindow(1, screen, focused = true), openWindow(2, bottom))).sentHome)
+        assertTrue(requireNotNull(look(openWindow(1, screen, focused = true), openWindow(2, screen))).sentHome)
     }
 
     private val statusBar = Rect(0, 0, 400, 30)
@@ -577,6 +628,59 @@ class WindowEnforcerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         }
         assertEquals(0, checks)
+    }
+
+    /** What Android 9 and 10 do: the list has a pop-up too far up and left, by the size of its shadow. */
+    private fun shadowed(id: Int, real: Rect, pip: Boolean = false) = openWindow(
+        id, Rect(real).apply { offset(-20, -20) }, pip = pip, root = rootOf(social).apply { setBoundsInScreen(real) })
+
+    @Test @Config(sdk = [28, 29]) fun `a pop-up is covered where it is and not where Android lists it`() {
+        opened(1, notes)
+        opened(2, social)
+        val below = openWindow(1, screen, focused = true)
+        val real = Rect(50, 100, 350, 500)
+        val before = checks
+        look(below, shadowed(2, real))
+        waitFor("its place is known") { checks > before }
+        look(below, shadowed(2, real))
+        assertEquals(real, covers().single().bounds())
+
+        real.offset(30, 60)
+        look(below, shadowed(2, real))
+        assertEquals("the shadow keeps its size", real, covers().single().bounds())
+
+        // Some makers show the app scaled down. It knows only its place at full size.
+        opened(4, social)
+        val scaled = Rect(50, 100, 200, 300)
+        fun scaled() = openWindow(4, scaled, root = rootOf(social).apply { setBoundsInScreen(Rect(90, 120, 390, 520)) })
+        look(below, scaled())
+        repeat(20) { main.idle(); Thread.sleep(1) }
+        look(below, scaled())
+        assertEquals(scaled, covers().single().bounds())
+        assertEquals(0, homes())
+    }
+
+    /** Anything else has no shadow, or Android allows for it. Reading a window costs battery. */
+    @Test @Config(sdk = [26, 28, 29, 33]) fun `only a pop-up on Android 9 and 10 is asked for its place`() {
+        opened(1, notes)
+        opened(2, social)
+        val small = Rect(200, 500, 380, 600)
+        val windows = listOf(
+            arrayOf(openWindow(1, top, focused = true), shadowed(2, bottom)),
+            arrayOf(openWindow(1, screen, focused = true), shadowed(2, small, pip = true)),
+            arrayOf(openWindow(1, screen, focused = true), shadowed(2, small)).takeIf { Build.VERSION.SDK_INT !in 28..29 },
+            arrayOf(shadowed(2, screen))
+        )
+        val before = checks
+        for (shown in windows.filterNotNull()) {
+            look(*shown)
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            look(*shown)
+            val listed = Rect().also { bounds -> shown.last().getBoundsInScreen(bounds) }
+            assertEquals(if (shown.size == 1) screen else listed, covers().single().bounds())
+            enforcer.clear()
+        }
+        assertEquals(before, checks)
     }
 
     // Picture-in-picture

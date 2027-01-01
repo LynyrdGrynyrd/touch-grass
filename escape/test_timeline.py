@@ -407,6 +407,8 @@ class TimelineTest(unittest.TestCase):
         # Under a cover that fades.
         self.assertEqual(came((100, home), (2_000, cover), (2_300, mix(cover, dialer, .95)), (2_350, mix(cover, dialer, .7)),
                               (2_400, dialer)), 2_350)
+        # Android 12's emergency dialer is a dark grey until it has faded in. No shade of the cover is grey.
+        self.assertEqual(came((100, "3a4a8c"), (2_000, app), (2_300, "080808"), (2_600, "030303"), (2_700, home)), 2_300)
         # The home screen comes first, or the app again below the cover.
         faded = mix(app, home, .5)
         self.assertEqual(came((100, home), (2_000, app), (2_200, faded), (2_300, home), (2_600, dialer)), 2_600)

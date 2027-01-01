@@ -97,8 +97,11 @@ def tells(colour):
 
 
 def covering(colour):
-    """Whether this is the cover's colour, or a darker shade of it."""
-    return max(abs(a - night * colour[1] / NIGHT[1]) for a, night in zip(colour, NIGHT)) <= 4 and BLACK <= colour[1] <= NIGHT[1] + 4
+    """Whether this is the cover's colour, or a darker shade of it. All its shades are green. A dark grey that is as close to
+    them isn't one, such as a dialer that fades in."""
+    red, green, _ = colour
+    return (max(abs(a - night * green / NIGHT[1]) for a, night in zip(colour, NIGHT)) <= 4 and BLACK <= green <= NIGHT[1] + 4
+            and green - red > (1 - NIGHT[0] / NIGHT[1]) / 2 * green)
 
 
 def with_words(colour):

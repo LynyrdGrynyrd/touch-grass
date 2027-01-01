@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
@@ -565,6 +566,69 @@ class BlockerServiceTickTest {
         assertEquals(200L, tick(service))
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         assertEquals(5_000L, tick(service))
+    }
+
+    // ---------------- a phone that rings ----------------
+
+    /** The call pop-up takes a moment to open, and the cover would lie above it. */
+    @Test fun `the cover goes as soon as the phone rings and comes back around the call pop-up`() {
+        val service = service()
+        val audio = app.getSystemService(AudioManager::class.java)
+        windowsOf(blocked, "com.example.notes")
+        tick(service)
+        assertTrue(covered())
+
+        audio.mode = AudioManager.MODE_RINGTONE
+        ShadowLooper.idleMainLooper()
+        assertFalse("at once, before the next check", covered())
+        assertTrue(requireNotNull(tick(service)) in 1..300L)
+        assertFalse("the list has no pop-up yet", covered())
+
+        val windows = requireNotNull(accessibility).get().windows
+        val popup = Rect(8, 8, 312, 100)
+        shadowOf(requireNotNull(accessibility).get())
+            .setWindows(windows + openWindow(500, popup, AccessibilityWindowInfo.TYPE_SYSTEM))
+        tick(service)
+        assertTrue(covered())
+        assertTrue(coverViews().none {
+            val at = it.layoutParams as WindowManager.LayoutParams
+            Rect.intersects(popup, Rect(at.x, at.y, at.x + at.width, at.y + at.height))
+        })
+        assertFalse(sentHome())
+    }
+
+    @Test fun `a phone that rings without a pop-up holds the cover off for a moment only`() {
+        val service = service()
+        val audio = app.getSystemService(AudioManager::class.java)
+        windowsOf(blocked, "com.example.notes")
+        audio.mode = AudioManager.MODE_RINGTONE
+        ShadowLooper.idleMainLooper()
+        tick(service)
+        assertFalse(covered())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        tick(service)
+        assertTrue(covered())
+        for (mode in listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL)) {
+            audio.mode = mode
+            ShadowLooper.idleMainLooper()
+            assertTrue("a blocked app can call too", covered())
+        }
+        audio.mode = AudioManager.MODE_IN_CALL
+        ShadowLooper.idleMainLooper()
+        assertFalse("only the phone can set this one", covered())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        tick(service)
+        assertTrue(covered())
+
+        controller?.destroy()
+        controller = null
+        requireNotNull(ForegroundDetectorService.windows).enforce(
+            BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(blocked)), PhonePackages.Found(setOf(launcher), setOf(app.packageName)),
+            locked = false, inFront = null, visiting = { null }, reason = { null }
+        )
+        audio.mode = AudioManager.MODE_RINGTONE
+        ShadowLooper.idleMainLooper()
+        assertTrue("nobody listens once focus is over", covered())
     }
 
     // ---------------- the lock screen ----------------

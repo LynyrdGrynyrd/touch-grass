@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.animation.LinearInterpolator
@@ -22,7 +23,7 @@ import com.andebugulin.nfcguard.ui.puck.observeBlockerMotion
 import kotlin.math.roundToInt
 
 /** The non-focusable service window has no Compose lifecycle. Tie its breeze to this view. */
-internal class BlockerMeadow(context: Context) : View(context) {
+internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) : View(context) {
     private val scope = CanvasDrawScope()
     private val season = context.meadowSeason()
     private val growth = meadowGrowth(StatsRepository.getInstance(context).log.value.completedPuckSessions)
@@ -35,6 +36,12 @@ internal class BlockerMeadow(context: Context) : View(context) {
     // Share the breeze clock, but play the snap just once, including across scrolls and motion changes.
     private val entranceFrames = BREEZE_FRAMES * 1_200 / BREEZE_MILLIS
     private var entering = true
+    /** Drawn on the main thread, which the next cover needs too. So a slow phone gets fewer frames, or only the last. */
+    private var restUntil = 0L
+    private var frameBegan = 0L
+    private var slowFrames = 0
+    var still = SystemClock.elapsedRealtime() < stillUntil
+        private set
     private var frame = 0
         set(value) {
             if (field == value) return
@@ -46,7 +53,22 @@ internal class BlockerMeadow(context: Context) : View(context) {
         duration = BREEZE_MILLIS.toLong()
         repeatCount = ValueAnimator.INFINITE
         interpolator = LinearInterpolator()
-        addUpdateListener { frame = it.animatedValue as Int }
+        addUpdateListener {
+            val now = SystemClock.uptimeMillis()
+            val next = it.animatedValue as Int
+            if (slowFrames >= MAX_SLOW_FRAMES) stop()
+            else if (now >= restUntil && next != frame) {
+                frameBegan = now
+                frame = next
+            }
+        }
+    }
+
+    private fun stop() {
+        still = true
+        stillUntil = SystemClock.elapsedRealtime() + STILL_MS
+        updateMotion()
+        invalidate()
     }
 
     override fun onAttachedToWindow() {
@@ -74,18 +96,20 @@ internal class BlockerMeadow(context: Context) : View(context) {
     fun newBlock() {
         if (motionEnabled && breeze.isStarted) {
             entering = true
+            restUntil = 0L
             breeze.currentPlayTime = 0L
             invalidate()
         }
     }
 
     private fun updateMotion() {
-        if (motionEnabled && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+        if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
             getLocalVisibleRect(viewport)) {
             if (!breeze.isStarted) breeze.start()
         } else {
-            if (breeze.isStarted) entering = false
+            if (breeze.isStarted || still) entering = false
             breeze.cancel()
+            frameBegan = 0L
             frame = 0
         }
     }
@@ -108,8 +132,8 @@ internal class BlockerMeadow(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        // Software-rendered overlay windows do not always honor the parent's clipToOutline.
-        val radius = 26f * resources.displayMetrics.density
+        // Our windows are drawn without the render thread, and only that can cut a view to its parent's outline.
+        val radius = cornerDp * resources.displayMetrics.density
         corners.rewind()
         corners.addRoundRect(0f, -radius, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
     }
@@ -124,5 +148,23 @@ internal class BlockerMeadow(context: Context) : View(context) {
             drawMeadowFrame(season, 1f, growth, frame.toFloat() / BREEZE_FRAMES, cue = progress)
             drawBlockSeal(progress)
         }
+        if (frameBegan == 0L) return
+        // Android waits for a buffer before it calls this, and that can take longer than the picture.
+        val end = SystemClock.uptimeMillis()
+        val took = end - frameBegan
+        frameBegan = 0L
+        slowFrames = if (took > SLOW_FRAME_MS) slowFrames + 1 else maxOf(0, slowFrames - 1)
+        // At most half of the time while the lock closes, and then a quarter.
+        restUntil = end + took * if (entering) 1 else 3
+    }
+
+    private companion object {
+        /** Three frames of a 60 Hz screen. With the rests, the lock closes at 10 pictures a second, which no longer looks smooth. */
+        const val SLOW_FRAME_MS = 50L
+        /** More than the quick ones. A single one can be an accident. */
+        const val MAX_SLOW_FRAMES = 3
+        /** The next picture often comes soon after, on a phone that is just as busy. */
+        const val STILL_MS = 60_000L
+        var stillUntil = 0L
     }
 }

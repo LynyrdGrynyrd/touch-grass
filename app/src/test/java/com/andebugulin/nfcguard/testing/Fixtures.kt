@@ -16,6 +16,7 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityRecord
@@ -169,6 +170,7 @@ fun windowEvent(id: Int, app: String, activity: String? = null): AccessibilityEv
     AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
         packageName = app
         className = activity
+        eventTime = SystemClock.uptimeMillis()
         ReflectionHelpers.setField(AccessibilityRecord::class.java, this, "mSourceWindowId", id)
     }
 

@@ -229,10 +229,10 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 41 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 50 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
+| `BlockerServiceTickTest` | 46 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -263,6 +263,21 @@ screen now and an old event cannot throw anyone out of the next app. Window
 events ask for a look at once. The 5-second check is a backstop. Android calls the
 covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
 
+The blocking screen, the covers and the card are drawn without Android's render thread. On a busy
+phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
+the meadow itself and rests after each frame, so a slow phone shows fewer of them. After three
+frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
+
+A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
+too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
+From Android 12 the covers also go when the phone rings or dials. They come back around the call
+pop-up, or after 300 ms.
+
+In split screen the phone app's own dialogs would show the blocked app next to it again and again.
+So while the phone app is already in view and there is no call, they do this once in 10 seconds.
+A call screen that follows such a dialog before Android reports the call keeps the cover over the
+blocked half until then. Android 8 to 11 tell us nothing, so there it stays until the window list has the call.
+
 In split screen nothing goes Home. Each blocked half is covered, and the divider and
 the navigation bar stay free, so either one still ends it.
 
@@ -274,9 +289,9 @@ because an app that opens slowly looks like that. HOME is not repeated while ano
 person can see and use the home screen. A pop-up over it is covered where it is.
 Android 9 and 10 list a free-floating window too far up and left, by the size of its shadow.
 There the app is asked once per position where its window is.
-Android can also leave out an allowed app while it moves to the front. So a blocked app
-that shared the screen with one stays covered in place until it gets the focus itself, or for
-half a second.
+Android can also leave out an allowed app while it moves to the front, and give the focus to
+the app beside it. So a blocked app that shared the screen with one stays covered in place for
+half a second. It goes Home at once if it grows, as when it takes over a split screen.
 
 Android leaves every app out of its list while a system dialog or another app's floating
 window takes all touches. When the list has had no app for 200 ms, usage events say which one

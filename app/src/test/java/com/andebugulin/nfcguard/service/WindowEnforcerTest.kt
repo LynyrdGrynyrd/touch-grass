@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Looper
 import android.os.Build
 import android.os.SystemClock
@@ -67,6 +70,7 @@ class WindowEnforcerTest {
     private var visiting: String? = null
     private var inView: Set<String>? = null
     private var chosen = emptySet<String>()
+    private var dialers = emptySet<String>()
     private var checks = 0
 
     @Before fun setUp() {
@@ -91,7 +95,7 @@ class WindowEnforcerTest {
         inFront: List<String>? = null
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
-        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked, inFront,
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), dialers, chosen), locked, inFront,
             visiting = { inView = it; visiting }, reason = { null })
     }
 
@@ -140,6 +144,21 @@ class WindowEnforcerTest {
         assertTrue(cover.isAttachedToWindow)
         look(openWindow(2, screen))
         assertFalse(cover.isAttachedToWindow)
+    }
+
+    /**
+     * A process has one render thread for all its windows. On a busy phone it takes seconds to start, and
+     * a main thread that waits for it can't cover anything. Our screens need it, covers and cards don't.
+     */
+    @Test fun `only our screens are drawn by the render thread`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        val flags = (covers().single().layoutParams as WindowManager.LayoutParams).flags
+        assertEquals(0, flags and WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        val screens = requireNotNull(app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_ACTIVITIES).activities)
+            .filter { it.name.startsWith("com.andebugulin") }
+        assertTrue(screens.isNotEmpty())
+        for (screen in screens) assertTrue(screen.name, screen.flags and ActivityInfo.FLAG_HARDWARE_ACCELERATED != 0)
     }
 
     /** Android drops the window from its list first, and then slides it down for 225 ms. */
@@ -231,24 +250,65 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
+    /** The window lists of a run on Android 14, at half the size. HOME closed the allowed app there. */
+    @Test fun `a pop-up that leaves the list and comes back with the focus does not send the allowed app Home`() {
+        opened(1, notes)
+        opened(2, social)
+        opened(3, "com.android.systemui")
+        opened(4, "com.android.systemui")
+        val status = system(4, Rect(0, 0, 400, 21))
+        // Android may have had nothing to report for a while before the tap. It may also drop the title bar first.
+        for (quiet in listOf(0L, 5_000L)) for (bar in listOf(true, false)) {
+            fun title(x: Int) = openWindow(3, Rect(x, 200, x + 192, 237), layer = 11)
+            fun popup(x: Int, focused: Boolean = true) = openWindow(2, Rect(x, 200, x + 192, 560), layer = 10, focused = focused)
+            fun after(millis: Long, vararg windows: AccessibilityWindowInfo) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(millis))
+                look(status, *windows)
+                val covered = windows.filter { it.id == 2 }.map { Rect().also(it::getBoundsInScreen) }
+                assertTrue("only ever the pop-up itself", covers().all { it.bounds() in covered.single() })
+                assertEquals("$millis", covered.size, covers().size)
+            }
+            val allowed = openWindow(1, screen, focused = true, layer = 9)
+            look(status, title(90), popup(90, focused = false), allowed)
+            after(quiet + 64, title(90), allowed)
+            after(22, title(52), allowed)
+            after(295, *listOfNotNull(title(-106).takeIf { bar }, popup(-106)).toTypedArray())
+            after(23, popup(-109))
+            after(70, popup(-109))
+            after(9, allowed)
+        }
+        assertEquals("HOME would close the allowed app", 0, homes())
+    }
+
     @Test fun `a pop-up that is really alone goes Home`() {
         opened(1, notes)
         opened(2, social)
         val popup = Rect(50, 100, 350, 500)
         fun shared() = look(openWindow(1, screen, focused = true), openWindow(2, popup))
-        shared()
-        assertTrue("it has the focus", requireNotNull(look(openWindow(2, popup, focused = true))).sentHome)
-        look(openWindow(1, screen, focused = true))
-        shared()
-        repeat(2) {
-            assertFalse(requireNotNull(look(openWindow(2, popup))).sentHome)
-            ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+        fun alone(focused: Boolean) {
+            shared()
+            repeat(2) {
+                assertFalse(requireNotNull(look(openWindow(2, popup, focused = focused))).sentHome)
+                assertEquals("nothing of it is usable meanwhile", popup, covers().single().bounds())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+            }
+            assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup, focused = focused))).sentHome)
         }
-        assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup))).sentHome)
+        alone(focused = true)
+        look(openWindow(1, screen, focused = true))
+        alone(focused = false)
         look(openWindow(1, screen, focused = true))
         shared()
         look(openWindow(1, screen, focused = true))
         assertTrue("opened again", requireNotNull(look(openWindow(3, screen).also { opened(3, social) })).sentHome)
+    }
+
+    @Test fun `half of a split screen that takes all of it goes Home at once`() {
+        opened(1, notes)
+        opened(2, social)
+        look(openWindow(1, top, focused = true), openWindow(2, bottom))
+        assertTrue(requireNotNull(look(openWindow(2, Rect(0, 100, 400, 800), focused = true))).sentHome)
+        assertEquals(screen, covers().single().bounds())
     }
 
     @Test fun `an app that grows as it opens over the home screen goes Home at once`() {
@@ -446,6 +506,180 @@ class WindowEnforcerTest {
         assertEquals(4, covers().size)
         look(openWindow(1, top), openWindow(2, bottom))
         assertEquals(listOf(top), covers().map { it.bounds() })
+    }
+
+    /** Our covers lie above all of these, so a cover that stays up has to leave them their place. */
+    @Test fun `a cover that stays up keeps off a call pop-up, the power menu and the three-button bar`() {
+        opened(1, social)
+        for (id in 90..92) opened(id, "com.android.systemui")
+        val buttons = Rect(0, 752, 400, 800)
+        val call = Rect(8, 24, 392, 160)
+        fun shown(vararg above: AccessibilityWindowInfo): List<Rect> {
+            look(openWindow(1, screen, focused = above.none { it.isFocused }), system(90, buttons), *above)
+            return covers().map { it.bounds() }
+        }
+        repeat(3) {
+            shown()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        }
+        val free = Rect(0, 0, 400, 752)
+        assertEquals("HOME did not help, so this one stays", listOf(free), shown())
+        assertEquals(3, homes())
+
+        val around = shown(system(91, call))
+        assertTrue("$around", around.none { Rect.intersects(it, call) || Rect.intersects(it, buttons) })
+        assertEquals("all of the rest is still covered", 400 * 752 - 384 * 136, around.sumOf { it.width() * it.height() })
+        assertEquals(listOf(free), shown())
+        assertEquals(emptyList<Rect>(), shown(system(92, screen, focused = true)))
+        assertEquals(listOf(free), shown())
+        assertEquals("HOME would close what was opened meanwhile", 3, homes())
+    }
+
+    @Test fun `a covered half of a split screen keeps off a call pop-up, the power menu and the three-button bar`() {
+        opened(1, social)
+        opened(2, notes)
+        for (id in 90..92) opened(id, "com.android.systemui")
+        val buttons = Rect(0, 752, 400, 800)
+        val call = Rect(8, 24, 392, 160)
+        fun shown(upper: Int, vararg above: AccessibilityWindowInfo): List<Rect> {
+            look(openWindow(upper, top), openWindow(3 - upper, bottom), system(90, buttons), *above)
+            return covers().map { it.bounds() }
+        }
+        assertEquals(listOf(top), shown(upper = 1))
+        assertTrue(shown(upper = 1, system(91, call)).none { Rect.intersects(it, call) })
+        assertEquals(emptyList<Rect>(), shown(upper = 1, system(92, screen, focused = true)))
+        val lower = Rect(0, 405, 400, 752)
+        assertEquals(listOf(lower), shown(upper = 2))
+        assertEquals("nowhere near it", listOf(lower), shown(upper = 2, system(91, call)))
+        assertEquals(0, homes())
+    }
+
+    /** On Android 14 the list can be 450 ms behind, and a call may not wait that long. */
+    @Test fun `a phone app that opens takes the cover down before the list has it, on the lock screen too`() {
+        dialers = setOf("example.phone")
+        var id = 10
+        for (phone in listOf("com.android.phone", "com.android.incallui", "example.phone")) for (locked in listOf(false, true)) {
+            val blocked = id++
+            val call = id++
+            opened(blocked, social)
+            look(openWindow(blocked, screen, focused = true), locked = locked)
+            assertEquals(1, covers().size)
+            val homes = homes()
+
+            opened(call, phone)
+            assertTrue("at once, without a look", covers().isEmpty())
+            repeat(4) {
+                // The list still has the blocked app in front.
+                val look = requireNotNull(look(openWindow(blocked, screen, focused = true), locked = locked))
+                assertTrue(covers().isEmpty())
+                assertTrue("no card over a call", look.otherApp && look.blocked.isEmpty() && look.nextLook <= 500)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            }
+            look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2), locked = locked)
+            assertTrue("the call has yet to come to the front", covers().isEmpty())
+            look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
+            assertTrue("the blocked app is only sliding away above it", covers().isEmpty())
+            assertEquals("HOME would close the call", homes, homes())
+
+            look(openWindow(blocked, screen, focused = true), locked = locked)
+            assertEquals("back to the blocked app", 1, covers().size)
+            enforcer.clear()
+        }
+    }
+
+    @Test fun `a phone app that never comes to the front holds the cover off for half a second at most`() {
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        opened(2, "com.android.phone")
+        enforcer.callStarts()
+        assertEquals(500, requireNotNull(look(openWindow(1, screen, focused = true))).nextLook)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        assertEquals(listOf(social), requireNotNull(look(openWindow(1, screen, focused = true))).blocked)
+        assertEquals(1, covers().size)
+
+        // Our main thread was busy, and the person has left the phone app again meanwhile.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        val late = windowEvent(3, "com.android.phone")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+        service.get().onAccessibilityEvent(late)
+        assertEquals(1, covers().size)
+        look(openWindow(1, screen, focused = true))
+        assertEquals(1, covers().size)
+
+        // Its window next to the blocked one reports something, such as a new number on the keypad.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        look(*split)
+        opened(2, "com.android.phone")
+        assertEquals(listOf(bottom), covers().map { it.bounds() })
+        look(*split)
+        assertEquals(listOf(bottom), covers().map { it.bounds() })
+    }
+
+    /** As on Android 14, where the list can be 450 ms behind. */
+    @Test fun `opening dialogs in the phone app does not show the blocked app beside it`() {
+        opened(1, social)
+        opened(2, "com.android.phone")
+        val popup = Rect(50, 100, 350, 300)
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        look(*split)
+        var open = 0
+        var longest = 0
+        var stretch = 0
+        for (time in 0 until 60_000 step 50) {
+            val shownFor = time % 700
+            val dialog = 100 + time / 700
+            if (shownFor == 0) opened(dialog, "com.android.phone")
+            if (shownFor < 450) look(*split)
+            else look(openWindow(dialog, popup, focused = true), openWindow(2, top), openWindow(1, bottom))
+            stretch = if (covers().isEmpty()) stretch + 50 else 0
+            if (stretch > 0) open += 50
+            longest = maxOf(longest, stretch)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(50))
+        }
+        assertTrue("open for $open ms of 60 s", open <= 3_000)
+        assertTrue("at most $longest ms at a time", longest <= 500)
+    }
+
+    @Test fun `a call made right after a dialog in the phone app still gets the whole screen`() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        opened(1, social)
+        opened(2, "com.android.phone")
+        val popup = Rect(50, 100, 350, 300)
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        val callScreen = openWindow(50, screen, focused = true)
+        fun dialogThenDial() {
+            enforcer.clear()
+            audio.mode = AudioManager.MODE_NORMAL
+            look(*split)
+            opened(3, "com.android.phone")
+            look(openWindow(3, popup, focused = true), *split)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
+            look(*split)
+            assertEquals(listOf(bottom), covers().map { it.bounds() })
+        }
+        dialogThenDial()
+        opened(50, "com.android.incallui")
+        assertEquals("until Android says there is a call", listOf(bottom), covers().map { it.bounds() })
+        audio.mode = AudioManager.MODE_IN_CALL
+        enforcer.callStarts()
+        assertTrue(covers().isEmpty())
+        look(*split)
+        assertTrue(covers().isEmpty())
+        look(callScreen)
+        assertTrue(covers().isEmpty())
+
+        // Android 8 to 11 never says so.
+        dialogThenDial()
+        opened(51, "com.android.incallui")
+        look(openWindow(51, screen, focused = true))
+        assertTrue(covers().isEmpty())
+
+        dialogThenDial()
+        audio.mode = AudioManager.MODE_IN_CALL
+        opened(52, "com.android.incallui")
+        assertTrue("during a call every window of it counts", covers().isEmpty())
+        assertEquals(0, homes())
     }
 
     @Test fun `over the lock screen a listed app is covered and Home is left alone`() {

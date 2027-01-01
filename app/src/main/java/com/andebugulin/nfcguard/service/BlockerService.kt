@@ -21,6 +21,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -79,6 +80,9 @@ class BlockerService : Service() {
         }
     }
 
+    /** An [AudioManager.OnModeChangedListener], which Android has had since version 12. */
+    private var ringing: Any? = null
+
     override fun onCreate() {
         super.onCreate()
         AppLogger.init(this)
@@ -112,6 +116,17 @@ class BlockerService : Service() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         ContextCompat.registerReceiver(this, systemChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ringing = AudioManager.OnModeChangedListener { mode ->
+                if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL) {
+                    ForegroundDetectorService.windows?.callStarts()
+                    monitor.requestCheck()
+                }
+            }.also {
+                // Unlike mainExecutor, this does not wait behind the next frame.
+                getSystemService(AudioManager::class.java).addOnModeChangedListener(Dispatchers.Main.asExecutor(), it)
+            }
+        }
         serviceScope.launch { guardStart() }
         serviceScope.launch {
             monitor.run {
@@ -740,6 +755,10 @@ class BlockerService : Service() {
         AppLogger.log("SERVICE", "BlockerService DESTROYED")
 
         unregisterReceiver(systemChanges)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(AudioManager::class.java)
+                .removeOnModeChangedListener(ringing as AudioManager.OnModeChangedListener)
+        }
         serviceScope.cancel()
         getSystemService(AlarmManager::class.java).cancel(guard())
         if (ForegroundDetectorService.onWindowsChanged === windowsChanged) {

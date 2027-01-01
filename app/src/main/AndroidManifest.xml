@@ -16,7 +16,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" android:maxSdkVersion="33" />
 
+    <!--
+        Windows of the services are drawn without the render thread. A process has one for all its
+        windows, and on a busy phone the main thread waited 5 to 8 seconds for it with our cover up:
+        nothing else was covered, and Android stopped the app. Activities need it and say so.
+    -->
     <application
+        android:hardwareAccelerated="false"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -30,6 +36,7 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:hardwareAccelerated="true"
             android:theme="@style/Theme.NFCGuard"
             android:launchMode="singleTop">
             <intent-filter>

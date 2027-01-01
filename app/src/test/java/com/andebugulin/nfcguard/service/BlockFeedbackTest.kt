@@ -1,6 +1,9 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -18,7 +21,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowWindowManagerImpl
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
@@ -87,18 +95,65 @@ class BlockFeedbackTest {
         show()
         val first = requireNotNull(shown)
         main.idleFor(Duration.ofMillis(2700))
-        first.alpha = .4f // Halfway through fading out.
-        first.translationY = -3f
+        val card = first.getChildAt(0)
+        card.alpha = .4f // Halfway through fading out.
+        card.translationY = -3f
         show()
         assertSame(first, shown)
-        assertEquals(1f, first.alpha)
-        assertEquals(0f, first.translationY)
+        assertEquals(1f, card.alpha)
+        assertEquals(0f, card.translationY)
         main.idleFor(Duration.ofMillis(2700))
         assertSame(first, shown)
         main.idleFor(Duration.ofMillis(100))
         assertNull(shown)
         show()
         assertNotSame("One that is gone is not brought back", first, shown)
+    }
+
+    /** Without the render thread, Android draws no shadows and ignores the alpha of a window's outermost view. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun theCardStillHasItsShadowAndFadesAway() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
+        val splash = BlockSplash(app)
+        fun open(): BlockSplashCard {
+            assertTrue(splash.show(gentle = false))
+            main.idleFor(Duration.ofMillis(15))
+            return Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java))
+                .views.single() as BlockSplashCard
+        }
+        val card = open()
+        val art = card.descendants.filterIsInstance<BlockerMeadow>().single()
+        val place = Rect(0, 0, art.width, art.height).also { card.offsetDescendantRectToMyCoords(art, it) }
+        assertEquals("no taller than what it shows", card.height - 16, place.bottom)
+        fun alphas(): List<Int> {
+            val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
+            card.draw(Canvas(bitmap))
+            return listOf(card.height / 2, card.height - 14, card.height - 1).map { bitmap.getPixel(card.width / 2, it) ushr 24 }
+        }
+        val (inside, shadow, edge) = alphas()
+        assertEquals(255, inside)
+        assertTrue("shadow $shadow", shadow in 20..80)
+        assertEquals("the shadow has room inside the window", 0, edge)
+        splash.fadeOut(180)
+        repeat(6) { main.idleFor(Duration.ofMillis(15)) }
+        val fading = alphas()
+        assertTrue("fading $fading", fading[0] in 50..200 && fading[1] in 1 until shadow)
+        splash.show(gentle = false)
+        repeat(12) { main.idleFor(Duration.ofMillis(15)) }
+        assertEquals("the same block again stops the fade", listOf(inside, shadow, edge), alphas())
+        splash.dismiss()
+
+        // On a phone that was just too slow for the picture, the card only goes.
+        ReflectionHelpers.setStaticField(BlockerMeadow::class.java, "stillUntil", Long.MAX_VALUE)
+        try {
+            val still = open()
+            splash.fadeOut(180)
+            repeat(6) { main.idleFor(Duration.ofMillis(15)) }
+            assertEquals(1f, still.getChildAt(0).alpha)
+        } finally {
+            splash.dismiss()
+            ReflectionHelpers.setStaticField(BlockerMeadow::class.java, "stillUntil", 0L)
+        }
     }
 
     @Test fun cancellationDropsQueuedAndVisibleCardsAndInvalidResultsNeverFallBackToAToast() {
@@ -135,8 +190,8 @@ class BlockFeedbackTest {
             View.MeasureSpec.makeMeasureSpec(440, View.MeasureSpec.AT_MOST))
         card.layout(0, 0, card.measuredWidth, card.measuredHeight)
         assertEquals("Aplicación bloqueada", lines().first())
-        assertTrue(card.width <= 288)
         val art = card.descendants.filterIsInstance<BlockerMeadow>().single()
+        assertEquals("as wide as the card, with room around it", 288, art.width)
         for (text in card.descendants.filterIsInstance<TextView>()) {
             assertTrue(text.bottom <= art.top)
             assertEquals(text.text.length, text.layout.getLineEnd(text.lineCount - 1))

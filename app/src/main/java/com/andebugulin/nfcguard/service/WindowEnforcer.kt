@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.MainThread
@@ -23,6 +24,7 @@ import com.andebugulin.nfcguard.WindowPlan
 import com.andebugulin.nfcguard.WindowPlanner
 import com.andebugulin.nfcguard.WindowPlanner.isInView
 import com.andebugulin.nfcguard.data.AppLogger
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -262,7 +264,7 @@ internal class WindowEnforcer(
         val noApp = inList.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
         val hidden = noApp && WindowPlanner.isHidden(inList, screen, exempt)
         val couldBeSeen = noApp && !locked && !hidden
-        noAppSince = if (couldBeSeen) noAppSince ?: now else null
+        noAppSince = if (couldBeSeen) noAppSince ?: now else noAppSince?.takeIf { hidden }
         val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
         opened.values.removeAll { now - it >= CALL_WAIT_MS }
         opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
@@ -280,7 +282,9 @@ internal class WindowEnforcer(
             it.kind == ScreenWindow.Kind.SYSTEM && it.focused && it.display == ScreenWindow.MAIN_DISPLAY
         }
         val takesAllTouches = couldBeSeen && onTop != null && !WindowPlanner.isFilled(inList, screen)
-        val below = lastApps?.takeIf { takesAllTouches && !it.moved }?.windows.orEmpty()
+        // Without a name it can still be an alarm of some app, and our overlay would lie above that.
+        val seeThrough = hidden && onTop?.app != null && canCoverBelowSystem()
+        val below = lastApps?.takeIf { (takesAllTouches || seeThrough) && !it.moved }?.windows.orEmpty()
             .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
         val listed = shown + below
         val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })
@@ -302,7 +306,7 @@ internal class WindowEnforcer(
         val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
         // Without a place for it, it counts as the whole screen. Not if another app may be beside it.
         val unlisted = inFront?.singleOrNull()
-            ?.takeIf { app -> askUsage && seen.none { it.app == app } && !mayHaveCompany(app, phone.launchers) }
+            ?.takeIf { app -> couldBeSeen && askUsage && seen.none { it.app == app } && !mayHaveCompany(app, phone.launchers) }
             ?.let { ScreenWindow(UNLISTED, it, listOf(screen), layer = -1) }
         val windows = seen.map { window ->
             // Android makes a picture-in-picture window full size before it takes it away.
@@ -321,7 +325,7 @@ internal class WindowEnforcer(
         val inView = apps.filter { it.id !in left }
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-        fun fullPlan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen,
+        fun fullPlan(stay: Set<Int> = stuck, of: List<ScreenWindow> = windows) = WindowPlanner.plan(of, rule, screen,
             phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left,
             animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
         fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
@@ -356,10 +360,14 @@ internal class WindowEnforcer(
         }
 
         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
+        // The notification shade and the power menu can be see-through, and only they know where.
+        val belowSystem = if (!hidden || callFirst) emptyList() else below.mapTo(HashSet()) { it.id }
+            .let { ids -> fullPlan(stay = ids, of = windows.filter { it.id in ids }).covers }
+        if (hidden) noAppSince = if (belowSystem.isEmpty()) null else noAppSince ?: now
         // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
         val next = if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) fullPlan().covers.filterNot { it.leaving }
             else plan.covers
-        fun cover() = covers.show(next, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
+        fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
             sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
         val complete = cover() || callFirst
         // What an app floats over everything can't be covered.
@@ -406,16 +414,26 @@ internal class WindowEnforcer(
         )
     }
 
+    /**
+     * An ordinary overlay can end the accessibility service on Samsung phones and gets stuck on Xiaomi's. That
+     * would cost more than the gap it closes, so these stay without until it has been tried on real ones.
+     */
+    private fun canCoverBelowSystem() = setOf(Build.MANUFACTURER, Build.BRAND)
+        .none { it.lowercase(Locale.ROOT) in setOf("samsung", "xiaomi", "redmi", "poco") } && Settings.canDrawOverlays(service)
+
     /** The keyboard goes with the focus. */
     private fun AccessibilityWindowInfo.staysBelow() = type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
         type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || displayId == ScreenWindow.MAIN_DISPLAY)
 
-    /** From Android 10 on usage events name every app in view. Before, only the one in use, even in split screen. */
+    /**
+     * From Android 10 on usage events name every app in view. Before, only the one in use, even in split screen.
+     * They name none while an app goes from one of its screens to the next.
+     */
     private fun LastApps.agreesWith(inFront: List<String>, launchers: Set<String>): Boolean {
         val inUse = apps.find { it.isFocused } ?: apps.maxBy { it.layer }
         val due = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) emptyList() else inView().mapNotNull { owners[it] } - launchers
-        return inFront.isNotEmpty() && apps.mapNotNull { owners[it.id] }.containsAll(inFront) && inFront.containsAll(due) &&
+        return inFront.isEmpty() || apps.mapNotNull { owners[it.id] }.containsAll(inFront) && inFront.containsAll(due) &&
             (owners[inUse.id] in inFront || windows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER })
     }
 

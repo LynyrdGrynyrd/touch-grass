@@ -55,6 +55,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.util.ReflectionHelpers
@@ -851,7 +852,7 @@ class WindowEnforcerTest {
         look(*takesAllTouches)
         ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         look(*takesAllTouches, inFront = emptyList())
-        assertTrue("usage events know nothing", covers().isEmpty())
+        assertEquals("the app is changing its own screen", top.without(statusBar, dialog), covered())
         assertEquals(0, homes())
     }
 
@@ -1139,10 +1140,259 @@ class WindowEnforcerTest {
         assertTrue("nothing takes the touches", covers().isEmpty())
     }
 
-    @Test fun `a full-screen window takes the cover down, and what stood below it is not guessed`() {
+    /** The notification shade, and the power menu since Android 9. Only they know where they let something through. */
+    private fun fillsTheScreen(id: Int = 92, app: String = "com.android.systemui") =
+        system(id, screen, focused = true).also { opened(id, app) }
+    private fun covers(type: Int) = covers().filter { it.window().type == type }
+    private fun belowSystem() = covers(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+    private fun aboveAll() = covers(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+
+    /** @return how many events screen readers get. */
+    private fun announce(window: View): Int {
+        val manager = shadowOf(app.getSystemService(AccessibilityManager::class.java))
+        manager.setEnabled(true)
+        val before = manager.sentAccessibilityEvents.size
+        window.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+        return manager.sentAccessibilityEvents.size - before
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `behind the notification shade and the power menu a blocked app stays covered below them`() {
+        // Up to Android 10 the status bar itself grows into the shade.
+        for (id in listOf(90, 92)) for (upper in listOf(1, 2)) for (inFront in splitInFront + listOf(emptyList())) {
+            splitScreen(upper)
+            assertTrue("never in advance", belowSystem().isEmpty())
+            val half = if (upper == 1) top else bottom
+            look(fillsTheScreen(id))
+            assertTrue("nothing lies over its buttons", aboveAll().isEmpty())
+            assertEquals(half.without(statusBar).takeIf { id == 92 } ?: half.without(), covered())
+            repeat(20) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                assertEquals(200L, look(fillsTheScreen(id), inFront = inFront)?.nextLook)
+            }
+            main.idleFor(Duration.ofSeconds(1))
+            val cover = belowSystem().single()
+            val out = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            assertEquals("a tap meant for what opens next goes through", out, cover.window().flags and out)
+            assertTrue("no words", cover.panels().isEmpty())
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, cover.importantForAccessibility)
+            assertEquals(0, announce(cover))
+            assertNotEquals("its token puts every window above the shade", service.get(), cover.context)
+
+            look(system(90, statusBar), openWindow(upper, top, focused = true), openWindow(3 - upper, bottom), divider)
+            assertTrue(belowSystem().isEmpty())
+            assertEquals(half.without(statusBar), covered())
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `behind the shade an app alone stays covered and is not sent Home`() {
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        look(fillsTheScreen())
+        assertEquals(screen, belowSystem().single().bounds())
+        repeat(10) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            val look = requireNotNull(look(fillsTheScreen(), inFront = listOf(social)))
+            assertTrue(look.noApp && look.blocked.isEmpty())
+        }
+        assertEquals(screen, belowSystem().single().bounds())
+        startOver()
+
+        val popUp = Rect(20, 60, 200, 260)
+        opened(1, social)
+        look(openWindow(99, screen, layer = 1), openWindow(1, popUp, layer = 2, focused = true))
+        repeat(5) {
+            look(fillsTheScreen(), inFront = listOf(social).takeIf { _ -> it > 0 })
+            assertEquals("the home screen around it stays free", popUp, belowSystem().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        assertEquals(0, homes())
+    }
+
+    /** Up to Android 10 the shade is the status bar, grown. Half open or not, it takes every touch. */
+    @Test @Config(sdk = [26, 28, 34]) fun `a shade that closes and opens again leaves nothing uncovered`() {
+        for (id in listOf(90, 92)) {
+            opened(1, social)
+            opened(90, "com.android.systemui")
+            fun bar() = system(90, statusBar)
+            // As when its notification opens the app: the shade is still there, and the home screen was below it.
+            look(openWindow(99, screen, focused = true), bar())
+            look(fillsTheScreen(id))
+            assertTrue("nothing blocked is below it", views().isEmpty())
+            opened(1, social)
+            val app = arrayOf(openWindow(99, screen, layer = 1), openWindow(1, screen, layer = 2, focused = true), bar())
+            look(*app)
+            repeat(3) {
+                assertEquals(screen.without(statusBar), covered())
+                assertEquals(1, aboveAll().size)
+                look(fillsTheScreen(id))
+                assertEquals(1, belowSystem().size)
+                assertEquals(1, covers().size)
+                assertEquals(screen.without(statusBar).takeIf { id == 92 } ?: screen.without(), covered())
+                // The shade has gone, but the app is not back yet.
+                look(bar())
+                look(fillsTheScreen(id))
+                assertEquals(1, belowSystem().size)
+                look(*app)
+            }
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `the shade over the home screen or an allowed app stays free after a block`() {
+        for (app in listOf(home, notes)) {
+            opened(1, social)
+            look(openWindow(1, screen, focused = true))
+            look(fillsTheScreen())
+            assertEquals(1, belowSystem().size)
+            opened(20, app)
+            look(openWindow(20, screen, focused = true))
+            repeat(5) {
+                assertFalse(requireNotNull(look(fillsTheScreen())).askUsage)
+                assertTrue(app, views().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            startOver()
+        }
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a call pop-up over the open shade stays free`() {
+        val popUp = Rect(10, 30, 390, 130)
+        splitScreen()
+        look(fillsTheScreen())
+        assertEquals(1, belowSystem().size)
+        enforcer.callStarts()
+        assertTrue(covers().isEmpty())
+        opened(93, "com.android.systemui")
+        repeat(5) {
+            look(system(93, popUp), fillsTheScreen(), inFront = listOf(social).takeIf { _ -> it > 2 })
+            assertTrue(covers().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        look(system(93, popUp), openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+        assertEquals("the shade is closed", top.without(popUp), covered())
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a cover below the shade goes with the first sign of anything else`() {
+        fun below(): View {
+            splitScreen()
+            look(fillsTheScreen())
+            return belowSystem().single()
+        }
+        for (app in listOf(home, "example.mail", "example.emergency")) {
+            below()
+            opened(20, app)
+            look(fillsTheScreen())
+            assertTrue("$app reports itself", covers().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            look(fillsTheScreen())
+            assertTrue("$app is still there", covers().isEmpty())
+            startOver()
+
+            below()
+            look(openWindow(20, screen, focused = true))
+            assertTrue("$app is listed", covers().isEmpty())
+            startOver()
+
+            below()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(fillsTheScreen())).askUsage)
+            val named = look(fillsTheScreen(), inFront = listOf(app))
+            assertTrue("usage events name $app", covers().isEmpty())
+            assertTrue("nobody sees it behind the shade", named?.noApp == true)
+            startOver()
+        }
+        for (app in listOf("com.android.phone", "com.google.android.apps.safetyhub")) {
+            below()
+            opened(20, app)
+            assertTrue("$app does not wait for a look", covers().isEmpty())
+            repeat(5) {
+                look(fillsTheScreen())
+                assertTrue(covers().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            startOver()
+        }
+        // A call can still come, even if the list had the blocked app once more.
+        for (ring in listOf(true, false)) {
+            splitScreen()
+            if (ring) enforcer.callStarts() else opened(20, "com.android.phone")
+            look(system(90, statusBar), openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+            look(fillsTheScreen(90))
+            assertTrue("not even one that waits", views().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+            look(fillsTheScreen(90))
+            assertEquals("after a ring nothing has opened", if (ring) 1 else 0, belowSystem().size)
+            startOver()
+        }
+
+        below()
+        enforcer.callStarts()
+        assertTrue("a ring", covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        look(fillsTheScreen())
+        assertTrue("it may be ringing there", covers().isEmpty())
+
+        below()
+        look(fillsTheScreen(), locked = true)
+        assertTrue("the lock screen", covers().isEmpty())
+
+        below()
+        RuntimeEnvironment.setQualifiers("+land")
+        look(fillsTheScreen())
+        assertTrue("the display has turned", covers().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    /** It opens often, and asking five times a second costs battery. */
+    @Test fun `behind the shade nothing happens unless a blocked app was there`() {
+        opened(2, notes)
+        for (visited in listOf(false, true)) {
+            if (visited) {
+                opened(1, social)
+                visiting = social
+                look(openWindow(1, screen, focused = true))
+            } else look(openWindow(2, screen, focused = true))
+            repeat(3) {
+                val look = requireNotNull(look(fillsTheScreen()))
+                assertTrue(!look.askUsage && look.nextLook > 1_000)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            assertTrue(views().isEmpty())
+        }
+    }
+
+    /** It can be an alarm, and our overlay would lie above it. */
+    @Test fun `below another app's window that fills the screen nothing is put up`() {
         splitScreen()
         look(system(92, screen, focused = true))
-        assertTrue(covers().isEmpty())
+        assertTrue("nobody knows yet whose it is", views().isEmpty())
+        look(fillsTheScreen(app = "example.overlay"))
+        assertTrue(views().isEmpty())
+        look(fillsTheScreen())
+        assertEquals(1, belowSystem().size)
+    }
+
+    @Test fun `there is no cover below the shade on a phone that may not stand it, or without the permission`() {
+        fun none(why: String) {
+            splitScreen()
+            look(fillsTheScreen())
+            assertTrue(why, views().isEmpty())
+            startOver()
+        }
+        for (field in listOf("MANUFACTURER", "BRAND")) for (maker in listOf("samsung", "Xiaomi", "Redmi", "POCO")) {
+            val before = ReflectionHelpers.getStaticField<String>(Build::class.java, field)
+            ReflectionHelpers.setStaticField(Build::class.java, field, maker)
+            try {
+                none(maker)
+            } finally {
+                ReflectionHelpers.setStaticField(Build::class.java, field, before)
+            }
+        }
+        ShadowSettings.setCanDrawOverlays(false)
+        none("no permission")
     }
 
     @Test fun `another app's window that takes every touch leaves a split screen covered where it was`() {
@@ -1444,13 +1694,6 @@ class WindowEnforcerTest {
         val homeScreen = openWindow(5, Rect(0, 100, 400, 800))
         fun divider(y: Int) = openWindow(6, Rect(0, y - 15, 400, y + 15), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER)
         fun pass(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
-        val manager = app.getSystemService(AccessibilityManager::class.java)
-        shadowOf(manager).setEnabled(true)
-        fun announce(window: View): Int {
-            val before = shadowOf(manager).sentAccessibilityEvents.size
-            window.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
-            return shadowOf(manager).sentAccessibilityEvents.size - before
-        }
         fun phoneOpens(vararg known: AccessibilityWindowInfo): View {
             look(*known)
             assertEquals(1, covers().size)

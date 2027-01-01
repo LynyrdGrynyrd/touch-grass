@@ -305,8 +305,12 @@ turns. Without such a place usage events say which app is in front, once the lis
 for 200 ms. A single blocked app then counts as filling the screen. Up to Android 9 it doesn't if
 it may have another app beside it, because usage events name only one. HOME waits for usage
 events either way.
-Behind the notification shade, the lock screen and the power menu since Android 9, which all
-fill the screen, nothing is covered or asked.
+
+The notification shade, and the power menu since Android 9, fill the screen and can be
+see-through. Nothing tells where, and no cover of ours may lie over them. So an ordinary overlay
+in the last list's place takes over, which Android puts above every app and below both. It takes
+no touches, says nothing and goes with the same signs as above. While it is up, usage events are
+asked every 200 ms. Behind the lock screen nothing is covered like this or asked.
 
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
@@ -363,15 +367,23 @@ Known limits:
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
   up or take one down. Until it is free, an app that opens is neither covered nor sent Home,
   and a focus session that starts then is not known yet.
+- **On Samsung, Xiaomi, Redmi and POCO phones a blocked app shows through the notification shade
+  and the power menu.** An ordinary overlay can end the accessibility service there, so
+  `canCoverBelowSystem` leaves it out until it has been tried on real ones. The app can be seen
+  but not touched. The same goes for a phone without permission to display over other apps.
+- **After a ring, a blocked app shows through an open notification shade** until the shade closes,
+  because a call may have taken its place. The same goes for an app that Android had not listed yet
+  when the shade came down. It can't be touched either.
 - **Below a system dialog, a split screen that turns or changes stays uncovered** until the
   dialog closes. Nothing tells where the apps went. The same goes for one that was not listed yet
   when the dialog opened.
-- **On Android 8 and 9 a split screen can end below a system dialog without a sign.** If the
-  blocked half goes, its cover stays over the other app until the dialog closes, unless that
-  app reports a new window. If the blocked half takes the whole screen, only its old half is covered.
-- **Below a system dialog a blocked app is uncovered after 200 ms if another app has a small window
-  over it**, such as a permission dialog. Android pauses it then, and from Android 10 on usage
-  events leave it out as if it had gone.
+- **On Android 8 and 9 a split screen can end below a system dialog or the notification shade
+  without a sign.** If the blocked half goes, its cover stays over the other app until the dialog
+  or the shade closes, unless that app reports a new window. If the blocked half takes the whole
+  screen, only its old half is covered.
+- **Below a system dialog, the power menu or the notification shade a blocked app is uncovered
+  after 200 ms if another app has a small window over it**, such as a permission dialog. Android
+  pauses it then, and from Android 10 on usage events leave it out as if it had gone.
 - **A web app is recognized only while it opens.** If its page was already open when
   accessibility connected, or a browser not built from Chrome shows it, its site is
   not known.

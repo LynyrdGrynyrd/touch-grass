@@ -36,13 +36,18 @@ import com.andebugulin.nfcguard.ui.GrassPalette
 internal class BlockCovers(private val context: Context, private val onTouch: () -> Unit) {
 
     /** One app can need several rectangles, for example around the notification shade. */
-    private data class Key(val display: Int, val app: String, val host: String?, val touchable: Boolean)
+    private data class Key(
+        val display: Int, val app: String, val host: String?, val touchable: Boolean, val belowSystem: Boolean = false
+    )
     private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var fades: Boolean)
 
     private var shown = emptyMap<Key, List<Shown>>()
     private val otherDisplays = HashMap<Int, Context>()
 
     /**
+     * @param belowSystem covers for what the notification shade or the power menu lets through. These are ordinary
+     *   overlays, which Android puts above every app and below both of them. They take no touch, so one that goes
+     *   late cannot catch a tap meant for the next app.
      * @param explain the cover of an app on its way out has been up for so long that it needs words.
      * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
      *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
@@ -52,17 +57,19 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      * @return false when Android refused one of the windows.
      */
     fun show(
-        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null, waiting: Boolean = false,
+        covers: List<WindowPlan.Cover>, belowSystem: List<WindowPlan.Cover> = emptyList(),
+        explain: Boolean = false, sentHome: String? = null, waiting: Boolean = false,
         reason: (app: String) -> BlockReason?
     ): Boolean {
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
-        shown = listOf(true, false).flatMap { touchable ->
+        val low = belowSystem.groupBy { Key(it.display, it.app, it.host, touchable = false, belowSystem = true) }.toList()
+        shown = (listOf(true, false).flatMap { touchable ->
             covers.groupBy { Key(it.display, it.app, it.host, touchable) }.toList()
-        }.associate { (key, group) ->
+        } + low).associate { (key, group) ->
             val leaving = group.any { it.leaving }
-            val boxes = group.flatMap { if (key.touchable) it.area else it.underDivider }
+            val boxes = group.flatMap { if (key.touchable || key.belowSystem) it.area else it.underDivider }
             key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
                 val cover = place(key, box, fades = key.app == sentHome, waiting, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
@@ -98,8 +105,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
     }
 
     private fun place(key: Key, box: Box, fades: Boolean, waiting: Boolean, current: Shown?): Shown? {
-        val display = contextFor(key.display) ?: return null
-        val params = params(box, fades, key.touchable && !waiting).apply { if (waiting) alpha = 0f }
+        // With the service's own context Android would put an ordinary overlay above everything too.
+        val display = if (key.belowSystem) context.applicationContext else contextFor(key.display) ?: return null
+        val type = if (key.belowSystem) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        val params = params(type, box, fades, key.touchable && !waiting).apply { if (waiting) alpha = 0f }
         return try {
             if (current != null) {
                 if (current.box != box || current.fades != fades || current.view.waiting != waiting) {
@@ -110,7 +120,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
                 }
                 current
             } else {
-                val view = CoverView(display, onTouch).apply { this.waiting = waiting }
+                val view = CoverView(display, onTouch, silent = key.belowSystem).apply { this.waiting = waiting }
                 val windows = display.getSystemService(WindowManager::class.java)
                 windows.addView(view, params)
                 Shown(view, windows, box, fades)
@@ -133,9 +143,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
     }
 
-    private fun params(box: Box, fades: Boolean, touchable: Boolean) = WindowManager.LayoutParams(
-        box.right - box.left, box.bottom - box.top, box.left, box.top,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+    private fun params(type: Int, box: Box, fades: Boolean, touchable: Boolean) = WindowManager.LayoutParams(
+        box.right - box.left, box.bottom - box.top, box.left, box.top, type,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -161,7 +170,9 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
  * the panel, or only the lock when there is no room for words. Building the panel takes far longer than
  * drawing this, and Android shows a new window only once the main thread has reported its first frame.
  */
-internal class CoverView(context: Context, private val onTouch: () -> Unit) : FrameLayout(context) {
+internal class CoverView(
+    context: Context, private val onTouch: () -> Unit, private val silent: Boolean = false
+) : FrameLayout(context) {
     enum class Says { NOTHING, LOCK, WORDS }
 
     private val scope = CanvasDrawScope()
@@ -187,7 +198,7 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
         }
 
     override fun sendAccessibilityEventUnchecked(event: AccessibilityEvent) {
-        if (!waiting) super.sendAccessibilityEventUnchecked(event)
+        if (!waiting && !silent) super.sendAccessibilityEventUnchecked(event)
     }
 
     private fun waitForFirstFrame() {
@@ -199,6 +210,7 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
     init {
         setBackgroundColor(GrassPalette.Night.toArgb())
         setWillNotDraw(false)
+        if (silent) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     override fun onAttachedToWindow() {

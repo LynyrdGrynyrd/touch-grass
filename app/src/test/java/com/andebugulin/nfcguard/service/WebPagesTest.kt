@@ -267,6 +267,8 @@ class WebPagesTest {
         assertEquals(around, covered())
         look()
         assertEquals("nothing has to be read again first", belowBar.toSet(), covered())
+        look(openWindow(92, screen, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true).also { enforcer.observed(92, "com.android.systemui", null) })
+        assertEquals("behind the notification shade too", belowBar.toSet(), covered())
     }
 
     @Test fun `a web app that opens its page stays covered below a window that takes every touch`() {

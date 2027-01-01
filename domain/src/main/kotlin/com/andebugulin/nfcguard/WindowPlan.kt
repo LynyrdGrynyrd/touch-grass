@@ -194,7 +194,7 @@ object WindowPlanner {
         return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct())
     }
 
-    /** The notification shade, the power menu or the like fills the main display, so nobody sees an app. */
+    /** The notification shade, the power menu or the like fills the main display, so no cover may lie there. */
     fun isHidden(windows: List<ScreenWindow>, screen: Box, exempt: Set<String>): Boolean =
         isFilled(windows.filterNot { it.isFloatedByApp(exempt) }, screen)
 

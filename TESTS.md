@@ -172,7 +172,7 @@ what keeps these tests fast and deterministic.
 | `ModeActivationLogicTest` | 16 | manual activate/deactivate, strict conflict rejection |
 | `ScheduleTransitionsTest` | 15 | alarm-driven activation, permissive conflict skipping |
 | `BlockDeciderTest` | 17 | critical-app / launcher / polarity decisions |
-| `WindowPlanTest` | 55 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
+| `WindowPlanTest` | 56 | which part of the screen to cover, when to go Home and which picture-in-picture windows to close |
 | `SiteRulesTest` | 25 | address text to host, which app a site belongs to, lookalike and shared hosts |
 | `NfcUnlockFlowTest` | 5 | end-to-end unlock incl. the paused-timer round-trip |
 | `ScheduleFlowTest` | 5 | end-to-end schedule start → end |
@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 97 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 111 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
 | `BlockerServiceTickTest` | 51 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -298,7 +298,8 @@ picture-in-picture window full size just before taking it away. So a blocked app
 hides the one with the focus is given half a second to come or go, and is then ignored
 until it gets the focus itself. Time in which nothing has the focus does not count,
 because an app that opens slowly looks like that. HOME is not repeated while another app has the focus, and not sent at all while the
-person can see and use the home screen. A pop-up over it is covered where it is.
+person can see and use the home screen. A pop-up over it is covered where it is, and no more than that
+if the pop-up itself has the focus. Then a sound of its own can still send it Home.
 Android 9 and 10 list a free-floating window too far up and left, by the size of its shadow.
 There the app is asked once per position where its window is.
 Android can also leave out an allowed app while it moves to the front, and give the focus to

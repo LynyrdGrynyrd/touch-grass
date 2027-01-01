@@ -183,7 +183,8 @@ object WindowPlanner {
             // Home does not end a split screen before Android 12. While one is being set up, the other half
             // is Recents or the home screen, and the app about to open there may be allowed.
             val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
-            val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
+            val homes = stack.filter { it.app in launchers && it.isInView(stack) }
+            val atHome = homes.any { it.focused }
             if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split && !atHome) {
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
@@ -192,7 +193,10 @@ object WindowPlanner {
                 val open = area.fold(inView) { left, box -> left - box }.sumOf { (it and screen).size }
                 home = WindowPlan.Home(top.id, requireNotNull(top.app),
                     showsThrough = open > 0L && open * OPEN_FRACTION >= inView.sumOf { it.size })
-                covers += WindowPlan.Cover(top.id, home.app, display, area, leaving = true)
+                // A pop-up in use leaves the home screen around it free. An app that opens from there has no focus
+                // yet, or Android no longer lists the home screen.
+                covers += if (top.focused && homes.isNotEmpty()) exact
+                    else listOf(WindowPlan.Cover(top.id, home.app, display, area, leaving = true))
             } else covers += exact
         }
 

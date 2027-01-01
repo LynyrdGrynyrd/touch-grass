@@ -852,6 +852,21 @@ class WindowEnforcerTest {
         assertTrue("opened again", quiet(openWindow(3, screen)).sentHome)
     }
 
+    /** Android 8 leaves the home screen behind a pop-up in the list. Later ones list its title bar too. */
+    @Test @Config(sdk = [26, 34]) fun `a pop-up over the home screen never covers more than itself`() {
+        opened(1, home)
+        opened(2, social)
+        val popup = Rect(50, 100, 350, 500)
+        val windows = arrayOf(openWindow(1, screen), openWindow(2, popup, focused = true))
+        repeat(20) {
+            look(*windows)
+            assertEquals(popup, covers().single().bounds())
+            main.idleFor(Duration.ofMillis(250))
+        }
+        assertTrue(quiet(*windows).sentHome)
+        assertEquals(popup, covers().single().bounds())
+    }
+
     @Test fun `half of a split screen that takes all of it is covered in full at once`() {
         opened(1, notes)
         opened(2, social)

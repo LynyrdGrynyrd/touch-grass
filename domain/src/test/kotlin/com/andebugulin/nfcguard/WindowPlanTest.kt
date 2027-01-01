@@ -248,7 +248,11 @@ class WindowPlanTest {
         val plan = plan(home, window(2, "social", popup, 2), statusBar)
         assertNull("the person is already there", plan.home)
         assertEquals(listOf(Cover(2, "social", 0, listOf(popup))), plan.covers)
-        assertEquals("social", plan(home.copy(focused = false), window(2, "social", popup, 2, focused = true)).home?.app)
+        val inUse = plan(home.copy(focused = false), window(2, "social", popup, 2, focused = true), statusBar)
+        assertEquals("HOME still ends it", "social", inUse.home?.app)
+        assertEquals("the home screen around it stays free", plan.covers, inUse.covers)
+        val large = plan(home.copy(focused = false), window(2, "social", Box(20, 50, 980, 1950), 2, focused = true))
+        assertEquals("only an edge of it can be seen", listOf(screen), large.covers.single().area)
         assertEquals("the home screen cannot be seen", "social", plan(home, window(2, "social", screen, 2)).home?.app)
     }
 

@@ -319,6 +319,12 @@ class Device:
         booted = self.booted()
         return [round(float(at) * 1000 - booted) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
 
+    def starts(self, app, since, until):
+        """Whether Android started this app's process between these moments."""
+        said = self.sh(f"logcat -d -b events -v epoch | grep -E 'am_proc_start.*,{re.escape(app)},'", check=False)
+        booted = self.booted()
+        return any(since - CLOCK_MS <= float(at) * 1000 - booted < until for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M))
+
     def homes_during(self, timeline):
         """How often anything asked for the home screen in the timed part, or None where Android doesn't log it."""
         return sum(timeline.start <= at <= timeline.end for at in self.homes()) if self.notes_home else None
@@ -1524,7 +1530,7 @@ def look(device, start, ends_call):
     return nodes, app
 
 
-def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OPEN):
+def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OPEN, cold=False):
     def play(rig, name):
         """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
         device, begin = rig.device, f"sh am start {start}"
@@ -1542,6 +1548,9 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
             if typed(nodes) != rig.spots[start][1]:
                 raise RigError("The dialer still has what was typed in an earlier try")
         key, fives = rig.spots[start]
+        if cold:
+            # As on a phone on which nobody has made a call for a while. Never the phone service, which has the calls.
+            device.sh(f"am force-stop {app}")
         x, y = middle(key.box)
         touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
         timeline = device.probe(name, 12_000, [
@@ -1552,6 +1561,8 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
         device.home()
         came = min(timeline.events(BLOCKED, "resume"), default=None)
         reached(rig, timeline, screen, timeline.step(begin), timeline.step(touch), touched)
+        if not ends_call:
+            timeline.under["started"] = device.starts(app, timeline.step(begin), timeline.step(touch))
         timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment, "dialer_reset": reset,
                            "front": device.front(timeline, timeline.step(begin))}
         if opening != OPEN:
@@ -2670,6 +2681,8 @@ ROUTES = {
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, spread=1, note=PHONE),
     "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True, spread=1),
     "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, spread=1, note=PHONE),
+    "dialer_cold": Route(phone(DIALER, "(?i)dialer", cold=True), reach=True, spread=1,
+                         note=PHONE + " The phone app is closed for good before each try, so its process has to start."),
     "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, spread=4, note=PHONE),
     "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True, spread=4),
     "dialer_after_home": Route(phone(DIALER, "(?i)dialer", LEFT, opening=opening_with_sound(1_500, True)), reach=True,
@@ -2778,6 +2791,7 @@ GROUPS = {
     "after_block": ["allowed_after_block"],
     "allowed": ["dialer", "emergency_dialer", "call"],
     "dialer": ["dialer"],
+    "dialer_cold": ["dialer_cold"],
     "dialer_after_block": ["dialer_after_block"],
     "emergency_after_block": ["emergency_dialer_after_block"],
     "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],
@@ -2817,7 +2831,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_locked allowed "
+    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_locked allowed dialer_cold "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
                "return killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
@@ -3223,6 +3237,11 @@ def reachable(route, control, runs, controls=()):
         note += said
         if late:
             note.append(f"It usually comes up {delay[0]} ms later, and the slowest try {delay[1]} ms after the slowest with focus off.")
+    for name, tries in ("off", [control, *controls]), ("on", runs):
+        started = [run for run in tries if run.get("started")]
+        if started:
+            note.append(f"With focus {name} the process of this screen had to start in {len(started)} of {len(tries)} tries, and "
+                        f"{sum(run['reached']['touched'] is False for run in started)} of those lost the touch.")
     resets = sum(run.get("dialer_reset", False) for run in runs)
     if resets:
         note.append(f"Before {resets} of {len(runs)} tries the dialer still had what was typed earlier. It was closed for good, "

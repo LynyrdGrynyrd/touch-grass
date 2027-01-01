@@ -990,6 +990,17 @@ class TimelineTest(unittest.TestCase):
             return row["status"]
         self.assertEqual([status(0, 500), status(500, 501), status(501, 501)], ["held", "unclear", "broke_allowed"])
 
+    def test_a_dialer_that_had_to_start_its_process_is_told(self):
+        said = "  1005.100   666   700 I am_proc_start: [0,4711,10142,com.dialer,pre-top-activity,{com.dialer/com.dialer.Main}]\n"
+        device = SimpleNamespace(booted=lambda: 1_000_000, sh=lambda *_, **__: said)
+        self.assertEqual([Device.starts(device, "com.dialer", *span) for span in ((5_000, 8_000), (5_200, 8_000), (1_000, 5_000))],
+                         [True, False, False])
+        fine = called("answered") | {"started": True}
+        lost = {"started": True, "reached": fine["reached"] | {"touched": False}}
+        note = reachable(ROUTES["dialer_cold"], fine, [fine, fine | lost, fine | {"started": False}], [fine | lost])["note"]
+        self.assertIn("With focus off the process of this screen had to start in 2 of 2 tries, and 1 of those lost the touch.", note)
+        self.assertIn("With focus on the process of this screen had to start in 2 of 3 tries, and 1 of those lost the touch.", note)
+
     def test_how_the_phone_rings_is_told_by_android(self):
         line = "  {:.3f}   666  1376 I Telecom : {}: ICSBC.oSC@Dgw".format
         def told(*lines):
@@ -1157,7 +1168,7 @@ class TimelineTest(unittest.TestCase):
     def test_a_dialer_has_to_open_empty_and_type_one_more(self, _):
         closed = []
 
-        def tries(*fives, app="com.android.phone", start=EMERGENCY, resets=0):
+        def tries(*fives, app="com.android.phone", start=EMERGENCY, resets=0, cold=False):
             """Whether each try's touch counted. The number field holds so many fives each time it is read."""
             reads, scripts = iter(fives), []
             closed.clear()
@@ -1169,8 +1180,9 @@ class TimelineTest(unittest.TestCase):
                 return Timeline("\n".join(f"X {at} {step}" for at, step in enumerate(script, 1000)), "")
             rig = SimpleNamespace(focused=False, spots={}, turn=1, device=SimpleNamespace(
                 sh=lambda command, **_: closed.append(command) if "force-stop" in command else "", top=lambda: app,
-                home=lambda: None, read=lambda: nodes(next(reads)), probe=probe, screens=lambda: [], lost_to=lambda _: [], front=lambda *_: []))
-            took = [phone(start, "Dialer")(rig, "").under["reached"]["touched"] for _ in range((len(fives) - resets) // 2)]
+                home=lambda: None, read=lambda: nodes(next(reads)), probe=probe, screens=lambda: [], lost_to=lambda _: [], front=lambda *_: [],
+                starts=lambda *_: False))
+            took = [phone(start, "Dialer", cold=cold)(rig, "").under["reached"]["touched"] for _ in range((len(fives) - resets) // 2)]
             self.assertTrue(all("sh input tap 15 15" in script for script in scripts))
             return took
 
@@ -1183,6 +1195,9 @@ class TimelineTest(unittest.TestCase):
         # The phone app is, once per try. Then it has to open empty.
         self.assertEqual(tries(0, 1, 1, 0, 1, app="dialer", start=DIALER, resets=1), [True, True])
         self.assertEqual(closed, ["am force-stop dialer"])
+        # Where a cold start is what the route asks for, it's before every try.
+        self.assertEqual(tries(0, 1, 0, 1, app="dialer", start=DIALER, cold=True), [True, True])
+        self.assertEqual(closed, ["am force-stop dialer"] * 2)
         with self.assertRaises(RigError):
             tries(0, 1, 1, 1, app="dialer", start=DIALER)
         # An earlier route may have left one. The key is found all the same.

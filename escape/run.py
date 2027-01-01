@@ -144,8 +144,12 @@ class Device:
     def clocks(self):
         """The time since boot and the wall clock, both in ms, read at the same moment. Android's log has the wall clock."""
         for _ in range(20):
-            up, wall, later = map(float, self.sh(
-                "read up idle < /proc/uptime; wall=$EPOCHREALTIME; read later idle < /proc/uptime; echo $up $wall $later").split())
+            # The hosted emulator can drop its connection right after the answer, which then counts all the same.
+            said = [*map(float, self.sh("read up idle < /proc/uptime; wall=$EPOCHREALTIME; read later idle < /proc/uptime; "
+                                        "echo $up $wall $later", check=False).split())]
+            if len(said) < 3:
+                continue
+            up, wall, later = said
             if (later - up) * 1000 <= CLOCK_MS:
                 return round(up * 1000), round(wall * 1000)
         raise RigError("The phone's two clocks can't be read at the same moment")

@@ -124,7 +124,7 @@ class WindowEnforcerTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         val second = requireNotNull(look(openWindow(1, screen)))
         assertFalse(second.sentHome)
-        assertEquals(300L, second.nextLook)
+        assertEquals(800L, second.nextLook)
         assertEquals(1, homes())
         assertSame(cover, covers().single())
 
@@ -209,22 +209,59 @@ class WindowEnforcerTest {
         opened(1, home)
         opened(2, social)
         val popup = Rect(50, 100, 350, 500)
-        repeat(3) { round ->
+        repeat(2) { round ->
             assertEquals(round == 0, requireNotNull(look(openWindow(1, screen), openWindow(2, popup))).sentHome)
+            look(openWindow(1, screen), openWindow(2, popup), inFront = listOf(social))
+            assertEquals(round + 1, homes())
             assertEquals(screen, covers().single().bounds())
-            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         }
-        assertEquals(3, homes())
         repeat(3) {
             val stays = requireNotNull(look(openWindow(1, screen), openWindow(2, popup)))
             assertTrue(stays.applied)
             assertEquals(popup, covers().single().bounds())
             ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         }
-        assertEquals(3, homes())
+        assertEquals(2, homes())
         look(openWindow(1, screen))
         assertTrue(covers().isEmpty())
         assertTrue(requireNotNull(look(openWindow(2, screen))).sentHome)
+    }
+
+    /** The list can still have the app half a second after it has left. HOME would close what has opened since. */
+    @Test fun `without proof that the first Home did not work there is no second one, and the cover stays`() {
+        val stale = openWindow(1, screen, focused = true)
+        fun homesAfter(inFront: List<String> = listOf(social), window: AccessibilityWindowInfo = stale, meanwhile: () -> Unit = {}): Int {
+            enforcer.clear()
+            opened(1, social)
+            look(stale)
+            val before = homes()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+            meanwhile()
+            repeat(20) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+                val look = requireNotNull(look(window))
+                if (look.askUsage) look(window, inFront = inFront)
+                // A phone app that has just opened takes the cover down for a moment.
+                if (it >= 5) assertEquals(1, covers().size)
+            }
+            return homes() - before
+        }
+        assertEquals("it has not left", 1, homesAfter())
+        assertEquals("the dialer is in front", 0, homesAfter(listOf("com.android.phone")))
+        assertEquals("one app makes way for another", 0, homesAfter(emptyList()))
+        assertEquals(0, homesAfter(listOf(notes, social)))
+        assertEquals(0, homesAfter { opened(2, "com.android.phone") })
+        assertEquals(0, homesAfter { opened(3, notes) })
+        assertEquals(0, homesAfter { enforcer.callStarts() })
+        val audio = app.getSystemService(AudioManager::class.java)
+        audio.mode = AudioManager.MODE_IN_CALL
+        assertEquals(0, homesAfter())
+        audio.mode = AudioManager.MODE_NORMAL
+        assertEquals("the app goes on to its next window", 1, homesAfter(window = openWindow(5, screen, focused = true)) { opened(5, social) })
+        assertEquals("the list is missing for a moment", 1, homesAfter { look() })
+        opened(90, "com.android.systemui")
+        assertEquals("the list has no app for a moment", 0, homesAfter(emptyList()) { look(system(90, statusBar)) })
     }
 
     /** Seen on Android 14 and 16: HOME came just after the allowed app got the focus, and closed it. */
@@ -345,7 +382,7 @@ class WindowEnforcerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
             look(*windows, inFront = listOf(social))
         }
-        assertEquals("HOME stops, the cover stays", 3, homes())
+        assertEquals("HOME stops, the cover stays", 2, homes())
         assertEquals(4, covers().size)
     }
 
@@ -518,13 +555,12 @@ class WindowEnforcerTest {
             look(openWindow(1, screen, focused = above.none { it.isFocused }), system(90, buttons), *above)
             return covers().map { it.bounds() }
         }
-        repeat(3) {
-            shown()
-            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
-        }
+        shown()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        look(openWindow(1, screen, focused = true), system(90, buttons), inFront = emptyList())
         val free = Rect(0, 0, 400, 752)
-        assertEquals("HOME did not help, so this one stays", listOf(free), shown())
-        assertEquals(3, homes())
+        assertEquals("nothing proves that HOME did not help, so this one stays", listOf(free), shown())
+        assertEquals(1, homes())
 
         val around = shown(system(91, call))
         assertTrue("$around", around.none { Rect.intersects(it, call) || Rect.intersects(it, buttons) })
@@ -532,7 +568,7 @@ class WindowEnforcerTest {
         assertEquals(listOf(free), shown())
         assertEquals(emptyList<Rect>(), shown(system(92, screen, focused = true)))
         assertEquals(listOf(free), shown())
-        assertEquals("HOME would close what was opened meanwhile", 3, homes())
+        assertEquals("HOME would close what was opened meanwhile", 1, homes())
     }
 
     @Test fun `a covered half of a split screen keeps off a call pop-up, the power menu and the three-button bar`() {
@@ -978,7 +1014,8 @@ class WindowEnforcerTest {
             assertEquals("round $it", screen, covers().single().bounds())
             ShadowSystemClock.advanceBy(Duration.ofMillis(100))
         }
-        look(openWindow(3, screen, focused = true))
+        assertTrue(requireNotNull(look(openWindow(3, screen, focused = true))).askUsage)
+        look(openWindow(3, screen, focused = true), inFront = listOf(social))
         assertEquals(screen, covers().single().bounds())
         assertEquals("Home came too early the first time", 2, homes())
     }

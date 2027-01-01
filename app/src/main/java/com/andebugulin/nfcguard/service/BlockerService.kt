@@ -552,17 +552,24 @@ class BlockerService : Service() {
         val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
         val blocked = inFront.filter { it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential) }
         val others = inFront - blocked.toSet() - packages.launchers
+        // With accessibility on, the window list is only missing for a moment. It has to know about our HOME.
+        val home = ForegroundDetectorService.windows?.home ?: forceCloseEnforcer
         var sentHome = false
         val applied = when {
-            blocked.isEmpty() -> true
+            blocked.isEmpty() -> {
+                if (home.settling() == 0L) home.forget()
+                true
+            }
             // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
             // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
             // stuck-on-home on MIUI, disappearing on Samsung.
             others.isNotEmpty() || ForegroundDetectorService.isRunning -> {
                 overlayEnforcer.onAllowed()
-                val home = forceCloseEnforcer.sendHome(blocked.first())
-                sentHome = home == ForceCloseEnforcer.HomeResult.SENT && forceCloseEnforcer.tries == 1
-                home != ForceCloseEnforcer.HomeResult.FAILED
+                val app = blocked.first()
+                val result = home.sendHome(app, stillInFront = others.none { it in BlockDecider.CALL_APPS || it in packages.dialers } &&
+                    app in foregroundAppDetector.inFront(packages.launchers).orEmpty())
+                sentHome = result == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1
+                result != ForceCloseEnforcer.HomeResult.FAILED
             }
             else -> {
                 feedback.clear()

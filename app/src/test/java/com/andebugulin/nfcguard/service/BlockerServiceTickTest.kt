@@ -396,6 +396,21 @@ class BlockerServiceTickTest {
         tick(service)
         assertTrue(sentHome())
         assertFalse("the overlay would hide the allowed app too", overlayShowing(service))
+
+        fun homeAgain(): Boolean {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            tick(service)
+            return sentHome()
+        }
+        assertTrue("they still share it", homeAgain())
+        usageEvents("com.android.phone", blocked)
+        assertFalse("HOME would close a call", homeAgain())
+        usageEvents("com.example.notes", blocked)
+        val audio = app.getSystemService(AudioManager::class.java)
+        audio.mode = AudioManager.MODE_IN_CALL
+        assertFalse(homeAgain())
+        audio.mode = AudioManager.MODE_NORMAL
+        assertTrue(homeAgain())
     }
 
     @Test fun `the phone app is usable next to a blocked one and under an allow list`() {
@@ -504,9 +519,10 @@ class BlockerServiceTickTest {
         tickWithoutMain(service)
         tick(service)
         assertEquals("still listed, but on its way out", 1, homes())
-        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
-        tick(service)
-        assertEquals("it did not go", 2, homes())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        repeat(2) { tick(service) }
+        assertEquals("HOME would close what has come since", 1, homes())
+        assertTrue(covered())
     }
 
     @Test fun `a gentle visit goes on while the main thread is stuck`() {
@@ -1023,12 +1039,71 @@ class BlockerServiceTickTest {
     @Test fun `Home is not repeated while the last one is at work`() {
         val service = service()
         windowsOf(blocked)
-        assertEquals(500L, tick(service))
+        usageEvents(blocked)
+        assertEquals(1_000L, tick(service))
         assertTrue(sentHome())
 
         tick(service)
         assertFalse(sentHome())
         assertTrue(covered())
+
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        assertEquals("usage events have to confirm it", 0L, tick(service))
+        assertFalse(sentHome())
+        tick(service)
+        assertTrue("the first one did not work", sentHome())
+    }
+
+    /** Android 17 opened the emergency dialer after HOME, and then our second HOME closed it: the list was 500 ms behind. */
+    @Test fun `no second HOME closes the emergency dialer that was opened after the first`() {
+        val service = service()
+        val bound = requireNotNull(accessibility).get()
+        for (reported in listOf(false, true)) {
+            windowsOf(blocked)
+            usageEvents(blocked)
+            tick(service)
+            assertTrue(sentHome())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+            usageEvents()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            usageEvents("com.android.phone")
+            if (reported) bound.onAccessibilityEvent(windowEvent(900, "com.android.phone"))
+            repeat(30) {
+                tick(service)
+                assertFalse("reported: $reported, round $it", sentHome())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            }
+            windowsOf(launcher)
+            tick(service)
+        }
+    }
+
+    @Test fun `a window list that is missing for a moment does not bring a second HOME`() {
+        val service = service()
+        val bound = requireNotNull(accessibility).get()
+        shadowOf(usm).addUsageStats(UsageStatsManager.INTERVAL_DAILY, ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
+            .setPackageName(blocked).setLastTimeStamp(eventTime).setLastTimeUsed(eventTime).build())
+        windowsOf(blocked)
+        usageEvents(blocked)
+        tick(service)
+        assertTrue(sentHome())
+        shadowOf(bound).setWindows(emptyList())
+        usageEvents()
+        repeat(15) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            tick(service)
+            assertFalse("it was used last, but it has left", sentHome())
+        }
+
+        usageEvents(launcher)
+        tick(service)
+        usageEvents(blocked)
+        tick(service)
+        assertTrue("opened again", sentHome())
+        windowsOf(blocked)
+        tick(service)
+        assertTrue(covered())
+        assertFalse("the list is back and knows of it", sentHome())
     }
 
     // ---------------- gates before any of that ----------------

@@ -83,9 +83,14 @@ jobs:
           add([*both, "c-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
           add(both, ["home_from_cover"], ["31", "36"])
           add(["c3-release"], ["reopen from_home", "split pip", "clock"], everywhere)
-          # The rig's own fault kept these from being measured with old.
-          add(["old-release"], ["return"], ["26"])
-          add(["old-release"], ["allowed"], ["34"])
+          # The rig's own fault kept return on 26 and allowed on 34 from being measured with old. In the others old and c
+          # were close or c was worse, so both get measured the same way.
+          add(["old-release"], ["return"], ["26", "29", "37.0"])
+          add(["old-release"], ["allowed", "from_home"], ["34"])
+          add(["old-release"], ["own_screen"], ["34"], 6)
+          add(["old-release"], ["update"], ["26", "29"])
+          add(["old-release"], ["website"], ["36", "37.0"], 6)
+          add(["old-release"], ["help"], ["31"])
           # As many calls with focus off, because Android's own phone app misses some too.
           add(both, ["call"], ["34", "36", "37.0"], 20)
           add(both, ["call_locked"], ["36"], 20)

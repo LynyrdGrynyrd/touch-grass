@@ -20,6 +20,8 @@ import android.view.WindowManager
 import android.view.animation.AnimationUtils
 import android.view.animation.Transformation
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.view.children
 import androidx.core.view.isVisible
@@ -116,10 +118,20 @@ class WindowEnforcerTest {
         return requireNotNull(look(*windows, rule = rule, inFront = inFront.takeIf { due.askUsage }))
     }
 
-    private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
+    private fun views(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
         service.get().getSystemService(WindowManager::class.java)).views.toList()
 
-    private fun View.animations() = (layoutParams as WindowManager.LayoutParams).windowAnimations
+    private fun View.window() = layoutParams as WindowManager.LayoutParams
+    private fun View.animations() = window().windowAnimations
+    private fun covers() = views().filter { it.window().alpha > 0f }
+
+    /** Covers that wait out of sight. They never take a touch, and bring neither words nor a fade with them. */
+    private fun waiting() = views().filter { it.window().alpha == 0f }.onEach {
+        val out = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        assertEquals(out, it.window().flags and out)
+        assertEquals(0, it.animations())
+        assertTrue(it.panels().isEmpty())
+    }
 
     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
 
@@ -962,6 +974,7 @@ class WindowEnforcerTest {
                 val look = requireNotNull(look(openWindow(blocked, screen, focused = true), locked = locked))
                 assertTrue(covers().isEmpty())
                 assertTrue("no card over a call", look.otherApp && look.blocked.isEmpty() && look.nextLook <= 500)
+                assertEquals("only a cover that stays is kept ready", if (locked) 1 else 0, views().size)
                 ShadowSystemClock.advanceBy(Duration.ofMillis(100))
             }
             look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2), locked = locked)
@@ -1003,6 +1016,140 @@ class WindowEnforcerTest {
         assertEquals(listOf(bottom), covers().map { it.bounds() })
         look(*split)
         assertEquals(listOf(bottom), covers().map { it.bounds() })
+    }
+
+    /**
+     * As on Android 10. An app that starts reports the picture Android shows first, which is never listed. Its own
+     * window follows, and is listed without a size before it has one. The blocked half grows meanwhile.
+     */
+    @Test fun `the cover is back as soon as the list has the phone app beside the blocked one`() {
+        opened(1, social)
+        opened(5, home)
+        val strip = Rect(0, 0, 400, 100)
+        val homeScreen = openWindow(5, Rect(0, 100, 400, 800))
+        fun divider(y: Int) = openWindow(6, Rect(0, y - 15, 400, y + 15), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER)
+        fun pass(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        val manager = app.getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setEnabled(true)
+        fun announce(window: View): Int {
+            val before = shadowOf(manager).sentAccessibilityEvents.size
+            window.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+            return shadowOf(manager).sentAccessibilityEvents.size - before
+        }
+        fun phoneOpens(vararg known: AccessibilityWindowInfo): View {
+            look(*known)
+            assertEquals(1, covers().size)
+            // Android 13 holds the event back until the window is listed.
+            val picture = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+            opened(if (picture) 68 else 69, "com.android.phone")
+            assertTrue("at once, without a look", views().isEmpty())
+            look(*known)
+            val prepared = waiting().single()
+            assertEquals("no screen reader hears of it", 0, announce(prepared))
+            main.idleFor(Duration.ofMillis(160))
+            look(openWindow(69, Rect(0, 405, 800, 405), focused = true), *known)
+            if (picture) opened(69, "com.android.phone")
+            look(openWindow(69, Rect(0, 405, 800, 405), focused = true), *known)
+            assertTrue("it may yet fill the screen", covers().isEmpty())
+            main.idleFor(Duration.ofMillis(160))
+            return prepared
+        }
+        val prepared = phoneOpens(homeScreen, openWindow(1, strip), divider(115)) as ViewGroup
+        assertEquals(strip, prepared.bounds())
+        look(openWindow(69, bottom, focused = true), openWindow(1, top), divider(400))
+        assertSame("a new window takes longer than showing one", prepared, covers().single { it.bounds().top == 0 })
+        assertEquals(Rect(0, 0, 400, 385), prepared.bounds())
+        assertTrue(waiting().isEmpty())
+        assertEquals("what it says comes after its first frame", 0, prepared.childCount)
+        main.idleFor(Duration.ofMillis(100))
+        assertEquals(1, prepared.childCount)
+        assertEquals(1, announce(prepared))
+
+        enforcer.clear()
+        pass(10_000)
+        phoneOpens(homeScreen, openWindow(1, strip), divider(115))
+        look(openWindow(69, screen, focused = true), homeScreen, openWindow(1, strip), divider(115))
+        assertTrue("a call gets the whole screen", views().isEmpty())
+
+        enforcer.clear()
+        pass(10_000)
+        opened(7, "com.android.phone")
+        val split = arrayOf(openWindow(7, bottom, focused = true), openWindow(1, top))
+        look(*split)
+        pass(10_000)
+        opened(70, "com.android.incallui")
+        look(*split)
+        assertTrue("the phone app was there before, and its call screen has yet to come", covers().isEmpty())
+        main.idleFor(Duration.ofMillis(160))
+        assertEquals("there is room for words, but nobody would see them", 0, (waiting().single() as ViewGroup).childCount)
+        opened(8, notes)
+        look(openWindow(8, bottom, focused = true), openWindow(1, top))
+        assertTrue("another app in between is not the call", covers().isEmpty())
+        enforcer.callStarts()
+        look(openWindow(70, screen, focused = true), *split)
+        assertTrue(views().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26]) fun `on Android 8 0 no window of ours is above the phone app`() {
+        opened(1, social)
+        opened(5, home)
+        look(openWindow(5, bottom, focused = true), openWindow(1, top))
+        assertEquals(1, covers().size)
+        opened(70, "com.android.phone")
+        look(openWindow(5, bottom, focused = true), openWindow(1, top))
+        assertTrue("touches on the keypad would count as obscured", views().isEmpty())
+        look(openWindow(70, bottom, focused = true), openWindow(1, top))
+        assertEquals(1, covers().size)
+    }
+
+    @Test fun `a phone app that opens beside the blocked one just after our HOME gets no fading cover`() {
+        opened(1, social)
+        opened(5, home)
+        assertTrue(quiet(openWindow(1, screen)).sentHome)
+        assertNotEquals(0, covers().single().animations())
+        opened(70, "com.android.phone")
+        look(openWindow(5, bottom, focused = true), openWindow(1, top))
+        main.idleFor(Duration.ofMillis(200))
+        val prepared = waiting().single()
+        look(openWindow(70, bottom, focused = true), openWindow(1, top))
+        assertSame(prepared, covers().single())
+        assertEquals(0, prepared.animations())
+        main.idleFor(Duration.ofMillis(100))
+        assertTrue(prepared.panels().isNotEmpty())
+        assertEquals(1, homes())
+    }
+
+    @Test fun `a call that opens right after another window of the phone app gets the whole screen`() {
+        opened(1, social)
+        opened(5, home)
+        look(openWindow(5, bottom, focused = true), openWindow(1, top))
+        assertEquals(1, covers().size)
+        opened(70, "com.android.phone")
+        look(openWindow(5, bottom, focused = true), openWindow(1, top))
+        val prepared = waiting().single()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        opened(71, "com.android.phone")
+        assertSame("nothing was in sight", prepared, waiting().single())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        look(openWindow(70, bottom, focused = true), openWindow(1, top))
+        assertTrue("the call may fill the screen, and the list be behind", covers().isEmpty())
+        look(openWindow(71, screen, focused = true), openWindow(1, top))
+        assertTrue(views().isEmpty())
+        assertEquals(0, homes())
+
+        enforcer.clear()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        look(openWindow(80, bottom, focused = true), openWindow(1, top))
+        opened(81, "com.android.phone")
+        opened(80, "com.android.phone")
+        look(openWindow(80, bottom, focused = true), openWindow(1, top))
+        assertTrue("it was there before the call, and says only now whose it is", covers().isEmpty())
+        look(openWindow(82, bottom, focused = true), openWindow(1, top))
+        opened(82, "com.android.phone")
+        look(openWindow(82, bottom, focused = true), openWindow(1, top))
+        assertEquals("Android 13 has told us which window will be listed",
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) 1 else 0, covers().size)
     }
 
     /** As on Android 14, where the list can be 450 ms behind. */

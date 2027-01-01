@@ -138,9 +138,13 @@ internal class WindowEnforcer(
     private var heardBefore: Heard? = null
     private var blockedAt: Long? = null
 
-    /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
-    private class Call(val window: Int?, val until: Long) {
+    /**
+     * A call or the emergency dialer is opening: in this window, or in a pop-up if that is null.
+     * @param before the windows that were there already, if another one can turn out to be it.
+     */
+    private class Call(val window: Int?, val until: Long, private val before: Set<Int>? = null) {
         var listed = false
+        fun canBe(window: Int) = window == this.window || before != null && window !in before
     }
     private var call: Call? = null
     /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
@@ -162,14 +166,19 @@ internal class WindowEnforcer(
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
             val now = SystemClock.elapsedRealtime()
-            val opening = Call(window, now - age + CALL_WAIT_MS)
+            // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
+            // listed, but the next window is, sometimes before it reports itself. Later versions hold an event back
+            // until they list its window.
+            val before = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+                owners.keys + lastList.map { it.id } else null
+            val opening = Call(window, now - age + CALL_WAIT_MS, before)
             if (isOneMoreDialog(now)) {
                 maybeCall = opening
                 return
             }
             call = opening
             clearedForPhoneApp = now
-            covers.clear()
+            covers.uncover()
             quiet = null
         }
     }
@@ -188,7 +197,7 @@ internal class WindowEnforcer(
         if (call.let { it == null || it.until <= now }) {
             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
         }
-        covers.clear()
+        covers.uncover()
         home.overtakenBy(null)
         quiet = null
     }
@@ -230,7 +239,10 @@ internal class WindowEnforcer(
             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
         }
         val opening = call?.takeIf { now < it.until }
-        val callInFront = opening != null && listed.any { it.id == opening.window && it.isFocused }
+        // Until the window has a size, it may be a call that is about to fill the screen.
+        val callInFront = opening != null && seen.any { window ->
+            window.focused && opening.canBe(window.id) && isPhoneApp(owners[window.id]) && window.area.any { it.size > 0 }
+        }
         if (callInFront || opening?.window == null &&
             listed.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
         val callFirst = opening != null && !opening.listed
@@ -260,9 +272,10 @@ internal class WindowEnforcer(
         val inView = apps.filter { it.id !in left }
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else WindowPlanner.plan(windows, rule, screen(),
+        fun fullPlan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen(),
             phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left,
             animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
+        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
         var plan = plan()
         val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
         shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
@@ -294,9 +307,12 @@ internal class WindowEnforcer(
         }
 
         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
-        fun cover() = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
-            sentHome = plan.home?.app?.takeIf(home::sentFor), reason)
-        val complete = cover()
+        // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
+        val next = if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) fullPlan().covers.filterNot { it.leaving }
+            else plan.covers
+        fun cover() = covers.show(next, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
+            sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
+        val complete = cover() || callFirst
         // What an app floats over everything can't be covered.
         val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
         listen(nothingBlocked, now)

@@ -265,7 +265,7 @@ class BlockerServiceTickTest {
 
     private fun coverViews() = accessibility?.let {
         Shadow.extract<ShadowWindowManagerImpl>(it.get().getSystemService(WindowManager::class.java)).views
-            .filter { view -> view !is BlockSplashCard }
+            .filter { view -> view !is BlockSplashCard && (view.layoutParams as WindowManager.LayoutParams).alpha > 0f }
     }.orEmpty()
     private fun covered() = coverViews().isNotEmpty()
 

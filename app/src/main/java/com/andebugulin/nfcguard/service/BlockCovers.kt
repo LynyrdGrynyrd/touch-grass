@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Size
@@ -46,10 +47,12 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
      *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
      *   known by now: Android picks the animation when it is told to remove the window, whatever we change later.
+     * @param waiting put them up out of sight and out of reach, because showing them later takes far less time than
+     *   a new window. They are never hidden again: that waits for the main thread, which can be busy for seconds.
      * @return false when Android refused one of the windows.
      */
     fun show(
-        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null,
+        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null, waiting: Boolean = false,
         reason: (app: String) -> BlockReason?
     ): Boolean {
         var complete = true
@@ -61,11 +64,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             val leaving = group.any { it.leaving }
             val boxes = group.flatMap { if (key.touchable) it.area else it.underDivider }
             key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
-                val cover = place(key, box, fades = key.app == sentHome, previous[key]?.getOrNull(i))
+                val cover = place(key, box, fades = key.app == sentHome, waiting, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
                 val says = when {
                     // HOME takes a moment. The card that follows says what happened.
-                    i > 0 || !key.touchable || leaving && !explain -> CoverView.Says.NOTHING
+                    i > 0 || !key.touchable || leaving && !explain || waiting -> CoverView.Says.NOTHING
                     // About to close, even if it has yet to shrink.
                     group.all { it.pip } -> CoverView.Says.LOCK
                     else -> CoverView.Says.WORDS
@@ -79,24 +82,35 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         return complete
     }
 
+    /** Takes down what can be seen. */
+    fun uncover() {
+        shown = shown.mapValues { (_, covers) ->
+            covers.partition { it.view.waiting }.let { (waiting, seen) ->
+                seen.forEach(::remove)
+                waiting
+            }
+        }
+    }
+
     fun clear() {
         shown.values.flatten().forEach(::remove)
         shown = emptyMap()
     }
 
-    private fun place(key: Key, box: Box, fades: Boolean, current: Shown?): Shown? {
+    private fun place(key: Key, box: Box, fades: Boolean, waiting: Boolean, current: Shown?): Shown? {
         val display = contextFor(key.display) ?: return null
-        val params = params(box, fades, key.touchable)
+        val params = params(box, fades, key.touchable && !waiting).apply { if (waiting) alpha = 0f }
         return try {
             if (current != null) {
-                if (current.box != box || current.fades != fades) {
+                if (current.box != box || current.fades != fades || current.view.waiting != waiting) {
+                    current.view.waiting = waiting
                     current.windows.updateViewLayout(current.view, params)
                     current.box = box
                     current.fades = fades
                 }
                 current
             } else {
-                val view = CoverView(display, onTouch)
+                val view = CoverView(display, onTouch).apply { this.waiting = waiting }
                 val windows = display.getSystemService(WindowManager::class.java)
                 windows.addView(view, params)
                 Shown(view, windows, box, fades)
@@ -157,6 +171,31 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
     private var marked = false
     private var ready = false
 
+    private val getReady = Runnable {
+        ready = true
+        update()
+    }
+
+    /** Up but not shown yet. Screen readers are not told about it either. */
+    var waiting = false
+        set(value) {
+            if (field == value) return
+            field = value
+            importantForAccessibility =
+                if (value) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            if (!value && isAttachedToWindow) waitForFirstFrame()
+        }
+
+    override fun sendAccessibilityEventUnchecked(event: AccessibilityEvent) {
+        if (!waiting) super.sendAccessibilityEventUnchecked(event)
+    }
+
+    private fun waitForFirstFrame() {
+        ready = false
+        removeCallbacks(getReady)
+        postDelayed(getReady, FIRST_FRAME_MS)
+    }
+
     init {
         setBackgroundColor(GrassPalette.Night.toArgb())
         setWillNotDraw(false)
@@ -164,10 +203,7 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        postDelayed({
-            ready = true
-            update()
-        }, FIRST_FRAME_MS)
+        waitForFirstFrame()
     }
 
     /** Words need room. Without it they turn into the lock. */

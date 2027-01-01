@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 62 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 66 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
 | `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -268,6 +268,12 @@ too. Until the window list has it in front, half a second at most, nothing is co
 From Android 12 the covers also go when the phone rings or dials. They come back around the call
 pop-up, or after 300 ms.
 
+An app that starts first reports the picture that Android shows meanwhile, which is never listed. Up to
+Android 12L another window of the phone app therefore ends the wait too, once it has the focus and a
+size. Not one that was listed or had reported itself before, because the list can be behind the call.
+Until then the covers for a split screen or pop-up are already up, out of sight and out of reach.
+Showing them takes less time than a new window. Android 8.0 has none of these.
+
 In split screen the phone app's own dialogs would show the blocked app next to it again and again.
 So while the phone app is already in view and there is no call, they do this once in 10 seconds.
 A call screen that follows such a dialog before Android reports the call keeps the cover over the
@@ -313,6 +319,9 @@ Known limits:
   On Android 12 to 13 so can music that was already playing, when the person changes headphones.
 - **A blocked app goes on working behind its cover.** It can also keep the screen on, because the cover leaves
   the status bar free. It stops when the person leaves the app or turns the screen off.
+- **Up to Android 12L a cover can come back for a moment while a call opens in split screen.** For that the
+  phone app must show yet another window first, one that is listed before the call and has not reported itself.
+  The call's next event takes the cover down.
 - **With an allow list, nothing is covered over the lock screen.** An alarm, the
   camera or a call must never be hidden there, and an allow list cannot tell them
   from other apps. A block list does cover its apps there.

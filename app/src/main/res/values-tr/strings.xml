@@ -396,6 +396,7 @@
     <string name="notif_channel_name">TOUCH GRASS Hizmeti</string>
     <string name="notif_channel_description">TOUCH GRASS\'ı çalışır halde tutar</string>
     <string name="block_app_title">%s engellendi</string>
+    <string name="block_new_tab">Yeni sekme</string>
     <string name="overlay_blocked">ENGELLENDİ</string>
     <string name="widget_no_modes">MOD YOK</string>
     <string name="widget_create_mode">UYGULAMADA BİR MOD OLUŞTURUN</string>

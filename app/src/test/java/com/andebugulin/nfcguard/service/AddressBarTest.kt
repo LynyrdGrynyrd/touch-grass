@@ -1,7 +1,10 @@
 package com.andebugulin.nfcguard.service
 
 import android.app.Application
+import android.app.SearchManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -191,6 +195,33 @@ class AddressBarTest {
         assertEquals("youtube.com", AddressBar.read(root, name)?.host)
         val search = window(Node("$name:id/omnibarTextInput", "Duck Player"), Node("$name:id/duckPlayerIcon", shown = false))
         assertNull(AddressBar.read(search, name)?.host)
+    }
+
+    // ─── a new tab from outside ───────────────────────────────────────────
+
+    /** Whether a shipped browser still takes these needs a phone too. */
+    @Test fun `a new tab is offered only where the browser is known to open one and takes it`() {
+        fun offered(name: String, vararg schemes: String, action: String? = null): Intent? {
+            installApp(name, "http", "https", *schemes)
+            if (action != null) shadowOf(app.packageManager).addIntentFilterForActivity(ComponentName(name, "$name.Main"),
+                IntentFilter(action).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+            return AddressBar.newTab(name).takeIf { AddressBar.opensNewTab(app, name) }
+        }
+        for (name in listOf("com.android.chrome", "com.brave.browser")) {
+            val intent = requireNotNull(offered(name, "about"))
+            assertEquals(listOf(Intent.ACTION_VIEW, "about:blank", name), listOf(intent.action, intent.dataString, intent.`package`))
+        }
+        assertNull("this one has dropped it", offered("com.chrome.beta"))
+        val firefox = requireNotNull(offered("org.mozilla.firefox", action = Intent.ACTION_WEB_SEARCH))
+        assertEquals("about:blank", firefox.getStringExtra(SearchManager.QUERY))
+        assertEquals("org.mozilla.firefox", firefox.`package`)
+        val duckDuckGo = "com.duckduckgo.mobile.android"
+        assertEquals(duckDuckGo, offered(duckDuckGo, action = "$duckDuckGo.NEW_SEARCH")?.`package`)
+        // That one takes an address does not tell that it opens it in a new tab.
+        for (name in listOf("com.sec.android.app.sbrowser", "com.opera.browser", "com.opera.gx", "com.yandex.browser",
+            "com.microsoft.emmx", "org.example.fork")) assertNull(name, offered(name, "about"))
+        for (name in listOf("org.mozilla.focus", "org.mozilla.klar"))
+            assertNull(name, offered(name, "about", action = Intent.ACTION_WEB_SEARCH))
     }
 
     // ─── Firefox's Compose toolbar ────────────────────────────────────────

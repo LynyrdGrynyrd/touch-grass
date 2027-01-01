@@ -369,6 +369,7 @@
     <string name="notif_channel_name">TOUCH GRASS 서비스</string>
     <string name="notif_channel_description">TOUCH GRASS가 계속 실행되도록 유지합니다</string>
     <string name="block_app_title">%s 차단됨</string>
+    <string name="block_new_tab">새 탭</string>
     <string name="overlay_blocked">차단됨</string>
     <string name="widget_no_modes">모드 없음</string>
     <string name="widget_create_mode">앱에서 모드를 만드세요</string>

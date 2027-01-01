@@ -396,6 +396,7 @@
     <string name="notif_channel_name">TOUCH GRASS-Dienst</string>
     <string name="notif_channel_description">Hält TOUCH GRASS am Laufen</string>
     <string name="block_app_title">%s ist gesperrt</string>
+    <string name="block_new_tab">Neuer Tab</string>
     <string name="overlay_blocked">GESPERRT</string>
     <string name="widget_no_modes">KEINE MODI</string>
     <string name="widget_create_mode">ERSTELLE EINEN MODUS IN DER APP</string>

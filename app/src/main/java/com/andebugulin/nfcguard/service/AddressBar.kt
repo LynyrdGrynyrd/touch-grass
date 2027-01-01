@@ -1,5 +1,6 @@
 package com.andebugulin.nfcguard.service
 
+import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -27,7 +28,7 @@ object AddressBar {
      */
     data class Reading(val host: String?, val bar: AddressStrip, val editing: Boolean)
 
-    private class Browser(
+    private data class Browser(
         val address: List<String>,
         /** The toolbar around the address, where its id is known. */
         val toolbar: String? = null,
@@ -35,7 +36,9 @@ object AddressBar {
         val editor: String? = null,
         /** Shown instead of a page. */
         val tabSwitcher: String? = null,
-        val composeToolbar: String? = null
+        val composeToolbar: String? = null,
+        /** Opens an empty tab. Null unless the browser's own source says that it does. */
+        val newTab: (() -> Intent)? = null
     )
 
     /** Chrome, its Custom Tabs and browsers built from it. An unknown browser without these views reads as null. */
@@ -50,15 +53,27 @@ object AddressBar {
     )
 
     private const val DUCKDUCKGO = "com.duckduckgo.mobile.android"
+    private const val EMPTY_PAGE = "about:blank"
 
     // Samsung, Opera and Yandex publish no source. Their ids come from Bitwarden's
     // accessibility/util/BrowserUtil.kt, the others from each browser's own layouts.
     private val BROWSERS: Map<String, Browser> = buildMap {
         for (name in listOf(
+            "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary", "org.chromium.chrome",
+            "com.brave.browser", "com.brave.browser_beta", "com.brave.browser_nightly"
+        )) put(name, CHROMIUM.copy(
+            // The one page of its own that it opens for other apps, and always in a new tab.
+            newTab = { Intent(Intent.ACTION_VIEW, EMPTY_PAGE.toUri()).addCategory(Intent.CATEGORY_BROWSABLE) }
+        ))
+        for (name in listOf(
             "org.mozilla.firefox", "org.mozilla.firefox_beta", "org.mozilla.fenix", "org.mozilla.fennec_fdroid",
-            "org.mozilla.focus", "org.mozilla.focus.beta", "org.mozilla.focus.nightly", "org.mozilla.klar",
             "org.torproject.torbrowser", "org.ironfoxoss.ironfox", "io.github.forkmaintainers.iceraven"
-        )) put(name, MOZILLA)
+        )) put(name, MOZILLA.copy(
+            // It takes only web addresses as links, but any address as a search.
+            newTab = { Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, EMPTY_PAGE) }
+        ))
+        for (name in listOf("org.mozilla.focus", "org.mozilla.focus.beta", "org.mozilla.focus.nightly", "org.mozilla.klar"))
+            put(name, MOZILLA)
         for (name in listOf("com.sec.android.app.sbrowser", "com.sec.android.app.sbrowser.beta"))
             put(name, Browser(listOf("location_bar_edit_text")))
         for (name in listOf(
@@ -67,7 +82,8 @@ object AddressBar {
         for (name in listOf("com.opera.gx", "com.opera.touch")) put(name, Browser(listOf("addressbarEdit")))
         put("com.yandex.browser", Browser(listOf("bro_omnibar_address_title_text", "bro_omnibox_collapsed_title")))
         put(DUCKDUCKGO, Browser(
-            listOf("omnibarTextInput", "customTabDomain", "customTabDomainOnly"), toolbar = "toolbarContainer"
+            listOf("omnibarTextInput", "customTabDomain", "customTabDomainOnly"), toolbar = "toolbarContainer",
+            newTab = { Intent("com.duckduckgo.mobile.android.NEW_SEARCH") }
         ))
     }
 
@@ -149,6 +165,16 @@ object AddressBar {
                 .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(packageName)
             context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL).isNotEmpty()
         }
+    }
+
+    /** What opens an empty tab in this browser, where the person can enter another address. */
+    fun newTab(browser: String): Intent? = BROWSERS[browser]?.newTab?.invoke()?.setPackage(browser)
+
+    private val opensNewTab = ConcurrentHashMap<String, Boolean>()
+
+    /** Whether we know how, and this version of the browser takes it. */
+    fun opensNewTab(context: Context, browser: String): Boolean = opensNewTab.getOrPut(browser) {
+        newTab(browser)?.resolveActivity(context.packageManager) != null
     }
 
     private val webApkHosts = ConcurrentHashMap<String, String>()

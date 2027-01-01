@@ -450,6 +450,7 @@
     <string name="notif_channel_name">Usługa TOUCH GRASS</string>
     <string name="notif_channel_description">Utrzymuje działanie TOUCH GRASS</string>
     <string name="block_app_title">Zablokowano: %s</string>
+    <string name="block_new_tab">Nowa karta</string>
     <string name="overlay_blocked">ZABLOKOWANE</string>
     <string name="widget_no_modes">BRAK TRYBÓW</string>
     <string name="widget_create_mode">UTWÓRZ TRYB W APLIKACJI</string>

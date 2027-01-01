@@ -369,6 +369,7 @@
     <string name="notif_channel_name">TOUCH GRASS 服务</string>
     <string name="notif_channel_description">保持 TOUCH GRASS 运行</string>
     <string name="block_app_title">%s 已被屏蔽</string>
+    <string name="block_new_tab">新标签页</string>
     <string name="overlay_blocked">已屏蔽</string>
     <string name="widget_no_modes">没有模式</string>
     <string name="widget_create_mode">请在应用中创建模式</string>

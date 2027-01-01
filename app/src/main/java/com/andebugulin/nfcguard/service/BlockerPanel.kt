@@ -40,6 +40,10 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
     private val home = action(R.string.tg_block_home, primary = true) {
         Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     }
+    private var newTabIn: String? = null
+    private val newTab = action(R.string.block_new_tab, primary = false) {
+        requireNotNull(newTabIn?.let(AddressBar::newTab))
+    }.apply { visibility = GONE }
     private val pause = GentlePauseView(context, fromOverlay = true,
         onStayFocused = { home.performClick() }, requestCheck = onTouch).apply {
         visibility = GONE
@@ -99,6 +103,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
             addView(meadow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
         column.addView(home)
+        column.addView(newTab)
         column.addView(action(R.string.tg_block_open, primary = false) {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         })
@@ -121,7 +126,10 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         super.onDetachedFromWindow()
     }
 
-    internal fun showReason(reason: BlockReason?, newBlock: Boolean = false, site: String? = null) {
+    /** @param newTabIn a browser that can open a new tab from here, see [AddressBar.newTab]. */
+    internal fun showReason(
+        reason: BlockReason?, newBlock: Boolean = false, site: String? = null, newTabIn: String? = null
+    ) {
         if (newBlock) meadow.newBlock()
         val heading = reason?.title(context, site) ?: context.getString(R.string.tg_block_title)
         val details = reason?.details(context).orEmpty()
@@ -133,6 +141,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         }
         if (intention.text != reminder) intention.text = reminder
         intention.visibility = if (reminder.isBlank()) GONE else VISIBLE
+        this.newTabIn = newTabIn
+        newTab.visibility = if (newTabIn == null) GONE else VISIBLE
         pause.bind(reason?.takeIf { it.gentle }?.packageName)
         val hint = context.getString(reason?.hint() ?: R.string.tg_block_instructions)
         if (instructions.text != hint) instructions.text = hint

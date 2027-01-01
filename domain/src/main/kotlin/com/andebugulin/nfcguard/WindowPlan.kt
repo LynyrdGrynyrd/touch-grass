@@ -65,8 +65,14 @@ data class AddressStrip(val top: Int, val bottom: Int, val width: Int, val heigh
     }
 }
 
-/** A browser window showing a site that belongs to the blocked [app]. Its address [bar] stays usable. */
-data class BlockedSite(val app: String, val host: String, val bar: AddressStrip)
+/**
+ * A browser window showing a site that belongs to the blocked [app].
+ *
+ * @param bar stays usable as the way to another address, unless there is [newTabIn].
+ * @param newTabIn the browser, if its cover can open a new tab. Otherwise an address that never loads would uncover the
+ *   page for good: the bar names it at once, and nothing in the bar tells that the old page is still up.
+ */
+data class BlockedSite(val app: String, val host: String, val bar: AddressStrip, val newTabIn: String? = null)
 
 data class WindowPlan(
     val covers: List<Cover> = emptyList(),
@@ -86,6 +92,7 @@ data class WindowPlan(
         /** HOME is on its way, so this fills the screen until the app has gone. */
         val leaving: Boolean = false,
         val host: String? = null,
+        val newTabIn: String? = null,
         val pip: Boolean = false
     )
 
@@ -188,7 +195,7 @@ object WindowPlanner {
                 }
 
                 // A picture-in-picture window has no address bar, only a place where it used to be.
-                val bar = site?.bar?.takeUnless { window.pip }?.on(place.reduce { all, part ->
+                val bar = site?.bar?.takeUnless { window.pip || site.newTabIn != null }?.on(place.reduce { all, part ->
                     Box(minOf(all.left, part.left), minOf(all.top, part.top), maxOf(all.right, part.right), maxOf(all.bottom, part.bottom))
                 })
                 val area = (listOfNotNull(bar) + covered).fold(visible) { left, box -> left - box }
@@ -198,7 +205,7 @@ object WindowPlanner {
                 exact += WindowPlan.Cover(window.id, app, display,
                     area = divider.fold(area) { left, box -> left - box },
                     underDivider = area.flatMap { part -> divider.map { part and it } }.filter { it.size > 0L },
-                    host = site?.host, pip = window.pip)
+                    host = site?.host, newTabIn = site?.newTabIn, pip = window.pip)
             }
 
             val top = leavable.keys.maxByOrNull { it.layer }

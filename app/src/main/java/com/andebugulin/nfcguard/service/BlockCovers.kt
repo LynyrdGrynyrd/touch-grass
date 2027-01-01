@@ -38,7 +38,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
 
     /** One app can need several rectangles, for example around the notification shade. */
     private data class Key(
-        val display: Int, val app: String, val host: String?, val touchable: Boolean, val belowSystem: Boolean = false
+        val display: Int, val app: String, val host: String?, val newTabIn: String?, val touchable: Boolean,
+        val belowSystem: Boolean = false
     )
     private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var fades: Boolean)
 
@@ -67,9 +68,9 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
-        val low = belowSystem.groupBy { Key(it.display, it.app, it.host, touchable = false, belowSystem = true) }.toList()
+        val low = belowSystem.groupBy { Key(it.display, it.app, it.host, it.newTabIn, touchable = false, belowSystem = true) }.toList()
         shown = (listOf(true, false).flatMap { touchable ->
-            covers.groupBy { Key(it.display, it.app, it.host, touchable) }.toList()
+            covers.groupBy { Key(it.display, it.app, it.host, it.newTabIn, touchable) }.toList()
         } + low).associate { (key, group) ->
             val leaving = group.any { it.leaving }
             val boxes = group.flatMap { if (key.touchable || key.belowSystem) it.area else it.underDivider }
@@ -83,7 +84,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
                     group.all { it.pip } -> CoverView.Says.LOCK
                     else -> CoverView.Says.WORDS
                 }
-                cover?.view?.say(says, calmIn) { it.showReason(reason(key.app), site = key.host) }
+                cover?.view?.say(says, calmIn) { it.showReason(reason(key.app), site = key.host, newTabIn = key.newTabIn) }
                 cover
             }
         }

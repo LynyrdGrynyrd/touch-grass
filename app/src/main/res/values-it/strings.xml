@@ -423,6 +423,7 @@
     <string name="notif_channel_name">Servizio TOUCH GRASS</string>
     <string name="notif_channel_description">Mantiene TOUCH GRASS in funzione</string>
     <string name="block_app_title">%s è bloccato</string>
+    <string name="block_new_tab">Nuova scheda</string>
     <string name="overlay_blocked">BLOCCATA</string>
     <string name="widget_no_modes">NESSUNA MODALITÀ</string>
     <string name="widget_create_mode">CREA UNA MODALITÀ NELL\'APP</string>

@@ -396,6 +396,7 @@
     <string name="notif_channel_name">TOUCH GRASS-service</string>
     <string name="notif_channel_description">Houdt TOUCH GRASS actief</string>
     <string name="block_app_title">%s is geblokkeerd</string>
+    <string name="block_new_tab">Nieuw tabblad</string>
     <string name="overlay_blocked">GEBLOKKEERD</string>
     <string name="widget_no_modes">GEEN MODI</string>
     <string name="widget_create_mode">MAAK EEN MODUS IN DE APP</string>

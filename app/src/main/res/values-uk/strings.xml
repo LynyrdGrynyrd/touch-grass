@@ -450,6 +450,7 @@
     <string name="notif_channel_name">Служба TOUCH GRASS</string>
     <string name="notif_channel_description">Підтримує роботу TOUCH GRASS</string>
     <string name="block_app_title">Заблоковано: %s</string>
+    <string name="block_new_tab">Нова вкладка</string>
     <string name="overlay_blocked">ЗАБЛОКОВАНО</string>
     <string name="widget_no_modes">НЕМАЄ РЕЖИМІВ</string>
     <string name="widget_create_mode">СТВОРІТЬ РЕЖИМ У ЗАСТОСУНКУ</string>

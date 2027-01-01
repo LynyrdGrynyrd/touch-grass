@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
@@ -10,12 +11,15 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Button
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.core.view.isVisible
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.AddressStrip
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.service.AddressBar.Reading
 import com.andebugulin.nfcguard.testing.connectAccessibilityService
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
@@ -30,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -166,6 +171,54 @@ class WebPagesTest {
         shadowOf(app.packageManager).getInternalMutablePackageInfo(instagram).applicationInfo!!.nonLocalizedLabel = "Instagram"
         look(page)
         assertTrue(words().toString(), "Instagram is blocked" in words())
+    }
+
+    private fun newTab() = covers().flatMap { (it as CoverView).descendants.filterIsInstance<Button>() }
+        .singleOrNull { it.isVisible && it.text == app.getString(R.string.block_new_tab) }
+
+    /** An address that never loads used to uncover the old page for as long as the browser waited. */
+    @Test fun `where a new tab can be opened the bar is covered too, until it names no blocked site`() {
+        val chrome = "com.android.chrome"
+        installApp(chrome, "http", "https", "about")
+        enforcer.observed(1, chrome, null)
+        val window = openWindow(1, screen, focused = true)
+        fun seen(host: String?): Set<Rect> {
+            shows(host)
+            repeat(2) {
+                look(window)
+                settle()
+            }
+            look(window)
+            return covered()
+        }
+        assertEquals(setOf(screen), seen("instagram.com"))
+        shown[1] = null
+        settle()
+        look(window)
+        assertEquals("the bar has scrolled away", setOf(screen), covered())
+
+        requireNotNull(newTab()).performClick()
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(listOf(Intent.ACTION_VIEW, "about:blank", chrome), listOf(opened.action, opened.dataString, opened.`package`))
+        look(window)
+        assertEquals("until the new tab is there", setOf(screen), covered())
+        assertTrue("an empty tab", seen(null).isEmpty())
+
+        assertEquals(setOf(screen), seen("m.instagram.com"))
+        assertTrue("the page before", seen("example.com").isEmpty())
+    }
+
+    @Test fun `where no new tab can be opened the bar stays free and no button is offered`() {
+        installApp(browser, "http", "https", "about")
+        shows("instagram.com")
+        val window = openWindow(1, screen, focused = true)
+        repeat(3) {
+            look(window)
+            settle()
+        }
+        assertEquals(belowBar.toSet(), covered())
+        assertTrue("instagram.com is blocked" in words())
+        assertNull(newTab())
     }
 
     @Test fun `typing or a hidden bar keeps the decision and another site ends it`() {

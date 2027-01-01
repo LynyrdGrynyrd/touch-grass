@@ -88,7 +88,8 @@ internal class WebPages(
         return buildMap {
             for ((id, page) in pages) {
                 val host = page.host ?: continue
-                blockedApp(host, rule, exempt)?.let { put(id, BlockedSite(it, host, page.bar)) }
+                blockedApp(host, rule, exempt)?.let { put(id, BlockedSite(it, host, page.bar,
+                    newTabIn = page.browser.takeIf { browser -> AddressBar.opensNewTab(context, browser) })) }
             }
         }
     }

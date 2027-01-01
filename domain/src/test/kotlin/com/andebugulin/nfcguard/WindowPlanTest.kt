@@ -526,6 +526,17 @@ class WindowPlanTest {
         assertUntouched(plan(window(1, "browser", screen, 1), sites = mapOf(1 to site), visiting = "social"))
     }
 
+    @Test fun `where a new tab can be opened a blocked site is covered with its address bar`() {
+        fun area(box: Box, bar: AddressStrip, vararg others: ScreenWindow) = plan(window(1, "browser", box, 2, focused = true), *others,
+            sites = mapOf(1 to BlockedSite("social", "social.example", bar, newTabIn = "browser"))).covers.single()
+            .also { assertEquals("browser", it.newTabIn) }.area
+        val belowStatusBar = listOf(Box(0, 80, 1000, 2000))
+        assertEquals(belowStatusBar, area(screen, bar, statusBar))
+        assertEquals("a bar at the bottom", belowStatusBar, area(screen, AddressStrip(1800, 1950, 1000, 2000), statusBar))
+        assertEquals("while it opens", belowStatusBar, area(Box(100, 300, 900, 1900), bar, statusBar))
+        assertEquals("only its own half", listOf(bottom), area(bottom, AddressStrip(0, 120, 1000, 990), window(2, "notes", top, 1), divider))
+    }
+
     @Test fun `a browser that is still growing is covered as it will be`() {
         val growing = Box(100, 300, 900, 1900)
         assertEquals(listOf(belowBar), siteIn(growing, bar, statusBar))

@@ -369,6 +369,7 @@
     <string name="notif_channel_name">TOUCH GRASS サービス</string>
     <string name="notif_channel_description">TOUCH GRASS の動作を維持します</string>
     <string name="block_app_title">%s はブロックされています</string>
+    <string name="block_new_tab">新しいタブ</string>
     <string name="overlay_blocked">ブロック中</string>
     <string name="widget_no_modes">モードがありません</string>
     <string name="widget_create_mode">アプリでモードを作成してください</string>

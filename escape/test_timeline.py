@@ -378,6 +378,17 @@ class TimelineTest(unittest.TestCase):
         # One from before the touch says nothing.
         self.assertIsNone(opened((1_000, 10185)))
 
+    def test_the_target_apps_say_how_the_logs_clock_runs(self):
+        device = Device.__new__(Device)
+        device.clocks = lambda: (5_000, 1_000_040)  # 40 ms off.
+        said = ("  1000.100  99  99 I TGEscape: org.x.blocked resume 5100\n  1000.201  99  99 I TGEscape: org.x.blocked pause 5200\n"
+                "  1000.301  99  99 I TGEscape: org.x.other resume 5300\n  400.000  99  99 I TGEscape: rig mark 5000\n"
+                "  1000.250  99  99 I TGEscape: trace 5000 main busy=40\n")
+        device.sh = lambda command, **_: said
+        self.assertEqual(device.booted(), 995_001)
+        said = ""
+        self.assertEqual(device.booted(), 995_040)
+
     def test_a_digit_changes_the_picture_and_a_cursor_does_not(self):
         picture = lambda wide: (b"\x10\x10\x10\xff" * wide + b"\xf0\xf0\xf0\xff" * (720 - wide)) * 64
         self.assertTrue(changed(picture(0), picture(8)))

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+from statistics import median
 import struct
 import subprocess
 import sys
@@ -140,6 +141,15 @@ class Device:
                 return round(up * 1000), round(wall * 1000)
         raise RigError("The phone's two clocks can't be read at the same moment")
 
+    def booted(self):
+        """When the time since boot began, by the wall clock of Android's log, in ms. Reading the two clocks here can be
+        40 ms off. Each line of the target apps says the time since boot itself, which is exact to about 1 ms."""
+        up, wall = self.clocks()
+        said = self.sh("logcat -d -v epoch -s TGEscape:I", check=False)
+        exact = [float(at) * 1000 - int(since) for at, since in re.findall(r"^ *(\d+\.\d+) .*: \S+ \w+ (\d+)$", said, re.M)]
+        # A line from before someone set the clock is no use.
+        return median([gap for gap in exact if abs(gap - wall + up) <= 5 * CLOCK_MS] or [wall - up])
+
     def set_clock(self, wall, zone="Etc/UTC"):
         self.sh("settings put global auto_time 0; settings put global auto_time_zone 0")
         self.sh(zone_command(self.api, zone))
@@ -228,8 +238,8 @@ class Device:
     def screens(self):
         """When each activity came to the front or left it, from Android's event log: (class, event, time since boot)."""
         dump = self.sh("logcat -d -b events -v epoch | grep -E '_on_(resume|paused)_called'", check=False)
-        up, wall = self.clocks()
-        return [(screen, {"resume": "resume", "paused": "pause"}[event], round(float(at) * 1000 - wall + up))
+        booted = self.booted()
+        return [(screen, {"resume": "resume", "paused": "pause"}[event], round(float(at) * 1000 - booted))
                 for at, event, screen in re.findall(
                     r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
 
@@ -237,16 +247,16 @@ class Device:
         """When anything asked Android for the home screen, in time since boot."""
         said = self.sh("logcat -d -b system -v epoch | grep -F 'cat=[android.intent.category.HOME]' | grep -F 'START u0'",
                        check=False)
-        up, wall = self.clocks()
-        return [round(float(at) * 1000 - wall + up) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
+        booted = self.booted()
+        return [round(float(at) * 1000 - booted) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
 
     def opened_by_button(self, since):
         """Whether the lock screen opened the emergency dialer after this moment, or None if nothing opened it."""
         said = self.sh("logcat -d -b system -v epoch | grep -F 'START u0' | grep -iE 'emergency'", check=False)
-        up, wall = self.clocks()
+        booted = self.booted()
         # Google's dialer starts a second screen by itself.
         first = next((by for at, by in re.findall(r"^ *(\d+\.\d+) .* from uid (\d+)", said, re.M)
-                      if float(at) * 1000 - wall + up >= since - CLOCK_MS), None)
+                      if float(at) * 1000 - booted >= since - CLOCK_MS), None)
         return first and first == self.sh("ps -o UID -p $(pidof com.android.systemui)").split()[-1]
 
     def homes_during(self, timeline):

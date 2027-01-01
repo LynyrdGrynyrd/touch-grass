@@ -50,8 +50,9 @@ def switching(device, seconds, every):
 def memory(device):
     """Memory of Touch Grass in KB."""
     dump = device.sh(f"dumpsys meminfo {TG}")
-    return {name: int(re.search(rf"{name}:\s+(\d+)", dump)[1])
-            for name in ("TOTAL PSS", "Java Heap", "Native Heap", "Graphics")}
+    # Android 10 calls the first one TOTAL.
+    return {name: int(re.search(rf"{pattern}:\s+(\d+)", dump)[1]) for name, pattern in {
+        "TOTAL PSS": "TOTAL(?: PSS)?", "Java Heap": "Java Heap", "Native Heap": "Native Heap", "Graphics": "Graphics"}.items()}
 
 
 def while_up(device):

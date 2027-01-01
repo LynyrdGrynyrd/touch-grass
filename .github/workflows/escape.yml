@@ -92,10 +92,10 @@ jobs:
           add(["c4-release"], ["reopen from_home", "split pip", "clock"], everywhere)
           # The rig's own fault kept return on 26 and allowed on 34 from being measured with old. In the others old and c
           # were close or c was worse, so both get measured the same way.
-          add(["old-release"], ["return"], ["26", "29", "37.0"])
-          add(["old-release"], ["allowed", "from_home"], ["34"])
+          add(["old-release"], ["return update"], ["26", "29"])
+          add(["old-release"], ["return"], ["37.0"])
+          add(["old-release"], ["allowed from_home"], ["34"])
           add(["old-release"], ["own_screen"], ["34"], 6)
-          add(["old-release"], ["update"], ["26", "29"])
           add(["old-release"], ["website"], ["36", "37.0"], 6)
           add(["old-release"], ["help"], ["31"])
           # As many calls with focus off, because Android's own phone app misses some too.
@@ -117,7 +117,8 @@ jobs:
           add(both, ["busy_allowed"], everywhere)
           add(both, ["dialer_after_home"], everywhere, 20)
           add(["c4-release"], ["emergency_after_block"], everywhere, 40, "-2")
-          add(["all"], ["cost"], ["29", "34", "37.0"])
+          # c needed more processor time than old for a switch every 2 s. Only these two builds, to have time for 5 runs.
+          add(["all"], ["cost"], everywhere, 5)
           add(["all"], ["cost_left_open"], ["34"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
@@ -221,8 +222,9 @@ jobs:
         if: startsWith(matrix.group, 'cost')
         run: |
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
-            --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}" \
-            --build c4-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
+            --repeats ${{ matrix.repeats }} --build old-release "$OLD_COMMIT" --build c4-release "${{ github.sha }}" \
+            ${{ matrix.group != 'cost' && format('--build new-release {0}', github.sha) || '' }} \
+            ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
             ${{ matrix.group == 'cost_screen_on' && '--screen-on' || '' }}
       - name: Time the routes
         if: ${{ !startsWith(matrix.group, 'cost') && steps.earlier.outputs.cache-hit != 'true' }}

@@ -490,6 +490,13 @@ class TimelineTest(unittest.TestCase):
         # An earlier route may have left one. The key is found all the same.
         self.assertEqual(tries(1, 2), [True])
 
+    def test_a_build_may_not_need_more_processor_time_beyond_doubt(self):
+        old = [2570, 2560, 3130]
+        self.assertEqual(cost.against(old, [3131, 3200, 3300]), "failed")
+        # Even one run that overlaps leaves a doubt, but a higher median is no pass.
+        self.assertEqual(cost.against(old, [3130, 3200, 3300]), "unclear")
+        self.assertEqual(cost.against(old, [2000, 2570, 9000]), "passed")
+
     def test_the_screen_goes_off_between_two_looks_or_not_at_all(self):
         def lit(off_after):
             now, said = [0], []

@@ -29,22 +29,31 @@ def used(device):
 
 def over(device, work):
     before, began = used(device), time.monotonic()
-    work()
+    switches = work()
     after, took = used(device), time.monotonic() - began
     if any(before[name][0] != after[name][0] for name in before):
         raise RigError("A process restarted while its processor time was measured")
     own, system, phone = (after[name][1] - before[name][1] for name in (TG, "system_server", "phone"))
-    return dict(zip(TIMES, (own + system, own, system, phone))) | {"seconds": round(took, 1)}
+    return dict(zip(TIMES, (own + system, own, system, phone))) | {"seconds": round(took, 1)} | (
+        {"switches": switches} if switches else {})
 
 
 def switching(device, seconds, every):
-    """Open two apps in turn, one every so many seconds."""
-    end = time.monotonic() + seconds
+    """Open two apps in turn, one every so many seconds. Says how many times it did."""
+    end, switches = time.monotonic() + seconds, 0
     while time.monotonic() < end:
         for app in (OTHER, ALLOWED):
             began = time.monotonic()
             device.start(app)
+            switches += 1
             time.sleep(max(0, every - (time.monotonic() - began)))
+    return switches
+
+
+def against(old, runs):
+    """Whether a build needs more than the old one, by every run of each: failed if that is beyond doubt, which is when
+    even its lowest run is above old's highest, unclear if only its median is higher, and otherwise passed."""
+    return "failed" if min(runs) > max(old) else "unclear" if median(runs) > median(old) else "passed"
 
 
 def memory(device):
@@ -179,6 +188,14 @@ def main():
         result["median"] = {phase: {name: median(run[phase][name] for run in result["runs"])
                                     for name in TIMES}
                             for phase in result["runs"][0]}
+        result["per_switch"] = {phase: {name: round(median(run[phase][name] / run[phase]["switches"] for run in result["runs"]), 1)
+                                        for name in TIMES}
+                                for phase, first in result["runs"][0].items() if "switches" in first}
+        old = results.get("old-release")
+        if old and result is not old:
+            result["against_old"] = {phase: against(*([run[phase]["both_ms"] for run in tried["runs"]] for tried in (old, result)))
+                                     for phase in result["runs"][0]}
+        print(build, json.dumps({key: result.get(key) for key in ("median", "per_switch", "against_old")}), flush=True)
     (args.out / f"cost-{args.image}{'-left-open' if args.left_open else ''}.json").write_text(json.dumps(list(results.values()), indent=1))
 
 

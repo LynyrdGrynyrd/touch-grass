@@ -171,6 +171,20 @@ class TimelineTest(unittest.TestCase):
         opened = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 2500,{nothing},{nothing}", "own resume 1100\nown stop 2400")
         self.assertEqual(opened.hidden(APP, control.places(APP), "own"), 100)
 
+    def test_what_shows_once_a_cover_goes_counts_still_and_small(self):
+        screen, thin, nothing = "f" * 288, "f" * 200 + "0" * 88, "0" * 288
+        frames = "\n".join(f"F {at},{at},1,{share},40,0,0,{share}" for at, share in (
+            (1000, 0), (1100, 900), (1200, 0), (5300, 400), (5350, 200), (5400, 30), (5500, 0), (9000, 900), (9600, 900), (9700, 0)))
+        cells = f"M 1200,{screen},{nothing}\nM 5300,{thin},{nothing}\nM 5400,{nothing},{nothing}"
+        steps = ("X 1000 mark\nX 1000 sh am start -n blocked/x\nX 5000 home\nX 8000 sh am start -n blocked/x\n"
+                 "X 9500 home\nX 12000 sh am start -n blocked/x\nX 12100 home\nX 15000 left")
+        timeline = Timeline(f"{steps}\n{frames}\n{cells}", f"{APP} pause 5050\n{APP} pause 9550")
+        tries = timeline.leaving(APP, "home")
+        self.assertEqual(tries[0], {"left": True, "cover_goes_ms": 300, "cover_gone_ms": 400, "app_ms": [100, 217]})
+        # No cover was up the second time, and the third time nobody got Home.
+        self.assertEqual([tried["cover_goes_ms"] for tried in tries[1:]], [None, None])
+        self.assertEqual(([tried["left"] for tried in tries[1:]], tries[1]["app_ms"]), ([True, False], [100, 217]))
+
     def test_a_dialog_has_to_stay_readable(self):
         # The cover fills the lower half, then the upper half too, then nothing.
         half, full, nothing = "0" * 144 + "f" * 144, "f" * 288, "0" * 288

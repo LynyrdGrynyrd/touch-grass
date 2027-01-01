@@ -603,6 +603,25 @@ def reopen_from_home(rig, name):
         "wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500", "sh input keyevent HOME", "wait 300"])
 
 
+def home_from_cover(way):
+    def play(rig, name):
+        """Home from behind a block, as a person leaves it, again and again. The app stays open. The home screen moves
+        it out of the way differently after the home key and after a swipe up from the bottom edge."""
+        device = rig.device
+        width, height = device.size()
+        home = "sh input keyevent HOME" if way == "button" else \
+            f"sh input swipe {width // 2} {height - 2} {width // 2} {height // 2} 120"
+        before = navigation(device, way)
+        try:
+            timeline = device.probe(name, 50_000, [
+                "taps off", "wait 500", "mark", "loop", OPEN, "seen 3000", "wait 3500", home, "wait 3000"])
+        finally:
+            navigation(device, before)
+        timeline.under = {"leaving": timeline.leaving(BLOCKED, home)}
+        return timeline
+    return play
+
+
 def halves(device, blocked_first, beside=ALLOWED, extras="", blocked=BLOCKED):
     """The steps that put the blocked and the allowed app side by side, and the one that waits for the allowed app.
     The way in differs by Android version."""
@@ -1553,6 +1572,8 @@ ROUTES = {
     "cold_open": Route(cold_open),
     "quick_reopen": Route(quick_reopen),
     "reopen_from_home": Route(reopen_from_home),
+    "home_from_cover": Route(home_from_cover("button"), touch=False),
+    "home_from_cover_gesture": Route(home_from_cover("swipe"), touch=False),
     # Android may give the allowed app as little as a quarter of a split screen.
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
@@ -1617,6 +1638,7 @@ ROUTES = {
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "from_home": ["reopen_from_home"],
+    "home_from_cover": ["home_from_cover", "home_from_cover_gesture"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "split_taken_over": ["split_taken_over"],
     "pip": ["pip_on_leaving", "pip_before_focus"],
@@ -1887,6 +1909,11 @@ def reachable(route, control, runs):
             "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "note": " ".join(note), "status": status}
 
 
+def behind(tried):
+    """Whether someone went Home from a cover, and not from the app itself."""
+    return tried["left"] and tried["cover_goes_ms"] is not None
+
+
 def clean(after):
     """Nothing of Touch Grass stayed over the home screen or over the allowed app opened next."""
     return (after["home_ms"] <= COVER_MS and after["allowed_ms"] <= COVER_MS
@@ -1939,15 +1966,19 @@ def verdict(route, control, runs):
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:
         notes.append(f"With focus off there was only a still picture of the app, for {control['with_still_ms']} ms.")
     stuck = route.ends and any(map(late, runs))
-    if any(run["longest_ms"] > LIMIT_MS for run in runs):
+    # What shows once a cover goes counts even if it stands still.
+    shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
+    if any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
         status = "escaped"  # Use this long with focus on proves itself. Only a good result needs the control.
     elif control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs):
         status = "not_reproduced"
+    elif "leaving" in control and not all(any(map(behind, run["leaving"])) for run in runs):
+        status = "not_reproduced"  # Nobody left a cover.
     elif allowed is False or dialog is False or left or stuck or any(hid(control, run) for run in runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
-    elif all(run["longest_upper_ms"] <= LIMIT_MS for run in runs):
+    elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"
     else:
         status = "unclear"
@@ -1965,6 +1996,14 @@ def verdict(route, control, runs):
             + ", by run.")
     if "homes" in control:
         notes.append(homes(runs))
+    if "leaving" in control:
+        notes.append("With focus off the app showed after HOME, in ms: " + ", ".join(
+            f"{low} to {high}" for low, high in (tried["app_ms"] for tried in control["leaving"] if tried["left"])) + ".")
+        for n, run in enumerate(runs, 1):
+            tries = [tried for tried in run["leaving"] if behind(tried)]
+            notes.append(f"Run {n}: left a cover {len(tries)} times of {len(run['leaving'])}"
+                         + (". The app showed once the cover began to go, in ms: " + ", ".join(
+                             f"{low} to {high}" for low, high in (tried["app_ms"] for tried in tries)) if tries else "") + ".")
     if "busy_ms" in control:
         notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
                      + " then, by run.")

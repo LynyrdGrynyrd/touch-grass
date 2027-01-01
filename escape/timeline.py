@@ -393,6 +393,25 @@ class Timeline:
             lost, at = max(lost, a - at), max(at, b)
         return max(lost, end - at)
 
+    def leaving(self, app, home):
+        """For each time someone went Home: whether the app left the front, when its cover began to go and was gone, and
+        for how long the app showed from then on, still or not and small or not. Without a cover it counts from HOME."""
+        began = [at for at, step in self.steps if step == home and at + 2_000 < self.end]  # The rest is cut off.
+        opened = [at for at, step in self.steps if step.startswith("sh am start")]
+        low, high = self.visible(lambda f: f.blocked, still=True)
+        tries = []
+        for at in began:
+            until = min([then for then in opened if then > at] + [self.end])
+            before = (value_at([(t, cover) for t, cover, _ in self.cells], at) or 0).bit_count()
+            later = [(t, cover.bit_count()) for t, cover, _ in self.cells if at < t < until]
+            # Words that come onto a cover take cells out of its colour too, but then the app doesn't show.
+            goes, gone = (next((t for t, left in later if left * 10 < before * tenths), None) for tenths in (9, 1))
+            tries.append({
+                "left": any(at <= t < until for t in self.events(app, "pause")),
+                "cover_goes_ms": goes and goes - at, "cover_gone_ms": gone and gone - at,
+                "app_ms": [longest(clipped(spans, goes or at, until)) for spans in (low, high)]})
+        return tries
+
     def step(self, name):
         """When a step of the script started."""
         return next(t for t, step in self.steps if step == name)

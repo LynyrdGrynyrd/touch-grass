@@ -73,6 +73,8 @@ jobs:
           add(["trace-calls-release"], ["split"], ["26"])
           # The other way round in a split screen: the allowed app is there first.
           add(["old-release", "c-release"], ["split_taken_over"], ["26", "34"])
+          # How long the app shows when its cover goes away over the home screen, as a baseline for a shorter animation.
+          add(["c-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
           # Whether the phone still gets to rest with a blocked app that keeps the screen on, for old, new and c.
           add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"

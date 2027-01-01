@@ -1590,6 +1590,62 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
+    /** As on Android 10, where the blocked half stayed in sight behind the shade until it was closed. */
+    @Test @Config(sdk = [26, 28, 31, 34]) fun `a shade that opens again before it has closed leaves no half uncovered`() {
+        for (id in listOf(90, 92)) for (upper in listOf(1, 2)) for (inUse in listOf(1, 2)) {
+            splitScreen(upper)
+            val half = if (upper == 1) top else bottom
+            fun behind() = repeat(20) {
+                val below = if (id == 92) half.without(statusBar) else half.without()
+                for (inFront in listOf(null) + splitInFront) {
+                    look(fillsTheScreen(id), inFront = inFront)
+                    assertEquals(below, covered())
+                    assertTrue("nothing lies over its buttons", aboveAll().isEmpty())
+                }
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            behind()
+            repeat(3) {
+                look(system(id, screen), openWindow(inUse, if (inUse == upper) top else bottom, focused = true))
+                val free = if (id == 92 && inUse == 2) statusBar else Rect()
+                assertEquals("window $inUse has the focus", half.without(free), covered())
+                behind()
+            }
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 31, 34]) fun `after a ring behind the shade the cover is there again once the shade has closed`() {
+        splitScreen()
+        look(fillsTheScreen())
+        enforcer.callStarts()
+        look(fillsTheScreen())
+        assertTrue("something has opened", covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
+        look(system(92, screen), openWindow(1, top, focused = true))
+        assertEquals(top.without(), covered())
+        look(fillsTheScreen())
+        assertEquals("the shade opens again", top.without(), covered())
+    }
+
+    @Test @Config(sdk = [26, 28, 31, 34]) fun `while the shade closes another app in front stays free`() {
+        fun closing(vararg windows: AccessibilityWindowInfo) = look(system(92, screen), *windows)
+        for ((app, area) in listOf(notes to screen, "example.mail" to top, "example.mail" to screen, home to screen, "com.android.phone" to screen)) {
+            splitScreen(upper = 2)
+            look(fillsTheScreen())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
+            // The other half has grown, or something else has opened from the shade.
+            val window = if (app == notes) 2 else 20
+            if (window == 20) opened(window, app)
+            closing(openWindow(window, area, focused = true))
+            assertTrue(app, covers().isEmpty())
+            look(fillsTheScreen())
+            assertTrue("$app behind the shade", covers().isEmpty())
+            startOver()
+        }
+    }
+
     @Test @Config(sdk = [26, 28, 31, 34]) fun `while the shade closes over a blocked app alone all of it is covered`() {
         fun closing(area: Rect) = look(system(92, screen), openWindow(1, area, focused = true))
         opened(1, social)
@@ -1780,8 +1836,9 @@ class WindowEnforcerTest {
         splitScreen()
         look(system(92, screen, focused = true))
         assertTrue("nobody knows yet whose it is", views().isEmpty())
-        look(fillsTheScreen(app = "example.overlay"))
+        val look = requireNotNull(look(fillsTheScreen(app = "example.overlay")))
         assertTrue(views().isEmpty())
+        assertTrue("the blocked app can have gone since", look.blocked.isEmpty())
         look(fillsTheScreen())
         assertEquals(1, belowSystem().size)
     }

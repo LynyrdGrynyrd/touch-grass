@@ -8,6 +8,8 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
@@ -27,6 +29,7 @@ class ForegroundDetectorService : AccessibilityService() {
     private val splash = BlockSplash(this)
     private var enforcer: WindowEnforcer? = null
     private var browserInView = false
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -101,11 +104,16 @@ class ForegroundDetectorService : AccessibilityService() {
      * switch reaches us, which makes this the place to notice: start any
      * schedule whose start was missed, and if the blocker service is gone,
      * restore it (which also re-arms the alarms). Throttled so a busy user
-     * costs one state read per [HEAL_INTERVAL_MS].
+     * costs one state read per [HEAL_INTERVAL_MS]. While the blocker runs, that
+     * read waits: this thread has its cover to put up first.
      */
     private fun healIfDue(now: Long) {
         if (now - lastHealAt < HEAL_INTERVAL_MS) return
         lastHealAt = now
+        if (BlockerService.isRunning()) main.postDelayed(heal, HEAL_DELAY_MS) else heal.run()
+    }
+
+    private val heal = Runnable {
         try {
             ScheduleAlarmReceiver.catchUpMissedTransitions(this)
             StateSyncer.restartIfMissing(this)
@@ -121,6 +129,7 @@ class ForegroundDetectorService : AccessibilityService() {
 
     private fun disconnect() {
         splash.dismiss()
+        main.removeCallbacks(heal)
         if (instance === this) {
             instance = null
             isRunning = false
@@ -144,6 +153,7 @@ class ForegroundDetectorService : AccessibilityService() {
         internal val blockSplash: BlockSplash? get() = instance?.splash
 
         private const val HEAL_INTERVAL_MS = 15_000L
+        private const val HEAL_DELAY_MS = 1_000L
 
         @Volatile
         private var lastHealAt = -HEAL_INTERVAL_MS

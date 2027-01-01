@@ -11,8 +11,10 @@ import com.andebugulin.nfcguard.testing.windowEvent
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
 import org.junit.After
@@ -136,6 +138,37 @@ class ForegroundDetectorServiceTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(15))
         assertTrue(revived())
         service.destroy()
+    }
+
+    /** It reads the saved state on the main thread, which has a cover to put up right after an app switch. */
+    @Test fun `while the blocker runs, an app switch first gets its cover and then the missed timers`() {
+        val repo = AppStateRepository.getInstance(app)
+        val service = connectAccessibilityService()
+        val running = ReflectionHelpers.getStaticField<MutableStateFlow<Boolean>>(BlockerService::class.java, "mutableRunning")
+        running.value = true
+        fun switchApps() {
+            runBlocking {
+                repo.update {
+                    AppState(modes = listOf(mode(id = "m1", apps = listOf("com.social"))), activeModes = setOf("m1"),
+                        timedModeDeactivations = mapOf("m1" to System.currentTimeMillis() - 1_000))
+                }
+            }
+            setDetectorState("lastHealAt", -15_000L)
+            service.get().onAccessibilityEvent(windowEvent(1, "example.home"))
+            assertEquals("not during the switch", setOf("m1"), repo.current.activeModes)
+        }
+        try {
+            switchApps()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+            assertEquals("the cover can take a while", setOf("m1"), repo.current.activeModes)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            assertEquals(emptySet<String>(), repo.current.activeModes)
+
+            switchApps()
+            service.destroy()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            assertEquals("the service has gone", setOf("m1"), repo.current.activeModes)
+        } finally { running.value = false }
     }
 
     @Test fun `reconnecting with nothing active does not start the blocker`() {

@@ -309,7 +309,8 @@ events either way.
 The notification shade, and the power menu since Android 9, fill the screen and can be
 see-through. Nothing tells where, and no cover of ours may lie over them. So an ordinary overlay
 in the last list's place takes over, which Android puts above every app and below both. It takes
-no touches, says nothing and goes with the same signs as above. While it is up, usage events are
+no touches, says nothing and goes with the same signs as above. From Android 12 on a tap on another
+app is still lost while it is up, because Android lets none through another app's opaque overlay. While it is up, usage events are
 asked every 200 ms. Behind the lock screen nothing is covered like this or asked.
 
 `WebPages` finds the websites of blocked apps. While a browser is in view and the

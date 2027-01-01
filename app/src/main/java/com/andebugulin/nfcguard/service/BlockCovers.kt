@@ -46,8 +46,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
 
     /**
      * @param belowSystem covers for what the notification shade or the power menu lets through. These are ordinary
-     *   overlays, which Android puts above every app and below both of them. They take no touch, so one that goes
-     *   late cannot catch a tap meant for the next app.
+     *   overlays, which Android puts above every app and below both of them. They take no touch. From Android 12 on
+     *   Android drops a tap that would go through one to another app, so one that goes late still costs that tap.
      * @param explain the cover of an app on its way out has been up for so long that it needs words.
      * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
      *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be

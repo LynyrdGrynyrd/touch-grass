@@ -330,6 +330,25 @@ class WebPagesTest {
         assertEquals("behind the notification shade too", belowBar.toSet(), covered())
     }
 
+    @Config(sdk = [34], shadows = [WindowEnforcerTest.WindowsWithCards::class, WindowEnforcerTest.HardwareBitmap::class])
+    @Test fun `only a web app gets a cover inside its window, a browser never does`() {
+        val cards = Shadow.extract<WindowEnforcerTest.WindowsWithCards>(service.get())
+        shows("instagram.com")
+        look()
+        settle()
+        look()
+        assertEquals(belowBar.toSet(), covered())
+        assertTrue("another tab can be allowed", cards.attached.isEmpty())
+
+        enforcer.observed(5, webApp, "$webApp.SplashActivity")
+        look(openWindow(5, screen))
+        enforcer.observed(6, browser, webAppActivity)
+        look(openWindow(6, screen))
+        assertEquals(setOf(5, 6), cards.inside())
+        look(openWindow(1, screen))
+        assertEquals(setOf(5, 6), cards.inside())
+    }
+
     @Test fun `a web app that opens its page stays covered below a window that takes every touch`() {
         enforcer.observed(5, webApp, "$webApp.SplashActivity")
         look(openWindow(5, screen))

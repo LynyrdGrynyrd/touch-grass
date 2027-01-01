@@ -11,12 +11,14 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.Region
+import android.hardware.HardwareBuffer
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Looper
 import android.os.Process
 import android.os.Build
 import android.os.SystemClock
+import android.view.SurfaceControl
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -56,8 +58,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.RealObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowAccessibilityWindowInfo
+import org.robolectric.shadows.ShadowNativeBitmap
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowWindowManagerImpl
@@ -1393,6 +1398,90 @@ class WindowEnforcerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         }
         assertEquals(0, homes())
+    }
+
+    /** Takes down which cover went into which window. Android removes one by its surface, which is then no longer valid. */
+    @Implements(AccessibilityService::class)
+    class WindowsWithCards : ShadowAccessibilityService() {
+        val attached = mutableListOf<Pair<Int, SurfaceControl>>()
+        fun inside() = attached.filter { it.second.isValid }.mapTo(HashSet()) { it.first }
+
+        @Implementation(minSdk = 34) protected fun attachAccessibilityOverlayToWindow(window: Int, surface: SurfaceControl) {
+            attached += window to surface
+        }
+    }
+
+    /** Robolectric has no bitmaps of this kind. */
+    @Implements(Bitmap::class)
+    class HardwareBitmap : ShadowNativeBitmap() {
+        @RealObject private lateinit var bitmap: Bitmap
+        @Implementation protected fun copy(config: Bitmap.Config, mutable: Boolean) = bitmap
+        @Implementation(minSdk = 31) protected fun getHardwareBuffer() =
+            HardwareBuffer.create(bitmap.width, bitmap.height, HardwareBuffer.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+    }
+
+    private val cards get() = Shadow.extract<WindowsWithCards>(service.get())
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `a blocked app keeps a cover inside its window where the list no longer has it`() {
+        opened(1, social)
+        opened(2, notes)
+        look(openWindow(2, screen, focused = true))
+        assertTrue(cards.attached.isEmpty())
+
+        look(openWindow(1, top, focused = true), openWindow(2, bottom))
+        assertEquals("only the blocked app", setOf(1), cards.inside())
+        look()
+        assertEquals("in Recents", setOf(1), cards.inside())
+        look(openWindow(99, screen, focused = true))
+        assertEquals("over the home screen", setOf(1), cards.inside())
+
+        visiting = social
+        look(openWindow(99, screen, focused = true))
+        assertTrue("no longer blocked", cards.inside().isEmpty())
+        visiting = null
+        look(openWindow(1, screen, focused = true))
+        assertEquals(setOf(1), cards.inside())
+        enforcer.clear()
+        assertTrue("focus has ended, or the screen is off", cards.inside().isEmpty())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `the cover inside a window is put there again only while the window can be new`() {
+        fun timesPut(vararg windows: AccessibilityWindowInfo) = cards.attached.size.let { before ->
+            look(*windows)
+            cards.attached.size - before
+        }
+        val blocked = openWindow(1, screen, focused = true)
+        opened(1, social)
+        assertEquals(1, timesPut(openWindow(1, Rect(100, 200, 300, 600), focused = true)))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(900))
+        assertEquals("Android 14 does not tell whether the first time worked", 1, timesPut(blocked))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertEquals(0, timesPut(blocked))
+        assertEquals("it is larger than any screen, and Android cuts it", 0, timesPut(openWindow(1, Rect(0, 0, 800, 400), focused = true)))
+        assertEquals(0, timesPut(openWindow(99, screen, focused = true)))
+        assertEquals("the window can have a new surface", 1, timesPut(blocked))
+        assertEquals("always the same cover", 1, cards.attached.map { it.second }.toSet().size)
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `covers inside windows that never come back are not kept for ever`() {
+        for (id in 1..12) {
+            opened(id, social)
+            look(openWindow(id, screen, focused = true))
+        }
+        look(openWindow(99, screen, focused = true))
+        assertEquals("the last eight", (5..12).toSet(), cards.inside())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `behind the shade a blocked app with a cover inside its window has the one below the shade too`() {
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        look(fillsTheScreen())
+        assertEquals(setOf(1), cards.inside())
+        assertEquals("it can start again behind the shade, as a window without a cover", screen, belowSystem().single().bounds())
     }
 
     /** Up to Android 10 the shade is the status bar, grown. Half open or not, it takes every touch. */

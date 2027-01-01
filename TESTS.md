@@ -327,6 +327,12 @@ any version, so there only the covers around the dialog stay. From Android 12 on
 app is still lost while it is up, because Android lets none through another app's opaque overlay. While it is up, usage events are
 asked every 200 ms. Behind the lock screen nothing is covered like this or asked.
 
+In Recents the window list can no longer have an app whose live card is still drawn. So from Android 14 on a
+blocked app also gets a plain cover inside its own window, which goes wherever Android draws that window. It is larger than
+any screen, and Android cuts it to the window. It takes no touches, and stays there until the app is no longer
+blocked. Android 14 does not tell whether it was put there, and a stopped app gets a new surface. So it is put there again
+during the first second after the window comes into the list.
+
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
@@ -384,6 +390,9 @@ Known limits:
   screen and hides every app from the list, nothing below it is blocked. It is asked ten times
   within a second and then every 5 seconds. Any window that opens while focus is on says so
   itself, so this concerns only one that was already open when accessibility connected.
+- **In Recents an app's live card can stay uncovered.** That is so up to Android 13, for a blocked website, and when
+  the app starts again while the card is up, for example for the dark theme. It can only be seen, not used. On
+  Android 14, when our process dies, the cover inside the app's window stays until that app has stopped, even if focus ends.
 - **After two quick kills, blocking can be off for about 10 seconds.** Android then waits 30
   minutes before it restarts the service, and drops our broadcasts, the 15-minute check
   included. So for the first 2.5 minutes an alarm that starts the service itself is kept 5 to

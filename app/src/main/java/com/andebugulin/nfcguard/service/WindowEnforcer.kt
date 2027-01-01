@@ -74,6 +74,7 @@ internal class WindowEnforcer(
     private val covers = BlockCovers(service, requestCheck)
     /** The first cover has been up, or [BlockCovers.warmUp] has done its part. */
     private var warm = false
+    private val cards = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) CardCovers(service) else null
     /** Remembers the last HOME, whoever sent it. */
     val home = ForceCloseEnforcer(service)
     private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
@@ -408,6 +409,13 @@ internal class WindowEnforcer(
         if (next.isNotEmpty()) warm = true
         // Not in this look: whoever started focus waits for it.
         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
+            blocked = plan.covers.filter { it.host == null }.mapTo(HashSet()) { it.window },
+            isNew = { it !in known },
+            keep = { id ->
+                owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
+            }
+        )
         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
         // in its last place, an allowed app can have come since. So usage events have to name it first.
         val covered = complete && plan.home?.let { home ->
@@ -561,6 +569,7 @@ internal class WindowEnforcer(
         quiet = null
         pages.clear()
         if (forgetHome) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.clear()
             home.forget()
             if (playing != null) service.getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playback)
             playing = null

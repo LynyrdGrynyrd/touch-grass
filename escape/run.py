@@ -2272,6 +2272,7 @@ RECENTS_AFTER = 600, 100, 300, 5_000
 BUTTON = "The button's place is read before each try. Only what Android's own lock screen opens counts."
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
+ENOUGH = 3  # Controls with the same delay that it takes to say when Recents came into sight.
 TAKEN_BACK = (f"The swipe for Recents came {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and was taken back "
               "before the finger let go.")
 UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
@@ -2312,9 +2313,9 @@ ROUTES = {
     "busy_blocked": Route(busy_blocked, own_state=True, note=BUSY),
     "busy_allowed": Route(busy_allowed, own_state=True, stays=True, note=BUSY),
     "recents_return": Route(recents_return),
-    "recents_live": Route(recents_live("button"), touch=False, spread=3, note=LIVE),
-    "recents_live_gesture": Route(recents_live("swipe"), touch=False, spread=3, note=LIVE),
-    "recents_taken_back": Route(recents_live("back"), touch=False, spread=3, note=TAKEN_BACK),
+    "recents_live": Route(recents_live("button"), touch=False, spread=1, note=LIVE),
+    "recents_live_gesture": Route(recents_live("swipe"), touch=False, spread=1, note=LIVE),
+    "recents_taken_back": Route(recents_live("back"), touch=False, spread=1, note=TAKEN_BACK),
     "notification": Route(notification),
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
@@ -2506,16 +2507,20 @@ class Rig:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
             self.device.others |= timeline.fills
             # Android takes longer to show Recents while the app is still starting, so each delay has times of its own.
-            self.recents.setdefault(key, {})[timeline.under.get("recents", {}).get("after_ms", 0)] = timeline.comes_in(BLOCKED)
+            delay = timeline.under.get("recents", {}).get("after_ms", 0)
+            self.recents.setdefault(key, {}).setdefault(delay, []).append(timeline.comes_in(BLOCKED))
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
         free = places and {state: cells | timeline.nothing for state, cells in places.items()}
-        came, delay = self.recents.get(key, {0: (0, 0)}), timeline.under.get("recents", {}).get("after_ms", 0)
-        full, shown = came[min(came, key=lambda after: abs(after - delay))]
+        came, delay = self.recents.get(key, {0: [(0, 0)]}), timeline.under.get("recents", {}).get("after_ms", 0)
+        controls = came[min(came, key=lambda after: abs(after - delay))]
+        full, shown = min(full for full, _ in controls), max((shown for _, shown in controls if shown is not None), default=None)
         run["hidden_ms"], run["hidden_upper_ms"], run["hidden_raw_ms"], run["hidden_with_nothing_ms"] = (
             tried.hidden(BLOCKED, space, TG, leaves, since) if places else None
             for tried, space, since in ((timeline, free, shown), (timeline, free, full), (timeline.raw(), free, shown),
                                         (timeline, places, shown)))
+        if places and list(timeline.asked_for_recents(BLOCKED)):
+            run["recents_start"] = {"hidden_from_pause_ms": timeline.hidden(BLOCKED, free, TG, leaves, 0), "controls": len(controls)}
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
                 if app == BLOCKED and (route.before or timeline.start <= at) and at < timeline.end}
@@ -2812,6 +2817,13 @@ def verdict(route, control, runs):
                          for key in ("paused_ms", "stopped_ms")) for run in runs) + ".")
         notes.append("Recents was open 3 s later, with focus off and then by run: "
                      + ", ".join("yes" if run["recents"]["open"] else "no" for run in [control, *runs]) + ".")
+    early = [run["recents_start"] for run in runs if "recents_start" in run
+             and run["recents_start"]["hidden_from_pause_ms"] - control["hidden_ms"] > LIMIT_MS]
+    if early:
+        notes.append("Counted from when the app paused, or from the press if it never did, our cover hid something for up to "
+                     f"{max(start['hidden_from_pause_ms'] for start in early)} ms. With focus off Recents wasn't in sight yet at "
+                     f"first. To count from there takes {ENOUGH} controls with the same delay, and there "
+                     f"were {min(start['controls'] for start in early)}.")
     if any(run["hidden_upper_ms"] > run["hidden_ms"] for run in runs):
         notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
                      + ", ".join(f"{run['hidden_ms']} to {run['hidden_upper_ms']} ms" for run in runs) + ".")
@@ -2860,6 +2872,8 @@ def verdict(route, control, runs):
         status = "unclear"  # The upper bound rests on the trace.
     elif any(run["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
         status = "unclear"  # Nothing shows that the cover was still over the app alone.
+    elif any(start["controls"] < ENOUGH for start in early):
+        status = "unclear"  # A failure doesn't become a pass on the word of one or two controls.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"
     else:

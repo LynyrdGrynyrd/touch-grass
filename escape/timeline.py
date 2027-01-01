@@ -492,12 +492,13 @@ class Timeline:
         return min((full for full, _ in came), default=0), max((shown for _, shown in came if shown), default=None)
 
     def recents_in_front(self, app, states, since):
-        """The states of the app, but not a card yet until the app pauses after Recents was asked for. Where Android lets it
-        run on there, until Recents came into sight with focus off, which is this long after it was asked for, or None."""
+        """The states of the app, but not a card yet until Recents came into sight with focus off, which is this long after it was
+        asked for, or None if that isn't known. Nor before the app pauses. Some Android versions let it run on in its card."""
         pauses = [at for name, event, at in self.log if (name, event) == (app, "pause")]
         for asked, _ in self.asked_for_recents(app):
             ended = min((at for at, state in states if at > asked and state != "card"), default=self.end)
-            begin = min([at for at in pauses if asked <= at < ended] or [ended if since is None else asked + since, ended])
+            paused = next((at for at in pauses if asked <= at < ended), asked)
+            begin = ended if since is None else min(max(paused, asked + since), ended)
             states = ([(at, "whole" if asked <= at < begin and state == "card" else state) for at, state in states]
                       + ([(begin, "card")] if begin < ended and value_at(states, begin) == "card" else []))
             states.sort(key=lambda change: change[0])

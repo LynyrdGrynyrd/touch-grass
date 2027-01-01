@@ -341,8 +341,9 @@ class TimelineTest(unittest.TestCase):
         hidden = lambda run, since: run.hidden(APP, places, "own", recents=since)
         # Android lets the app run on in its card, so only the control says since when the cover has been in the way.
         self.assertEqual([hidden(play("", *ours), since) for since in (600, 300, 0, None)], [700, 1000, 1300, 0])
-        # Where the app pauses, its own log says it.
-        self.assertEqual([hidden(play(f"{APP} pause 2500\n", *ours), since) for since in (600, 0, None)], [400, 400, 400])
+        # It pauses long before Recents shows, or only after it.
+        self.assertEqual([hidden(play(f"{APP} pause 1700\n", *ours), since) for since in (600, 0, None)], [700, 1200, 0])
+        self.assertEqual([hidden(play(f"{APP} pause 2500\n", *ours), since) for since in (600, 0, None)], [400, 400, 0])
         # A cover that is only over the card hides nothing else.
         self.assertEqual(hidden(play("", (1500, full, none, 0), (2150, card, none, 80)), 600), 0)
 
@@ -415,8 +416,9 @@ class TimelineTest(unittest.TestCase):
             device.put_back()
 
     def test_recents_only_counts_as_held_if_it_stayed_open(self):
-        def made(*shares, hid=(0, 0), opened=True):
+        def made(*shares, hid=(0, 0), opened=True, paused=0, controls=1):
             return run(*shares).blocked(APP) | {
+                "recents_start": {"hidden_from_pause_ms": paused, "controls": controls},
                 "hidden_ms": hid[0], "hidden_upper_ms": hid[1], "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
                 "service": [True], "recents": {"open": opened, "as_meant": opened, "paused_ms": None, "stopped_ms": None}}
         status = lambda *runs, control=made(*[900] * 100): verdict(ROUTES["recents_live"], control, runs)["status"]
@@ -427,6 +429,12 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(status(made(*[900] * 20, opened=False)), "escaped")
         self.assertEqual([status(made(0, 0, hid=hid)) for hid in ((501, 900), (173, 658), (173, 490))],
                          ["broke_allowed", "unclear", "held"])
+        # It only holds because Recents came into sight later than the app paused. That takes more than two controls.
+        late = lambda **more: made(0, 0, hid=(387, 489), **more)
+        self.assertEqual([status(made(0, 0), late(paused=576, controls=controls)) for controls in (1, 2, 3)],
+                         ["unclear", "unclear", "held"])
+        self.assertEqual(status(late(paused=500)), "held")
+        self.assertEqual(status(made(0, 0, hid=(501, 501), paused=700, controls=3)), "broke_allowed")
 
     def test_android_says_whether_recents_is_open(self):
         listed = ("WINDOW MANAGER WINDOWS\n  Window #0 Window{{5a u0 com.app/com.app.Screen}}:\n    isVisible=true\n"

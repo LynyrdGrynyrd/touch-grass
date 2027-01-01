@@ -674,7 +674,9 @@ def system_dialog(rig, name):
     device, under = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
     # Android looks at the first of these only when its configuration changes, such as the font size.
     device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1; "
-              "settings put system font_scale 1.01")
+              "settings put system font_scale 1.01; "
+              # Since Android 12 an app gets one such dialog in 2 minutes.
+              "settings put global activity_manager_constants min_crash_interval=1")
     try:
         device.start(OTHER)
         time.sleep(1.5)
@@ -686,7 +688,7 @@ def system_dialog(rig, name):
             "wait 4000"])
     finally:
         device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
-                  "settings put system font_scale 1.0")
+                  "settings put system font_scale 1.0; settings delete global activity_manager_constants")
         # Android also forgets the crash then. After a second one it wouldn't show the dialog again.
         device.sh(f"am force-stop {OTHER}")
         if device.crash_dialog():
@@ -856,7 +858,9 @@ def bubble(rig, name):
 def over_lock_screen(rig, name):
     """An app that shows above the lock screen, as a video or call app may."""
     with pin(rig.device):
-        return rig.device.probe(name, 13_000, ["taps off", *LOCK, "taps on", "mark", OPEN_LOCKED], after=[])
+        return rig.device.probe(name, 13_000, [
+            # A tap on the lock screen itself asks for the PIN, above the app.
+            "taps off", *LOCK, "mark", OPEN_LOCKED, f"comes {BLOCKED} 3000", "taps on"], after=[])
 
 
 @contextmanager

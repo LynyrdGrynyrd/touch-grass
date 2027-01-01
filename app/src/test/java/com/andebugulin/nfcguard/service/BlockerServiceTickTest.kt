@@ -1095,6 +1095,7 @@ class BlockerServiceTickTest {
             assertFalse("it was used last, but it has left", sentHome())
         }
 
+        bound.onAccessibilityEvent(windowEvent(901, launcher))
         usageEvents(launcher)
         tick(service)
         usageEvents(blocked)

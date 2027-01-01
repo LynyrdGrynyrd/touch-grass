@@ -259,6 +259,7 @@ class WindowEnforcerTest {
         assertEquals(0, homesAfter())
         audio.mode = AudioManager.MODE_NORMAL
         assertEquals("the app goes on to its next window", 1, homesAfter(window = openWindow(5, screen, focused = true)) { opened(5, social) })
+        assertEquals("our own card comes up", 1, homesAfter { opened(6, app.packageName) })
         assertEquals("the list is missing for a moment", 1, homesAfter { look() })
         opened(90, "com.android.systemui")
         assertEquals("the list has no app for a moment", 0, homesAfter(emptyList()) { look(system(90, statusBar)) })
@@ -715,6 +716,20 @@ class WindowEnforcerTest {
         audio.mode = AudioManager.MODE_IN_CALL
         opened(52, "com.android.incallui")
         assertTrue("during a call every window of it counts", covers().isEmpty())
+
+        // Android reports the call first and lists its window 450 ms after it has opened.
+        dialogThenDial()
+        opened(53, "com.android.incallui")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        enforcer.callStarts()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(350))
+        look(*split)
+        assertTrue("its own window is known and has yet to come", covers().isEmpty())
+
+        dialogThenDial()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(7))
+        opened(54, "com.android.incallui")
+        assertTrue("the last time was 10 seconds ago", covers().isEmpty())
         assertEquals(0, homes())
     }
 

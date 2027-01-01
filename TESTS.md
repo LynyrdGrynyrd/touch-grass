@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 42 | live windows from accessibility: covers, Home, retries, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 46 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
@@ -242,6 +242,9 @@ The blocking screen, the covers and the card are drawn without Android's render 
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
 the meadow itself and rests after each frame, so a slow phone shows fewer of them. After three
 frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
+
+A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
+too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
 
 In split screen nothing goes Home. Each blocked half is covered, and the divider and
 the navigation bar stay free, so either one still ends it.

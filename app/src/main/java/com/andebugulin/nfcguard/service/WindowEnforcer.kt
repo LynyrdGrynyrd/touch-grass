@@ -16,6 +16,7 @@ import androidx.core.util.valueIterator
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.ScreenWindow
+import com.andebugulin.nfcguard.WindowPlan
 import com.andebugulin.nfcguard.WindowPlanner
 import com.andebugulin.nfcguard.data.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -110,8 +111,23 @@ internal class WindowEnforcer(
     }
     private val outOfFocus = HashMap<Int, OutOfFocus>()
 
-    fun observed(window: Int, app: String, activity: String?) {
+    /** A phone app said that it opened a window. */
+    private class Call(val window: Int, val at: Long) {
+        var inFront = false
+    }
+    private var call: Call? = null
+    private var dialers = emptySet<String>()
+    private var lastList = emptyList<AccessibilityWindowInfo>()
+
+    /** @param at when it happened, on the clock that stops in deep sleep. The main thread may hear of it much later. */
+    fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
         owners[window] = pages.ownerOf(app, activity, known = owners[window])
+        val age = SystemClock.uptimeMillis() - at
+        // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
+        if ((app in BlockDecider.CALL_APPS || app in dialers) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
+            call = Call(window, SystemClock.elapsedRealtime() - age)
+            covers.clear()
+        }
     }
 
     fun contentChanged(window: Int) = pages.contentChanged(window)
@@ -131,6 +147,8 @@ internal class WindowEnforcer(
         reason: (app: String) -> BlockReason?
     ): Look? {
         val listed = read()
+        lastList = listed
+        dialers = phone.dialers
         if (listed.isEmpty()) {
             clear()
             return null
@@ -145,7 +163,11 @@ internal class WindowEnforcer(
         for (id in outOfFocus.keys + hidingTheFocus) {
             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
         }
-        val left = outOfFocus.filterValues { it.left }.keys
+        val opening = call?.takeIf { now - it.at < CALL_WAIT_MS }
+        val callInFront = opening != null && listed.any { it.id == opening.window && it.isFocused }
+        if (callInFront) opening?.inFront = true
+        val callFirst = opening != null && !opening.inFront
+        val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
         val noApp = seen.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
         val hidden = noApp && WindowPlanner.isHidden(seen, screen(), exempt)
         val couldBeSeen = noApp && !locked && !hidden
@@ -171,8 +193,8 @@ internal class WindowEnforcer(
         val inView = apps.filter { it.id !in left }
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-        fun plan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen(), phone.launchers, phone.essential,
-            phone.dialers, phone.chosen, visit, locked, stay, sites, left)
+        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else WindowPlanner.plan(windows, rule, screen(),
+            phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left)
         var plan = plan()
         val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
         shared.keys.retainAll(windows.mapTo(HashSet()) { it.id })
@@ -213,6 +235,7 @@ internal class WindowEnforcer(
             home.settling().takeIf { sent != null },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             unsettled.values.minOfOrNull { it + SHARED_WAIT_MS - now }.takeIf { waiting },
+            opening?.takeIf { callFirst }?.let { it.at + CALL_WAIT_MS - now },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
             noAppSince?.let {
                 if (!askUsage) it + NO_APP_WAIT_MS - now else if (inFront == null) 0L else NO_APP_WAIT_MS
@@ -384,6 +407,7 @@ internal class WindowEnforcer(
         /** Longer than apps take to open or close. */
         const val OUT_OF_FOCUS_MS = 500L
         const val SHARED_WAIT_MS = 500L
+        const val CALL_WAIT_MS = 500L
         const val MAX_HOME_TRIES = 3
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events

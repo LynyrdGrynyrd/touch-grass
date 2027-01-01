@@ -86,7 +86,9 @@ class ForegroundDetectorService : AccessibilityService() {
             return
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.let { enforcer?.observed(event.windowId, it.toString(), event.className?.toString()) }
+            event.packageName?.let {
+                enforcer?.observed(event.windowId, it.toString(), event.className?.toString(), event.eventTime)
+            }
             healIfDue(SystemClock.elapsedRealtime())
         }
         onWindowsChanged?.invoke()

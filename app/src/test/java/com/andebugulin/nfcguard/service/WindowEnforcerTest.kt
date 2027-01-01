@@ -69,6 +69,7 @@ class WindowEnforcerTest {
     private var visiting: String? = null
     private var inView: Set<String>? = null
     private var chosen = emptySet<String>()
+    private var dialers = emptySet<String>()
     private var checks = 0
 
     @Before fun setUp() {
@@ -93,7 +94,7 @@ class WindowEnforcerTest {
         inFront: List<String>? = null
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
-        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked, inFront,
+        return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), dialers, chosen), locked, inFront,
             visiting = { inView = it; visiting }, reason = { null })
     }
 
@@ -509,6 +510,65 @@ class WindowEnforcerTest {
         assertEquals(listOf(lower), shown(upper = 2))
         assertEquals("nowhere near it", listOf(lower), shown(upper = 2, system(91, call)))
         assertEquals(0, homes())
+    }
+
+    /** On Android 14 the list can be 450 ms behind, and a call may not wait that long. */
+    @Test fun `a phone app that opens takes the cover down before the list has it, on the lock screen too`() {
+        dialers = setOf("example.phone")
+        var id = 10
+        for (phone in listOf("com.android.phone", "com.android.incallui", "example.phone")) for (locked in listOf(false, true)) {
+            val blocked = id++
+            val call = id++
+            opened(blocked, social)
+            look(openWindow(blocked, screen, focused = true), locked = locked)
+            assertEquals(1, covers().size)
+            val homes = homes()
+
+            opened(call, phone)
+            assertTrue("at once, without a look", covers().isEmpty())
+            repeat(4) {
+                // The list still has the blocked app in front.
+                val look = requireNotNull(look(openWindow(blocked, screen, focused = true), locked = locked))
+                assertTrue(covers().isEmpty())
+                assertTrue("no card over a call", look.otherApp && look.blocked.isEmpty() && look.nextLook <= 500)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            }
+            look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
+            assertTrue("the blocked app is only sliding away above it", covers().isEmpty())
+            assertEquals("HOME would close the call", homes, homes())
+
+            look(openWindow(blocked, screen, focused = true), locked = locked)
+            assertEquals("back to the blocked app", 1, covers().size)
+            enforcer.clear()
+        }
+    }
+
+    @Test fun `a phone app that never comes to the front holds the cover off for half a second at most`() {
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        opened(2, "com.android.phone")
+        assertEquals(500, requireNotNull(look(openWindow(1, screen, focused = true))).nextLook)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        assertEquals(listOf(social), requireNotNull(look(openWindow(1, screen, focused = true))).blocked)
+        assertEquals(1, covers().size)
+
+        // Our main thread was busy, and the person has left the phone app again meanwhile.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        val late = windowEvent(3, "com.android.phone")
+        ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+        service.get().onAccessibilityEvent(late)
+        assertEquals(1, covers().size)
+        look(openWindow(1, screen, focused = true))
+        assertEquals(1, covers().size)
+
+        // Its window next to the blocked one reports something, such as a new number on the keypad.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        look(*split)
+        opened(2, "com.android.phone")
+        assertEquals(listOf(bottom), covers().map { it.bounds() })
+        look(*split)
+        assertEquals(listOf(bottom), covers().map { it.bounds() })
     }
 
     @Test fun `over the lock screen a listed app is covered and Home is left alone`() {

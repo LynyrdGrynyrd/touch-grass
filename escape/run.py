@@ -1431,6 +1431,7 @@ GROUPS = {
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
+    "popup": ["popup"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
     "busy_blocked": ["busy_blocked"],

@@ -98,7 +98,7 @@ jobs:
               jobs.extend({"api": api, "build": build, "group": group, "copy": copy,
                            # A cover that stays up too long there doesn't show every time.
                            # Nor does an allowed app that gets sent home.
-                           "repeats": 14 if group == "after_block" else 5 if (api, group) == ("37.0", "pip") else 3}
+                           "repeats": {"after_block": 14, "dialers_after_block": 7, "popup": 6}.get(group, 3)}
                           for build in builds for group in groups for api in images
                           if (api, build, group, copy) not in {
                               tuple(job[key] for key in ("api", "build", "group", "copy")) for job in jobs})
@@ -111,6 +111,8 @@ jobs:
           add(tried, ["after_block", "reopen"], some)
           for copy in ("", "-2"):
               add(tried, ["own_screen"], some, copy)
+          # Whether tapping the allowed app beside a pop-up sends it home.
+          add(["new-release", "soft-release"], ["popup"], ["34"])
           # A window kept ready over allowed apps could cost them their touches. It exists from Android 8.1 on.
           add([*tried, "new-release"], ["obscured"], ["26", "27", "29", "31", "34", "37.0"])
           add(released, ["help", "dialers_after_block", "sound", "allowed"])

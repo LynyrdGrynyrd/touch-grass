@@ -24,6 +24,7 @@ The [escape rig](.github/workflows/escape.yml) times how long a blocked app stay
 - `broke_allowed` means that the time held but an allowed app didn't stay usable, or a cover stayed up after the blocked app had gone, or a cover hid something else, such as that dialog, for over 500 ms. The rig knows where the blocked app sat from the run with focus off, and when it was open from the app's own log.
 - Nobody can use an app behind the navigation bar, so what shows there doesn't count. A separate column has the time with that strip included.
 - For calls, emergency calls and other things nobody may lose, `broke_allowed` also means that one didn't open, didn't stay, took no touches, or lay under a cover for over 500 ms. Two columns have the details of every run. The rig only dials and answers made-up numbers.
+- Something opened right after a block can lose the front to Touch Grass's HOME. Android logs each HOME, so two columns count the losses to the first one and to a later one apart. The `front` list in the JSON has the times.
 - `not_measured` means that the emulator can't show this, for example because its power key opens no menu.
 - `not_offered` means that this version of Android doesn't have what the route needs.
 - `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker.

@@ -3,7 +3,7 @@
 from bisect import bisect_left, bisect_right
 from copy import copy
 from functools import reduce
-from operator import or_
+from operator import and_, or_
 import re
 from statistics import median
 
@@ -221,6 +221,13 @@ class Timeline:
 
     def events(self, app, event):
         return [t for a, e, t in self.log if a == app and e == event and self.start <= t <= self.end]
+
+    def lost_focus(self, app, start, end):
+        """This time up to when the app got the focus back, if something else had it for most of that. None if the app kept it."""
+        changes = [(t, event) for a, event, t in self.log if a == app and event in ("focus", "unfocus")]
+        within = [(start, value_at(changes, start)), *((t, event) for t, event in changes if start < t < end), (end, None)]
+        lost = [(t, after) for (t, event), (after, _) in zip(within, within[1:]) if event != "focus"]
+        return next(((start, after) for t, after in lost if (after - t) * 2 > end - start), None)
 
     def _after(self, index):
         return self.frames[index + 1].stamp if index + 1 < len(self.frames) else self.last
@@ -719,6 +726,29 @@ class Timeline:
     def seen_at(self, at):
         """The cells that showed the blocked app at this moment."""
         return value_at([(t, blocked) for t, _, blocked in self.cells], at) or 0
+
+    def behind_shade(self, app, box, before, pulls):
+        """With focus off: the cells the app had before the shade came down over it, those that show it through the open shade, and
+        for each pull how long it was still seen elsewhere in this box. None for a pull that Android ignored."""
+        through, gone = self.seen_at(pulls[0][1]), []
+        for start, end in pulls:
+            seen = self._fills([(at, blocked & ~through) for at, _, blocked in self.cells], box, start, end, 10)
+            gone.append(self.lost_focus(app, start, end) and (seen[0][1] - start if seen and seen[0][0] == start else 0))
+        return self.seen_at(before), through, gone
+
+    def over_shade(self, app, box, pulls, controls):
+        """The longest time a cover hid this box of the open shade: as it counts, and all of it from the pull on.
+
+        Until the app is gone there with focus off, a cover in its place hides nothing. The earliest control says when that is."""
+        place, through = (reduce(and_, cells) for cells in list(zip(*controls))[:2])
+        hid, whole = [], []
+        for (start, end), *gone in zip(pulls, *(gone for *_, gone in controls)):
+            if (shade := self.lost_focus(app, start, end)) is None:
+                continue
+            slid = min(shade[1], start + min((ms for ms in gone if ms is not None), default=0))
+            whole += self.covers(box, *shade, 10, through)
+            hid += joined(self.covers(box, start, slid, 10, place | through) + self.covers(box, slid, shade[1], 10, through))
+        return longest(hid), longest(whole)
 
     def covered(self, *stretch):
         return longest(self.covers(*stretch))

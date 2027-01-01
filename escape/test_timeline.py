@@ -45,6 +45,44 @@ class TimelineTest(unittest.TestCase):
         quiet = run(0, 0, extra="F 1400,1405,1,0,-1,0,0,0").blocked(APP)
         self.assertEqual((quiet["longest_ms"], quiet["longest_upper_ms"]), (0, 0))
 
+    def test_a_shade_android_did_not_open_leaves_the_app_its_focus(self):
+        """Times from real recordings: the first pull opened it, the second right after closing it didn't."""
+        times = Timeline("X 1000 mark", "\n".join(f"{APP} {event} {at}" for at, event in (
+            (1_100, "focus"), (5_200, "unfocus"), (9_100, "focus"), (17_200, "unfocus"))))
+        self.assertEqual([times.lost_focus(APP, *span) for span in ((5_000, 9_000), (9_050, 13_000), (17_000, 19_000))],
+                         [(5_000, 9_000), None, (17_000, 19_000)])
+
+    def test_a_cover_in_the_apps_own_place_counts_from_when_the_shade_hid_the_app(self):
+        none, whole, top, bottom = "0" * 288, "f" * 288, "f" * 144 + "0" * 144, "0" * 144 + "f" * 144
+        box, pulls = (0, 0, 1000, 1000), [(1_000, 5_000), (6_000, 9_000)]
+        log = f"{APP} focus 500\n{APP} unfocus 1100\n{APP} focus 5200"  # The second pull was ignored.
+
+        def seen(*pictures):
+            return Timeline("X 0 mark\nX 9500 left\n" + "\n".join(f"M {at},{cover},{app}" for at, cover, app in pictures), log)
+        off = lambda place, gone: seen((0, none, place), (gone, none, none), (5_100, none, place)).behind_shade(APP, box, 900, pulls)
+        self.assertEqual(off(whole, 1_400), (int(whole, 16), 0, [400, None]))
+        over = lambda cover, until, *controls: seen((0, cover, none), (until, none, none), (5_100, cover, none)).over_shade(
+            APP, box, pulls, controls)
+        # The earliest control says when, and what it is from the pull on is kept.
+        self.assertEqual(over(whole, 1_700, off(whole, 1_600), off(whole, 1_400)), (300, 700))
+        self.assertEqual(over(whole, 1_400, off(whole, 1_600)), (0, 400))
+        # In split screen it's only the app's own half. Over the other one it counts from the pull.
+        self.assertEqual(over(whole, 1_700, off(top, 1_600)), (700, 700))
+        self.assertEqual(over(bottom, 1_700, off(top, 1_600)), (700, 700))
+        self.assertEqual(over(top, 1_700, off(top, 1_600)), (100, 700))
+
+    def test_a_shade_row_that_only_holds_by_the_later_start_takes_three_controls(self):
+        def made(shares, hid, from_pull, controls):
+            return run(*shares).blocked(APP) | {
+                "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "behind_ms": [0, None, 0], "dialog": {"hidden_ms": hid, "taken": True},
+                "shade_start": {"hidden_from_pull_ms": from_pull, "controls": controls}}
+        found = lambda *cover: verdict(ROUTES["shade_full"], made([900] * 100, 0, 0, 1), [made([0, 0], *cover)])
+        self.assertEqual([found(351, 603, controls)["status"] for controls in (1, 2, 3)], ["unclear", "unclear", "held"])
+        self.assertEqual([found(351, 500, 1)["status"], found(501, 700, 3)["status"]], ["held", "broke_allowed"])
+        self.assertIn("up to 603 ms", found(351, 603, 3)["note"])
+        self.assertIn("0/shut/0", found(351, 603, 3)["note"])
+
     def test_a_sliver_is_not_showing(self):
         self.assertEqual(run(0, 19, 19, 0).blocked(APP)["longest_upper_ms"], 0)
 

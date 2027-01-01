@@ -1710,18 +1710,26 @@ def shade(beside, way):
                 pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
         finally:
             device.sh(f"am force-stop {OTHER}")
+        before = timeline.step(pull)
         # From when the command was through, to the next step. The shade slides in for some of that time.
-        open_for = [(after[0], end[0]) for (_, step), after, end in
-                    zip(timeline.steps, timeline.steps[1:], timeline.steps[2:]) if step == pull]
+        pulls = [(after[0], end[0]) for (_, step), after, end in
+                 zip(timeline.steps, timeline.steps[1:], timeline.steps[2:]) if step == pull]
+        # Android ignores a pull for the quick settings right after closing them, and then a cover belongs there.
+        open_for = [timeline.lost_focus(BLOCKED, *each) for each in pulls]
+        if open_for[0] is None:
+            raise RigError("The shade never opened")
+        controls = rig.spots.setdefault(("behind the shade", beside, way), [])
         if not rig.focused:
-            rig.spots["behind the shade", beside, way] = timeline.seen_at(open_for[0][1])
-        through, touched = rig.spots["behind the shade", beside, way], timeline.step(touch)
+            controls.append(timeline.behind_shade(BLOCKED, box, before, pulls))
+        hidden, from_pull = timeline.over_shade(BLOCKED, box, pulls, controls)
+        touched = timeline.step(touch)
         came = (any(at > touched for at in timeline.events(OTHER, "resume")) if way == "notifications" else
                 any(event == "resume" and touched < at < timeline.end and re.search("(?i)settings", screen)
                     for screen, event, at in device.screens()))
         timeline.under = {
-            "behind_ms": [timeline.longest_use(BLOCKED, *span) for span in open_for],
-            "dialog": {"hidden_ms": max(timeline.covered(box, *span, 10, through) for span in open_for),
+            "behind_ms": [each and timeline.longest_use(BLOCKED, *each) for each in open_for],
+            "shade_start": {"hidden_from_pull_ms": from_pull, "controls": len(controls)},
+            "dialog": {"hidden_ms": hidden,
                        "taken": None if nothing else came, "why": str(item) if nothing else None}}
         return timeline
     return play
@@ -2450,10 +2458,10 @@ ROUTES = {
     "power_menu_bottom": Route(power_menu(False), reach=True, spread=1, note="The blocked app is in the bottom half."),
     "power_menu_behind": Route(power_menu_behind(True), before=True),
     "power_menu_bottom_behind": Route(power_menu_behind(False), before=True, note="The blocked app is in the bottom half."),
-    "shade": Route(shade(False, "notifications"), note=SHADE),
-    "shade_full": Route(shade(False, "settings"), note=SHADE),
-    "shade_split": Route(shade(True, "notifications"), proof="windowed", opened="windowed", note=SHADE),
-    "shade_split_full": Route(shade(True, "settings"), proof="windowed", opened="windowed", note=SHADE),
+    "shade": Route(shade(False, "notifications"), spread=1, note=SHADE),
+    "shade_full": Route(shade(False, "settings"), spread=1, note=SHADE),
+    "shade_split": Route(shade(True, "notifications"), proof="windowed", opened="windowed", spread=1, note=SHADE),
+    "shade_split_full": Route(shade(True, "settings"), proof="windowed", opened="windowed", spread=1, note=SHADE),
     "emergency_button": Route(emergency_button(False), reach=True, spread=1, note=BUTTON),
     "emergency_button_after_cover": Route(emergency_button(True), reach=True, spread=1, note=BUTTON),
     "emergency_dialer_over_app": Route(emergency_dialer_over_app, reach=True, spread=1),
@@ -2984,7 +2992,8 @@ def verdict(route, control, runs):
             notes.append(f"Whether it took a touch wasn't tried: {control['dialog']['why']}")
     if "behind_ms" in control:
         notes.append("Each time the shade was open the blocked app surely showed for this long behind it, with focus off and then by "
-                     "run: " + ", ".join("/".join(map(str, run["behind_ms"])) for run in [control, *runs]) + " ms.")
+                     "run, or it stayed shut because Android ignored the pull: " + ", ".join("/".join("shut" if ms is None else str(ms) for ms in run["behind_ms"])
+                                         for run in [control, *runs]) + " ms.")
     if "recents" in control:
         notes.append("After Recents was asked for, the app paused and stopped this soon, by run: " + ", ".join(
             " and ".join("never" if run["recents"][key] is None else f"{run['recents'][key]} ms"
@@ -2998,6 +3007,13 @@ def verdict(route, control, runs):
                      f"{max(start['hidden_from_pause_ms'] for start in early)} ms. With focus off Recents wasn't in sight yet at "
                      f"first. To count from there takes {ENOUGH} controls with the same delay, and there "
                      f"were {min(start['controls'] for start in early)}.")
+    slid = [run["shade_start"] for run in runs if "shade_start" in run
+            and run["shade_start"]["hidden_from_pull_ms"] > LIMIT_MS >= run["dialog"]["hidden_ms"]]
+    if slid:
+        notes.append("Counted from the pull, our cover was over the shade for up to "
+                     f"{max(start['hidden_from_pull_ms'] for start in slid)} ms. In the blocked app's own place it only counts from "
+                     "when the app was gone there with focus off, which was decided after the first results were in. That takes "
+                     f"{ENOUGH} controls, and there were {min(start['controls'] for start in slid)}.")
     if any(run["hidden_upper_ms"] > run["hidden_ms"] for run in runs):
         notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
                      + ", ".join(f"{run['hidden_ms']} to {run['hidden_upper_ms']} ms" for run in runs) + ".")
@@ -3055,7 +3071,7 @@ def verdict(route, control, runs):
         status = "unclear"  # The upper bound rests on the trace.
     elif any(run["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
         status = "unclear"  # Nothing shows that the cover was still over the app alone.
-    elif any(start["controls"] < ENOUGH for start in early):
+    elif any(start["controls"] < ENOUGH for start in early + slid):
         status = "unclear"  # A failure doesn't become a pass on the word of one or two controls.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"

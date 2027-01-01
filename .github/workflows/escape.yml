@@ -57,7 +57,13 @@ jobs:
           every, most, some = ["26", "29", "31", "34", "36", "37.0"], ["29", "34", "36", "37.0"], ["29", "34", "37.0"]
           new, old, main, a2, c = ("new-release", "old-release", "main-release", "a2-release", "c-release")
           # Results of the old build that an earlier run has already, with the same script. They don't change.
-          known = set()
+          known = {(api, "old-release", group) for group, images in (
+              ("popup", "29"),
+              ("reopen", "29 34 37.0"),
+              ("restart", "29 34 37.0"),
+              ("split", "29 34 37.0"),
+              ("website", "34"),
+          ) for api in images.split()}
           jobs = []
 
           def add(builds, groups, images, repeats=3, copy=""):
@@ -69,8 +75,11 @@ jobs:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
           # Once for each of the 40 moments in which something else opens. The goal is no loss in 40 tries.
-          add([c, a2, new, old], ["emergency_after_block", "dialer_after_block", "after_block"], most, 40)
-          add([c, a2, new, old], ["emergency_after_block"], most, 40, "-2")
+          after_block = ["emergency_after_block", "dialer_after_block", "after_block"]
+          add([c, a2, new, old], after_block, every[1:], 40)
+          add([c, a2, new, old], ["emergency_after_block"], every[1:], 40, "-2")
+          add([c, old], after_block, ["26"], 40)
+          add([c, old], ["emergency_after_block"], ["26"], 40, "-2")
           add([c, old], ["help allowed"], every)
           add([new, a2], ["help allowed"], some)
           # Popups need developer settings that change split screens, so they have their own job.
@@ -78,7 +87,7 @@ jobs:
                                  ("own_screen website", 6), ("return", 3), ("restart", 3), ("clock update", 3)):
               add([c, old], [group], every, repeats)
           for group, repeats in (("reopen from_home", 3), ("split pip", 3), ("popup chat_head", 6), ("own_screen", 6)):
-              add([new, a2], [group], some, repeats)
+              add([new], [group], some, repeats)
           # What it costs and what it brings that HOME may also come from a background thread.
           add([new, main], ["busy_allowed"], most)
           add(["new", "main"], ["busy_allowed"], some)
@@ -86,10 +95,10 @@ jobs:
           # The second one changes the phone app for good.
           add([c, a2, new], ["sound phone_dialogs"], some)
           add([old], ["sound"], some)
-          add(["all"], ["cost_left_open"], some)
+          add(["all"], ["cost_left_open"], ["34"])
           add(["all"], ["cost"], most)
           add([c], ["obscured dialogs"], every)
-          add([c, old], ["killed busy_blocked"], some)
+          add([c], ["killed busy_blocked"], some)
           add(["trace-c-release", "trace-a2-release", "trace-new-release"], ["emergency_after_block"], ["37.0"], 40)
           # Whether Android's core also goes down there without Touch Grass.
           add(["none"], ["reopen"], ["26"])

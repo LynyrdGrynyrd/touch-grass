@@ -2,7 +2,7 @@
 
 import unittest
 
-from run import ROUTES, Device, Node, button, reachable
+from run import ROUTES, Device, Node, button, reachable, telling, unasked
 from timeline import Timeline, longest, merged, taken_by
 
 APP = "blocked"
@@ -232,6 +232,18 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])
         self.assertEqual(timeline.left_behind("allowed"), {
             "home_ms": 80, "allowed_ms": 200, "looks": 4, "allowed_shows": 900, "allowed_touched": True})
+
+    def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
+        timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME")
+        self.assertEqual(unasked(timeline, [500, 2400, 2600, 9300]), [2600])
+
+    def test_a_dropped_try_only_clears_touch_grass_with_a_recording_that_shows_nothing(self):
+        clear = {"focus": True, "recorded": True, "cover_seen_ms": 0, "our_homes": 0, "longest_upper_ms": 500}
+        self.assertFalse(telling(clear))
+        self.assertFalse(telling({"focus": False, "recorded": False}))
+        for more in ({"recorded": False}, {"cover_seen_ms": 17}, {"our_homes": 1}, {"our_homes": None},
+                     {"longest_upper_ms": 501}):
+            self.assertTrue(telling(clear | more), more)
 
 
 if __name__ == "__main__":

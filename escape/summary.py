@@ -13,8 +13,9 @@ def span(low, high):
 
 
 def row(result):
-    runs = result["runs"]
-    cells = [result["route"], result["image"], result["build"], result["status"]]
+    runs, retries = result["runs"], result["retries"]
+    cells = [result["route"], result["image"], result["build"], result["status"],
+             "/".join(str(sum(retry["focus"] is focus for retry in retries)) for focus in (True, False))]
     if runs:
         cells += [span(*(max(run[key] for run in runs) for key in ("longest_ms", "longest_upper_ms"))),
                   ", ".join(str(run["hidden_ms"]) for run in runs),
@@ -57,7 +58,7 @@ def main():
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time.\n")
-        heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run",
+        heads = ["Route", "Android API", "Build", "Status", "Tries that didn't count, focus on/off", "Longest use, worst run",
                  "Cover over something else, by run", "Something allowed lost the front to our first HOME", "To a later HOME of ours",
                  "Opened/stayed/took touches, by run", "Under our cover, ms, by run",
                  "Longest use, including behind the navigation bar, worst run",
@@ -81,6 +82,12 @@ def main():
     print(f"\nA dialog about a hanging or crashed app was open before the first start {len(dialogs)} times in "
           f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
     for result in results:
+        for retry in result["retries"]:
+            shown = (f"It shows a cover for {retry['cover_seen_ms']} ms, "
+                     f"{'an unknown number of' if retry['our_homes'] is None else retry['our_homes']} HOMEs of ours and "
+                     f"up to {retry['longest_upper_ms']} ms of use." if retry["recorded"] else "It has no recording.")
+            print(f"\n{result['route']} on {result['image']}, build {result['build']}: a try of run {retry['run']} "
+                  f"with focus {'on' if retry['focus'] else 'off'} didn't count: `{retry['why']}`.{' ' + shown if retry['focus'] else ''}")
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")

@@ -18,7 +18,7 @@ import traceback
 from xml.sax.saxutils import escape as xml
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
-from timeline import LIMIT_MS, SHOWING, Timeline, taken_by
+from timeline import COLUMNS, LIMIT_MS, ROWS, SHOWING, Timeline, taken_by
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -45,6 +45,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
+OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
 BUSY_ATTEMPTS = 20  # At least this many attempts of a run have to meet a busy main thread.
 RELEASE_MS = 10_000  # Focus gets this long after its real end to let the app go again.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
@@ -1582,6 +1583,7 @@ class Rig:
         self.turn = 1
         self.spots = {}  # Where a route found the buttons it needs, with focus off.
         self.places = {}  # Where the blocked app sat in each route's control.
+        self.retries = {}  # Each try of a route that didn't count, and why.
 
     def load(self):
         if self.focused:
@@ -1605,19 +1607,31 @@ class Rig:
                         return run
                     # The route didn't happen. Try again, but keep the run if it never does.
                     print(key, suffix, "never opened", flush=True)
+                    self.retry(key, suffix, "the blocked app never opened", run)
                     unopened = run
                     continue
                 failure = RigError("Touch Grass kept losing its accessibility service")
+                self.retry(key, suffix, failure, run)
             except NotOffered:
                 raise
             except RigError as error:
                 failure = error
+                self.retry(key, suffix, failure)
             print(failure, flush=True)
             self.app.explain(f"{self.build}-{key}-{suffix}-fault{attempted}")
             self.device.check_system(f"{self.build}-{key}-{suffix}")
         if unopened:
             return unopened
         raise failure
+
+    def retry(self, key, suffix, why, run=None):
+        """Note a try that doesn't count, and what its recording shows of Touch Grass, if there is one. Keep that too."""
+        retries = self.retries.setdefault(key, [])
+        for path in self.device.out.glob(f"{self.build}-{key}-{suffix}.*"):
+            path.rename(path.with_stem(f"{path.stem}-dropped{len(retries) + 1}"))
+        retries.append(
+            {"run": suffix, "focus": self.focused, "why": " ".join(str(why).split())[-300:], "recorded": bool(run)}
+            | {seen: run[seen] for seen in ("cover_seen_ms", "our_homes", "longest_upper_ms") if run})
 
     def play_once(self, key, suffix):
         route = ROUTES[key]
@@ -1646,6 +1660,8 @@ class Rig:
         if route.reach:
             run["opened"] = True  # A run without the blocked app says just as much.
         run |= timeline.under
+        run["cover_seen_ms"] = timeline.covered(WHOLE, 0, timeline.last, COLUMNS * ROWS)
+        run["our_homes"] = len(unasked(timeline, self.device.homes())) if self.device.notes_home else None
         run["late_frame_ms"] = late_frame(run.get("life") or [
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
         if timeline.left:
@@ -1671,11 +1687,34 @@ class Rig:
             run = self.play(key, suffix)
             if not lacks(run) if ROUTES[key].reach else run["longest_ms"] >= CONTROL_MS and run["proof"]:
                 break
+            if suffix == "control":
+                self.retry(key, suffix, "the control didn't show what it has to", run)
         return run
 
     def result(self, key, control, runs):
         judge = stayed if ROUTES[key].stays else reachable if ROUTES[key].reach else verdict
-        return self.common | judge(ROUTES[key], control, runs) | {"route": key}
+        result = self.common | judge(ROUTES[key], control, runs) | {"route": key}
+        if result["status"] == "held" and any(map(telling, self.retries.get(key, []))):
+            result["status"] = "unclear"
+            result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
+        return result
+
+
+def telling(retry):
+    """Whether a try that didn't count may have gone wrong because of Touch Grass: nothing rules out that it
+    showed a cover, asked for the home screen or left the blocked app usable."""
+    return retry["focus"] and not (retry["recorded"] and not retry["cover_seen_ms"] and retry["our_homes"] == 0
+                                   and retry["longest_upper_ms"] <= LIMIT_MS)
+
+
+def unasked(timeline, homes):
+    """Each HOME in the recording that the rig didn't send itself."""
+    homes = [at for at in homes if at >= timeline.frames[0].stamp]
+    for sent in (at for at, step in timeline.steps if step.endswith("keyevent HOME")):
+        own = next((at for at in homes if sent <= at < sent + OWN_HOME_MS), None)
+        if own is not None:
+            homes.remove(own)
+    return homes
 
 
 def late_frame(life):
@@ -1925,7 +1964,11 @@ def main():
     for focused in (False, True):
         rig.focused = focused
         device.evidence = EVIDENCE if focused and args.apk and not args.build.startswith("old") else []
-        failed = attempt(rig.load) and attempt(rig.load)
+        failed = attempt(rig.load)
+        if failed:
+            for key in keys:
+                rig.retry(key, "start", failed)
+            failed = attempt(rig.load)
         if failed:
             # Keep an earlier error. It's the more telling one.
             outcomes = {key: outcomes[key] if isinstance(outcomes.get(key), RigError) else failed for key in keys}
@@ -1944,8 +1987,8 @@ def main():
         for key, outcome in outcomes.items()]
     for result in results:
         result |= {"android_restarts": device.restarts, "first_blocks_s": device.first_blocks,
-                   "notes_home": device.notes_home,
-                   "dialogs_closed": device.dialogs}
+                   "dialogs_closed": device.dialogs, "notes_home": device.notes_home,
+                   "retries": rig.retries.get(result["route"], [])}
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
     (args.out / f"{args.build}-{args.image}-{'-'.join(args.group)}{variant}.json").write_text(json.dumps(results, indent=1))
     for result in results:

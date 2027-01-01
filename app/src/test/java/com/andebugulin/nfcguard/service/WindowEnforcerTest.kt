@@ -249,24 +249,65 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
+    /** The window lists of a run on Android 14, at half the size. HOME closed the allowed app there. */
+    @Test fun `a pop-up that leaves the list and comes back with the focus does not send the allowed app Home`() {
+        opened(1, notes)
+        opened(2, social)
+        opened(3, "com.android.systemui")
+        opened(4, "com.android.systemui")
+        val status = system(4, Rect(0, 0, 400, 21))
+        // Android may have had nothing to report for a while before the tap. It may also drop the title bar first.
+        for (quiet in listOf(0L, 5_000L)) for (bar in listOf(true, false)) {
+            fun title(x: Int) = openWindow(3, Rect(x, 200, x + 192, 237), layer = 11)
+            fun popup(x: Int, focused: Boolean = true) = openWindow(2, Rect(x, 200, x + 192, 560), layer = 10, focused = focused)
+            fun after(millis: Long, vararg windows: AccessibilityWindowInfo) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(millis))
+                look(status, *windows)
+                val covered = windows.filter { it.id == 2 }.map { Rect().also(it::getBoundsInScreen) }
+                assertTrue("only ever the pop-up itself", covers().all { it.bounds() in covered.single() })
+                assertEquals("$millis", covered.size, covers().size)
+            }
+            val allowed = openWindow(1, screen, focused = true, layer = 9)
+            look(status, title(90), popup(90, focused = false), allowed)
+            after(quiet + 64, title(90), allowed)
+            after(22, title(52), allowed)
+            after(295, *listOfNotNull(title(-106).takeIf { bar }, popup(-106)).toTypedArray())
+            after(23, popup(-109))
+            after(70, popup(-109))
+            after(9, allowed)
+        }
+        assertEquals("HOME would close the allowed app", 0, homes())
+    }
+
     @Test fun `a pop-up that is really alone goes Home`() {
         opened(1, notes)
         opened(2, social)
         val popup = Rect(50, 100, 350, 500)
         fun shared() = look(openWindow(1, screen, focused = true), openWindow(2, popup))
-        shared()
-        assertTrue("it has the focus", requireNotNull(look(openWindow(2, popup, focused = true))).sentHome)
-        look(openWindow(1, screen, focused = true))
-        shared()
-        repeat(2) {
-            assertFalse(requireNotNull(look(openWindow(2, popup))).sentHome)
-            ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+        fun alone(focused: Boolean) {
+            shared()
+            repeat(2) {
+                assertFalse(requireNotNull(look(openWindow(2, popup, focused = focused))).sentHome)
+                assertEquals("nothing of it is usable meanwhile", popup, covers().single().bounds())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(250))
+            }
+            assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup, focused = focused))).sentHome)
         }
-        assertTrue("nothing else came", requireNotNull(look(openWindow(2, popup))).sentHome)
+        alone(focused = true)
+        look(openWindow(1, screen, focused = true))
+        alone(focused = false)
         look(openWindow(1, screen, focused = true))
         shared()
         look(openWindow(1, screen, focused = true))
         assertTrue("opened again", requireNotNull(look(openWindow(3, screen).also { opened(3, social) })).sentHome)
+    }
+
+    @Test fun `half of a split screen that takes all of it goes Home at once`() {
+        opened(1, notes)
+        opened(2, social)
+        look(openWindow(1, top, focused = true), openWindow(2, bottom))
+        assertTrue(requireNotNull(look(openWindow(2, Rect(0, 100, 400, 800), focused = true))).sentHome)
+        assertEquals(screen, covers().single().bounds())
     }
 
     @Test fun `an app that grows as it opens over the home screen goes Home at once`() {

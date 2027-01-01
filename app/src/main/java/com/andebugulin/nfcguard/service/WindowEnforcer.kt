@@ -90,8 +90,12 @@ internal class WindowEnforcer(
     /** Since when the list has had no app, though one could be seen. */
     private var noAppSince: Long? = null
 
-    /** When a blocked app was last covered in place because it shared the screen with an allowed one. */
-    private val shared = HashMap<Int, Long>()
+    /** A blocked app that was covered in place because it shared the screen with an allowed one. */
+    private class Shared(val size: Long) {
+        /** Once it is alone, the allowed app has until then to come back. */
+        var until = Long.MAX_VALUE
+    }
+    private val shared = HashMap<Int, Shared>()
 
     private var leaving: Int? = null
     private val stuck = HashSet<Int>()
@@ -206,12 +210,14 @@ internal class WindowEnforcer(
             phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left)
         var plan = plan()
         val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
-        shared.keys.retainAll(windows.mapTo(HashSet()) { it.id })
-        // While the allowed app moves to the front, Android can leave it out for a moment. HOME would close it.
-        val unsettled = shared.filter { (id, at) -> now - at < SHARED_WAIT_MS && windows.none { it.id == id && it.focused } }
-        val waiting = plan.home?.window in unsettled
-        if (waiting) plan = plan(stuck + unsettled.keys)
-        else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = now
+        shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
+        shared.values.removeAll { it.until <= now }
+        fun sizeOf(window: Int) = windows.first { it.id == window }.area.sumOf { it.size }
+        // While the allowed app moves to the front, Android can leave it out for a moment, and give the focus to
+        // the other one. HOME would close the allowed app. Not if the other one has taken its place.
+        val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
+        if (waiting != null) plan = plan(stuck + shared.keys)
+        else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
@@ -243,7 +249,7 @@ internal class WindowEnforcer(
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
-            unsettled.values.minOfOrNull { it + SHARED_WAIT_MS - now }.takeIf { waiting },
+            waiting?.let { it.until - now },
             opening?.takeIf { callFirst }?.let { it.until - now },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
             noAppSince?.let {

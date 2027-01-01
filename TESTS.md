@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 46 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 48 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 46 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
@@ -259,9 +259,9 @@ because an app that opens slowly looks like that. HOME is not repeated while ano
 person can see and use the home screen. A pop-up over it is covered where it is.
 Android 9 and 10 list a free-floating window too far up and left, by the size of its shadow.
 There the app is asked once per position where its window is.
-Android can also leave out an allowed app while it moves to the front. So a blocked app
-that shared the screen with one stays covered in place until it gets the focus itself, or for
-half a second.
+Android can also leave out an allowed app while it moves to the front, and give the focus to
+the app beside it. So a blocked app that shared the screen with one stays covered in place for
+half a second. It goes Home at once if it grows, as when it takes over a split screen.
 
 Android leaves every app out of its list while a system dialog or another app's floating
 window takes all touches. When the list has had no app for 200 ms, usage events say which one

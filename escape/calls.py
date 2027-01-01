@@ -9,7 +9,7 @@ from math import comb, sqrt
 from pathlib import Path
 import sys
 
-DROPS = "36", "37.0"                  # Where the modem does that.
+DROPS = "36", "37.0", "37.2"          # Where the modem does that.
 ROUTES = "incoming_call", "incoming_call_locked"
 LIKELY = 0.05                         # Below this the difference counts as real.
 MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.

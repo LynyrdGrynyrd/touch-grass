@@ -1516,6 +1516,68 @@ class WindowEnforcerTest {
         assertFalse(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(home))).blocked.isNotEmpty())
     }
 
+    private val allButAStrip = Rect(0, 0, 400, 760)
+    private val strip = Rect(0, 760, 400, 800)
+
+    /** Android lists no app below it. What we may cover is a strip at the edge, and that hides nothing. */
+    @Test fun `below a window that an app floats over most of the screen the first HOME goes at once`() {
+        opened(93, "example.overlay")
+        val window = system(93, allButAStrip, focused = true)
+        val audio = app.getSystemService(AudioManager::class.java)
+        fun openBelow(vararg inFront: String): WindowEnforcer.Look {
+            startOver(next = {})
+            look(window)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(window)).askUsage)
+            return requireNotNull(look(window, inFront = inFront.toList()))
+        }
+        assertTrue(openBelow(social).sentHome)
+        assertEquals(strip, covers().single().bounds())
+        for (next in listOf(listOf(notes), listOf(social, notes), listOf("com.android.phone"), listOf(home))) {
+            val look = openBelow(*next.toTypedArray())
+            assertFalse("$next", look.sentHome)
+            assertTrue("$next", covers().isEmpty() && look.blocked.isEmpty())
+        }
+        audio.mode = AudioManager.MODE_IN_CALL
+        assertFalse(openBelow(social).sentHome)
+        audio.mode = AudioManager.MODE_NORMAL
+        assertEquals(1, homes())
+    }
+
+    @Test fun `over an app that is listed only a large floating window keeps its cover from being enough`() {
+        opened(1, social)
+        opened(3, notes)
+        opened(93, "example.overlay")
+        for ((height, goes) in listOf(60 to false, 199 to false, 200 to true, 760 to true)) {
+            startOver(next = {})
+            val windows = arrayOf(system(93, Rect(0, 0, 400, height)), openWindow(1, screen, focused = true))
+            assertEquals("$height", goes, requireNotNull(look(*windows)).sentHome)
+            assertEquals(Rect(0, height, 400, 800), covers().single().bounds())
+            if (!goes) assertFalse("$height", quiet(*windows).sentHome)
+        }
+        startOver(next = {})
+        val look = requireNotNull(look(system(93, allButAStrip), openWindow(3, screen, focused = true)))
+        assertTrue(covers().isEmpty() && !look.sentHome && look.blocked.isEmpty())
+    }
+
+    /** An allowed app can bring such a window along, and is not listed either. HOME would close it. */
+    @Test fun `below a large floating window a last place is not enough for HOME`() {
+        opened(1, social)
+        opened(93, "example.overlay")
+        val window = system(93, allButAStrip, focused = true)
+        for (next in listOf(social, notes)) {
+            startOver(next = {})
+            look(openWindow(1, screen, focused = true))
+            val look = requireNotNull(look(window))
+            assertFalse(look.sentHome || look.askUsage)
+            assertEquals(strip, covers().single().bounds())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(window)).askUsage)
+            assertEquals(next == social, requireNotNull(look(window, inFront = listOf(next))).sentHome)
+        }
+        assertEquals(1, homes())
+    }
+
     /** HOME may close what floats there. So it waits until usage events have settled, wherever the app was before. */
     @Test fun `below a floating window that fills the screen a last place is not enough for HOME`() {
         opened(1, social)

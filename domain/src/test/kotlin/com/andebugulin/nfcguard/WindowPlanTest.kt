@@ -422,7 +422,7 @@ class WindowPlanTest {
     @Test fun `a window that an app floats over everything does not keep the app below it open`() {
         val floated = window(3, "clock", screen, 9, Kind.SYSTEM, focused = true)
         val plan = plan(window(1, "social", screen, 1), floated)
-        assertEquals(Home(1, "social"), plan.home)
+        assertEquals(Home(1, "social", showsThrough = true), plan.home)
         assertTrue(plan.covers.all { it.area.isEmpty() })
         assertEquals(listOf("social"), plan.blocked)
         for (caller in listOf(plan(window(1, "social", screen, 1), floated.copy(app = "caller"), dialers = setOf("caller"),
@@ -430,6 +430,23 @@ class WindowPlanTest {
             assertUntouched(caller)
         }
         assertUntouched(plan(window(1, "social", screen, 1), window(2, "notes", screen, 2), floated))
+    }
+
+    @Test fun `a cover is not enough once apps float windows over a quarter of the blocked app`() {
+        fun showsThrough(vararg above: ScreenWindow, app: Box = screen) =
+            requireNotNull(plan(window(1, "social", app, 1), *above).home).showsThrough
+        fun floated(area: Box, app: String? = "player") = window(3, app, area, 9, Kind.SYSTEM)
+        assertFalse(showsThrough(floated(Box(0, 0, 1000, 499))))
+        assertTrue(showsThrough(floated(Box(0, 0, 1000, 500))))
+        assertTrue("two of them", showsThrough(floated(Box(0, 0, 1000, 250)), floated(Box(0, 1000, 1000, 1250)).copy(id = 4)))
+        assertFalse("a chat head", showsThrough(floated(Box(900, 500, 1000, 600))))
+        assertTrue("all but the navigation bar", showsThrough(floated(Box(0, 0, 1000, 1900)), statusBar, navigation))
+        for (own in listOf("com.android.systemui", null)) {
+            assertFalse("a panel of the phone's own or without a name", showsThrough(floated(Box(0, 0, 1000, 1500), own)))
+        }
+        val popup = Box(600, 500, 1400, 1000)
+        assertFalse("half of a pop-up is off the screen", showsThrough(app = popup))
+        assertTrue("it is smaller than a quarter of the screen", showsThrough(floated(popup), app = popup))
     }
 
     @Test fun `only a system window that fills the screen hides every app`() {

@@ -247,8 +247,8 @@ So while something is blocked Android tells us each start and stop, and what had
 app came was there before. An app that comes back within a second counts as never gone. After a check that
 fails, a change or 5 seconds lead to the next one, or 200 ms after a player has started. If it can't be heard
 yet, we look again every second. Without that quiet second the cover stays. After
-1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
-floats a window over the whole screen. Without usage access nothing is sent Home.
+1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or other apps
+float windows over a quarter of the app or more. Without usage access nothing is sent Home.
 
 When the blocked app leaves the list, its cover goes at once, because a call or an allowed app can be next.
 If the person went to the home screen instead, the app can be seen for the rest of Android's closing
@@ -358,9 +358,11 @@ Known limits:
 - **Only the address bars in `AddressBar` are read.** Any other browser can show a
   blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
   checked in Tor itself.
-- **A floating window that fills the screen is never covered.** It can be an alarm. If it
-  takes all touches and lets a blocked app show through, the app goes Home below it. Windows
-  made for Android 7 or older can ignore that, and the app stays visible but out of reach.
+- **What an allowed app floats over others is never covered, and a blocked app can show through it.** It
+  can be an alarm. From a quarter of the blocked app on, the app goes Home below it, but not during a call.
+  Below less than that it stays visible. So does a split screen below a window that takes all touches, if
+  Android never listed it, because usage events then name two apps. Windows made for Android 7 or older can
+  ignore HOME, and the app stays visible but out of reach.
 - **A window that never says whose it is can be the notification shade.** If one fills the
   screen and hides every app from the list, nothing below it is blocked. It is asked ten times
   within a second and then every 5 seconds. Any window that opens while focus is on says so

@@ -71,7 +71,8 @@ data class WindowPlan(
         val pip: Boolean = false
     )
 
-    data class Home(val window: Int, val app: String)
+    /** @param showsThrough other apps float windows over so much of it that its cover hides too little. */
+    data class Home(val window: Int, val app: String, val showsThrough: Boolean = false)
 }
 
 /** Turns the windows in view into what to cover, what to close and whether to go Home. */
@@ -79,6 +80,9 @@ object WindowPlanner {
 
     /** An app counts as sharing the screen while at least this fraction of its window is in view. */
     private const val SHARED_FRACTION = 8
+
+    /** A cover that leaves at least this fraction of the app open below other apps' floating windows is not enough. */
+    private const val OPEN_FRACTION = 4
 
     /**
      * @param screen the full size of the main display.
@@ -139,7 +143,7 @@ object WindowPlanner {
             val stack = unordered.sortedBy { it.layer }
             val exact = mutableListOf<WindowPlan.Cover>()
             val covered = mutableListOf<Box>()
-            val leavable = mutableListOf<ScreenWindow>()
+            val leavable = mutableMapOf<ScreenWindow, List<Box>>()
 
             for (window in stack) {
                 val isBlocked = blocked(window)
@@ -158,7 +162,7 @@ object WindowPlanner {
                 seen += window to app
                 if (window.pip) dismiss += window.id
                 if (isBlocked && !window.pip && window.kind == ScreenWindow.Kind.APP && window.id !in stuck) {
-                    leavable += window
+                    leavable[window] = behindFloated
                 }
 
                 // A picture-in-picture window has no address bar, only a place where it used to be.
@@ -173,7 +177,7 @@ object WindowPlanner {
                     host = site?.host, pip = window.pip)
             }
 
-            val top = leavable.maxByOrNull { it.layer }
+            val top = leavable.keys.maxByOrNull { it.layer }
             val shared = stack.any { it.kind == ScreenWindow.Kind.APP && !it.pip && it.app !in launchers &&
                 !blocked(it) && it.isInView(stack) }
             // Home does not end a split screen before Android 12. While one is being set up, the other half
@@ -181,10 +185,13 @@ object WindowPlanner {
             val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
             val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
             if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split && !atHome) {
-                home = WindowPlan.Home(top.id, requireNotNull(top.app))
                 val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                     it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
                 val area = stays.fold(listOf(screen)) { left, above -> left.uncoveredBy(above) }
+                val inView = leavable.getValue(top)
+                val open = area.fold(inView) { left, box -> left - box }.sumOf { (it and screen).size }
+                home = WindowPlan.Home(top.id, requireNotNull(top.app),
+                    showsThrough = open > 0L && open * OPEN_FRACTION >= inView.sumOf { it.size })
                 covers += WindowPlan.Cover(top.id, home.app, display, area, leaving = true)
             } else covers += exact
         }

@@ -392,8 +392,11 @@ internal class WindowEnforcer(
         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
             sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
         val complete = cover() || callFirst
-        // What an app floats over everything can't be covered.
-        val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
+        // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
+        // in its last place, an allowed app can have come since. So usage events have to name it first.
+        val covered = complete && plan.home?.let { home ->
+            !home.showsThrough || below.any { it.id == home.window } && !(askUsage && inFront != null)
+        } == true
         listen(nothingBlocked, now)
         val untilQuiet = untilQuiet(plan.home?.app, seen, now)
         // With the focus elsewhere, HOME has done its work, whatever the list says.

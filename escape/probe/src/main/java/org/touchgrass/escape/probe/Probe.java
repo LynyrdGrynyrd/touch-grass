@@ -33,15 +33,18 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -541,6 +544,7 @@ public final class Probe extends Instrumentation {
                     until(Long.parseLong(app[1]), () -> resumed(app[0], open));
                     break;
                 }
+                case "comes": comes(rest.split(" ")); break;
                 case "close": close(rest); break;
                 case "connections": started("connections", () -> connections(rest)); break;
                 case "ask":
@@ -584,6 +588,23 @@ public final class Probe extends Instrumentation {
             open = false;
         }
         return open;
+    }
+
+    /** Wait for the app to come up, by its own log as it's written. Asking for the whole log takes 0.1 s each time. */
+    private void comes(String[] app) throws Exception {
+        CountDownLatch came = new CountDownLatch(1);
+        ParcelFileDescriptor log = ui.executeShellCommand("logcat -v raw -T 20 -s TGEscape:I");
+        started("log", () -> {
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(
+                    new ParcelFileDescriptor.AutoCloseInputStream(log)))) {
+                for (String line; came.getCount() > 0 && (line = lines.readLine()) != null; ) {
+                    String[] event = line.split(" ");
+                    if (event.length == 3 && event[0].equals(app[0]) && event[1].equals("resume")
+                            && Long.parseLong(event[2]) >= marked) came.countDown();
+                }
+            }
+        });
+        came.await(Long.parseLong(app[1]), TimeUnit.MILLISECONDS);
     }
 
     /** What Android says about each window on the screen. */

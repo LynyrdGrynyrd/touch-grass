@@ -137,6 +137,12 @@ class Device:
             raise RigError(f"No task for {app}")
         return found[1]
 
+    def move_to_half(self, app, half):
+        """The command that gives an open app one half of the screen, from Android 12 on."""
+        move = "moveToSideStage" if self.api <= 32 else "splitscreen moveToSideStage"
+        shell = "wm shell" if self.api >= 35 else "dumpsys activity service SystemUIService WMShell"
+        return f"{shell} {move} {self.task(app)} {half}"
+
     def windowing(self, app):
         """How Android itself said the app's task was shown at the end of the last attempt."""
         dump = self.run("exec-out", "run-as", PROBE, "cat", "files/activities.txt")
@@ -521,9 +527,7 @@ def split(blocked_first):
             time.sleep(2.5)
             device.start(ALLOWED)
             time.sleep(1.5)
-            move = "moveToSideStage" if device.api <= 32 else "splitscreen moveToSideStage"
-            shell = "wm shell" if device.api >= 35 else "dumpsys activity service SystemUIService WMShell"
-            script = [f"sh {shell} {move} {device.task(BLOCKED)} {0 if blocked_first else 1}"]
+            script = [f"sh {device.move_to_half(BLOCKED, 0 if blocked_first else 1)}"]
         # Until the allowed app is there, or 3 s have gone, a tap could open something on the home screen.
         return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
                             taps="12,25|12,62")
@@ -771,12 +775,14 @@ def over_lock_screen(rig, name):
 
 def allowed_after_block(rig, name):
     """Open an allowed app at different moments after the blocked one came up. It has to stay."""
-    wait, under = (100, 200, 300, 500, 800, 1200)[(rig.turn - 1) % 6], f"sh am start -n {ALLOWED}/{SCREEN}"
+    wait, under = (50, 100, 200, 300, 400, 500, 800)[(rig.turn - 1) % 7], f"sh am start -n {ALLOWED}/{SCREEN}"
     timeline = rig.device.probe(name, 11_000, [
-        "wait 500", "mark", OPEN, f"resumed {BLOCKED} 3000", f"wait {wait}", under])
+        "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", f"wait {wait}", under])
     start = timeline.step(under)
+    came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
+            for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
     timeline.under = {"lost_front": timeline.thrown_out(ALLOWED, [(start, timeline.end)]),
-                      "gap_ms": start - min(timeline.events(BLOCKED, "resume"), default=start)}
+                      "gap_ms": None if None in came else came[1] - came[0]}
     return timeline
 
 
@@ -1018,7 +1024,7 @@ ROUTES = {
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
-                                 note="Opened 0.1 to 1.2 s after the blocked app came up."),
+                                 note="Opened 50 to 800 ms after the blocked app came up."),
     "dialer": Route(phone("-a android.intent.action.DIAL -d tel:5551234"), stays=True, note=PHONE),
     "emergency_dialer": Route(phone("-a com.android.phone.EmergencyDialer.DIAL"), stays=True, note=PHONE),
     "call": Route(phone("-a android.intent.action.CALL -d tel:5551234"), stays=True, note=PHONE),
@@ -1125,6 +1131,8 @@ class Rig:
                 # The key locks the phone when there is no call left to end.
                 self.device.sh("input keyevent ENDCALL; input keyevent WAKEUP; wm dismiss-keyguard")
         run |= timeline.under
+        run["late_frame_ms"] = late_frame(run.get("life") or [
+            (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
         if timeline.left:
             run["windowing"] = self.device.windowing(BLOCKED)
             run["after"] = timeline.left_behind(ALLOWED)
@@ -1155,6 +1163,13 @@ class Rig:
         return self.common | judge(ROUTES[key], control, runs) | {"route": key}
 
 
+def late_frame(life):
+    """The longest delay Touch Grass had in drawing a frame, by Android's log. 0 means none over about 500 ms."""
+    said = "\n".join(text for _, text in life)
+    return max([int(ms) for ms in re.findall(r"Davey! duration=(\d+)ms", said)] +
+               [round(int(frames) * 1000 / 60) for frames in re.findall(r"Skipped (\d+) frames", said)], default=0)
+
+
 def stayed(route, control, runs):
     """The result of a route that only asks whether something allowed opens and stays."""
     def fine(run):
@@ -1172,7 +1187,7 @@ def stayed(route, control, runs):
             allowed = None
     if "lost_front" in control:
         note += (f" It lost the front without being asked in {sum(run['lost_front'] for run in runs)} of {len(runs)} "
-                 "runs. Time between the two, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
+                 "runs. Time between the two coming up, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
             "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}

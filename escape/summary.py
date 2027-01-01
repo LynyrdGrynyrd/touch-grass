@@ -31,9 +31,10 @@ def row(result):
                   {True: "yes", False: "no", None: "-"}[result.get("focus_lasted")],
                   ", ".join("yes" if first not in ("", last) else "no" for first, last in (run["processes"] for run in runs)),
                   ", ".join(result["evidence"]),
-                  "yes" if result["touch_evidence"] else "absent"]
+                  "yes" if result["touch_evidence"] else "absent",
+                  ", ".join(str(run.get("late_frame_ms", "-")) for run in runs)]
     else:
-        cells += ["-"] * 14
+        cells += ["-"] * 15
     return "| " + " | ".join(cells) + " |"
 
 
@@ -57,7 +58,8 @@ def main():
                  "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
                  "Allowed app stays usable", "Cover left behind", "Kept blocking until the real end",
-                 "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence"]
+                 "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence",
+                 "Longest late frame of Touch Grass, by run, 0 if none over about 500 ms"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))
         for result in sorted(chosen, key=lambda r: (r["route"], float(r["image"]), r["build"])):
             print(row(result))

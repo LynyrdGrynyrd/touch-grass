@@ -1,0 +1,642 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 9a72246..af02f5f 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -16,7 +16,13 @@
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" android:maxSdkVersion="33" />
+ 
++    <!--
++        Windows of the services are drawn without the render thread. A process has one for all its
++        windows, and on a busy phone the main thread waited 5 to 8 seconds for it with our cover up:
++        nothing else was covered, and Android stopped the app. Activities need it and say so.
++    -->
+     <application
++        android:hardwareAccelerated="false"
+         android:allowBackup="true"
+         android:fullBackupContent="@xml/backup_rules"
+         android:dataExtractionRules="@xml/data_extraction_rules"
+@@ -30,6 +36,7 @@
+         <activity
+             android:name=".ui.MainActivity"
+             android:exported="true"
++            android:hardwareAccelerated="true"
+             android:theme="@style/Theme.NFCGuard"
+             android:launchMode="singleTop">
+             <intent-filter>
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
+index 45f73df..2b5df0b 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
+@@ -86,7 +86,6 @@ internal class BlockSplash(
+         }
+         dismiss()
+         return try {
+-            val margin = (16 * context.resources.displayMetrics.density).roundToInt()
+             val params = WindowManager.LayoutParams(
+                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+@@ -94,7 +93,6 @@ internal class BlockSplash(
+                 PixelFormat.TRANSLUCENT
+             ).apply {
+                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+-                y = margin
+             }
+             val view = BlockSplashCard(context, gentle)
+             windows().addView(view, params)
+@@ -112,7 +110,6 @@ internal class BlockSplash(
+     fun dismiss() {
+         val view = card ?: return
+         card = null
+-        view.animate().cancel()
+         view.visibility = android.view.View.GONE
+         // Android may have already detached the window when accessibility disconnects.
+         runCatching { windows().removeViewImmediate(view) }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockSplashCard.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockSplashCard.kt
+index 1aa0f65..8911bd7 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockSplashCard.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockSplashCard.kt
+@@ -2,9 +2,11 @@ package com.andebugulin.nfcguard.service
+ 
+ import android.content.Context
+ import android.graphics.Typeface
+-import android.graphics.drawable.GradientDrawable
++import android.graphics.drawable.InsetDrawable
++import android.graphics.drawable.PaintDrawable
+ import android.view.Gravity
+ import android.view.View
++import android.widget.FrameLayout
+ import android.widget.LinearLayout
+ import android.widget.TextView
+ import androidx.compose.ui.graphics.toArgb
+@@ -15,54 +17,76 @@ import kotlin.math.roundToInt
+ /** No names, personal intentions or actions over the launcher. Details stay in Touch Grass. */
+ internal class BlockSplashCard @JvmOverloads constructor(
+     context: Context, val gentle: Boolean = false
+-) : LinearLayout(context) {
++) : FrameLayout(context) {
+     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+ 
+-    private val meadow = BlockerMeadow(context)
++    private val meadow = BlockerMeadow(context, CORNER_DP)
++    /** A view of its own. Without the render thread, Android ignores the alpha of a window's outermost view. */
++    private val card = FrameLayout(context).apply {
++        // Not a plain View, which takes all the height it can get.
++        addView(FrameLayout(context).apply {
++            // Nor does Android draw shadows then. This is how it would draw one for an elevation of 8 dp.
++            background = InsetDrawable(PaintDrawable(GrassPalette.Panel.toArgb()).apply {
++                setCornerRadius(dp(CORNER_DP).toFloat())
++                paint.setShadowLayer(dp(9).toFloat(), 0f, dp(2).toFloat(), 0x38000000)
++            }, dp(MARGIN_DP))
++            // Kept as a bitmap. Blurring it again would make each frame of the breeze a third longer.
++            setLayerType(LAYER_TYPE_SOFTWARE, null)
++        }, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
++        addView(LinearLayout(context).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(dp(MARGIN_DP), dp(MARGIN_DP), dp(MARGIN_DP), dp(MARGIN_DP))
++            addView(TextView(context).apply {
++                setText(if (gentle) R.string.splash_paused else R.string.splash_blocked)
++                setTextColor(GrassPalette.Cream.toArgb())
++                textSize = 23f
++                typeface = Typeface.DEFAULT_BOLD
++                gravity = Gravity.CENTER
++                setPadding(dp(16), dp(16), dp(16), 0)
++            }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
++            addView(TextView(context).apply {
++                setText(if (gentle) R.string.splash_visit else R.string.splash_review)
++                setTextColor(GrassPalette.Fog.toArgb())
++                textSize = 15f
++                gravity = Gravity.CENTER
++                setPadding(dp(16), dp(3), dp(16), dp(14))
++            }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
++            addView(meadow, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
++        }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
++    }
+ 
+     init {
+-        orientation = VERTICAL
+-        background = GradientDrawable().apply {
+-            setColor(GrassPalette.Panel.toArgb())
+-            cornerRadius = dp(26).toFloat()
+-        }
+-        clipToOutline = true
+-        elevation = dp(8).toFloat()
+         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+-        addView(TextView(context).apply {
+-            setText(if (gentle) R.string.splash_paused else R.string.splash_blocked)
+-            setTextColor(GrassPalette.Cream.toArgb())
+-            textSize = 23f
+-            typeface = Typeface.DEFAULT_BOLD
+-            gravity = Gravity.CENTER
+-            setPadding(dp(16), dp(16), dp(16), 0)
+-        }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+-        addView(TextView(context).apply {
+-            setText(if (gentle) R.string.splash_visit else R.string.splash_review)
+-            setTextColor(GrassPalette.Fog.toArgb())
+-            textSize = 15f
+-            gravity = Gravity.CENTER
+-            setPadding(dp(16), dp(3), dp(16), dp(14))
+-        }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+-        addView(meadow, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
++        addView(card, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+     }
+ 
+     override fun getAccessibilityClassName(): CharSequence = BlockSplashCard::class.java.name
+ 
+     fun fadeOut(duration: Long) {
+-        if (meadow.motionEnabled) animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(duration).start()
++        if (meadow.motionEnabled) card.animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(duration).start()
+     }
+ 
+     /** The same block again: undo a fade that has begun and play the lock once more. */
+     fun renew() {
+-        animate().cancel()
+-        alpha = 1f
+-        translationY = 0f
++        card.animate().cancel()
++        card.alpha = 1f
++        card.translationY = 0f
+         meadow.newBlock()
+     }
+ 
++    override fun onDetachedFromWindow() {
++        card.animate().cancel()
++        super.onDetachedFromWindow()
++    }
++
+     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+-        val width = minOf(dp(316), (MeasureSpec.getSize(widthMeasureSpec) - dp(32)).coerceAtLeast(0))
++        val width = minOf(dp(316 + 2 * MARGIN_DP), MeasureSpec.getSize(widthMeasureSpec))
+         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec)
+     }
++
++    private companion object {
++        const val CORNER_DP = 26
++        /** The space to the edges of the screen, which the shadow falls into. */
++        const val MARGIN_DP = 16
++    }
+ }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
+index c817fbd..c28833a 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
+@@ -5,6 +5,7 @@ import android.content.Context
+ import android.graphics.Canvas
+ import android.graphics.Path
+ import android.graphics.Rect
++import android.os.SystemClock
+ import android.view.View
+ import android.view.ViewTreeObserver
+ import android.view.animation.LinearInterpolator
+@@ -22,7 +23,7 @@ import com.andebugulin.nfcguard.ui.puck.observeBlockerMotion
+ import kotlin.math.roundToInt
+ 
+ /** The non-focusable service window has no Compose lifecycle. Tie its breeze to this view. */
+-internal class BlockerMeadow(context: Context) : View(context) {
++internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) : View(context) {
+     private val scope = CanvasDrawScope()
+     private val season = context.meadowSeason()
+     private val growth = meadowGrowth(StatsRepository.getInstance(context).log.value.completedPuckSessions)
+@@ -35,6 +36,8 @@ internal class BlockerMeadow(context: Context) : View(context) {
+     // Share the breeze clock, but play the snap just once, including across scrolls and motion changes.
+     private val entranceFrames = BREEZE_FRAMES * 1_200 / BREEZE_MILLIS
+     private var entering = true
++    /** Drawn on the main thread, which the next cover needs too. So a slow phone gets fewer frames. */
++    private var restUntil = 0L
+     private var frame = 0
+         set(value) {
+             if (field == value) return
+@@ -46,7 +49,7 @@ internal class BlockerMeadow(context: Context) : View(context) {
+         duration = BREEZE_MILLIS.toLong()
+         repeatCount = ValueAnimator.INFINITE
+         interpolator = LinearInterpolator()
+-        addUpdateListener { frame = it.animatedValue as Int }
++        addUpdateListener { if (SystemClock.uptimeMillis() >= restUntil) frame = it.animatedValue as Int }
+     }
+ 
+     override fun onAttachedToWindow() {
+@@ -74,6 +77,7 @@ internal class BlockerMeadow(context: Context) : View(context) {
+     fun newBlock() {
+         if (motionEnabled && breeze.isStarted) {
+             entering = true
++            restUntil = 0L
+             breeze.currentPlayTime = 0L
+             invalidate()
+         }
+@@ -108,13 +112,14 @@ internal class BlockerMeadow(context: Context) : View(context) {
+     }
+ 
+     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+-        // Software-rendered overlay windows do not always honor the parent's clipToOutline.
+-        val radius = 26f * resources.displayMetrics.density
++        // Our windows are drawn without the render thread, and only that can cut a view to its parent's outline.
++        val radius = cornerDp * resources.displayMetrics.density
+         corners.rewind()
+         corners.addRoundRect(0f, -radius, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
+     }
+ 
+     override fun onDraw(canvas: Canvas) {
++        val start = SystemClock.uptimeMillis()
+         canvas.clipPath(corners)
+         // Keep the lock centered when large type leaves less space on a landscape display.
+         canvas.translate(0f, (height - width * 164f / 360f) * .5f)
+@@ -124,5 +129,8 @@ internal class BlockerMeadow(context: Context) : View(context) {
+             drawMeadowFrame(season, 1f, growth, frame.toFloat() / BREEZE_FRAMES, cue = progress)
+             drawBlockSeal(progress)
+         }
++        // At most half of the time while the lock closes, and then a quarter.
++        val end = SystemClock.uptimeMillis()
++        restUntil = end + (end - start) * if (entering) 1 else 3
+     }
+ }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+index f5bc868..e4f2183 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+@@ -3,10 +3,10 @@ package com.andebugulin.nfcguard.service
+ import android.content.ActivityNotFoundException
+ import android.content.Context
+ import android.content.Intent
+-import android.content.res.ColorStateList
+ import android.graphics.Typeface
+ import android.graphics.drawable.GradientDrawable
+-import android.graphics.drawable.RippleDrawable
++import android.graphics.drawable.LayerDrawable
++import android.graphics.drawable.StateListDrawable
+ import android.view.Gravity
+ import android.view.MotionEvent
+ import android.view.View
+@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
+ 
+ /** Only the service dismisses this window, including after a gentle visit is approved. */
+ internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
+-    private val meadow = BlockerMeadow(context)
++    private val meadow = BlockerMeadow(context, CORNER_DP)
+     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
+     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
+         visibility = GONE
+@@ -66,8 +66,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+         }.apply { orientation = LinearLayout.VERTICAL }
+         column.addView(LinearLayout(context).apply {
+             orientation = LinearLayout.VERTICAL
+-            background = rounded(GrassPalette.Panel, 28)
+-            clipToOutline = true
++            background = rounded(GrassPalette.Panel, CORNER_DP)
+             setPadding(0, dp(24), 0, 0)
+             addView(label(R.string.tg_block_eyebrow, 14f, GrassPalette.Lime, 0, true))
+             ViewCompat.setAccessibilityHeading(title, true)
+@@ -119,7 +118,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+         setPadding(dp(16), dp(12), dp(16), dp(12))
+         setTextColor(if (primary) GrassPalette.Night.toArgb() else GrassPalette.Cream.toArgb())
+         val fill = if (primary) GrassPalette.Lime else GrassPalette.Moss
+-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), rounded(fill, 18), null)
++        background = pressable { rounded(fill, 18) }
+         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+             topMargin = dp(if (primary) 18 else 12)
+         }
+@@ -153,4 +152,15 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+     }
+ 
+     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
++
++    private companion object {
++        const val CORNER_DP = 28
++    }
++}
++
++/** Darker while it is pressed. From Android 12 on, a ripple needs the render thread, which our windows do without. */
++internal fun pressable(shape: () -> GradientDrawable) = StateListDrawable().apply {
++    addState(intArrayOf(android.R.attr.state_pressed),
++        LayerDrawable(arrayOf(shape(), shape().apply { setColor(0x26000000) })))
++    addState(intArrayOf(), shape())
+ }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/GentlePauseView.kt b/app/src/main/java/com/andebugulin/nfcguard/service/GentlePauseView.kt
+index 2b99814..3b6c0f6 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/GentlePauseView.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/GentlePauseView.kt
+@@ -4,7 +4,6 @@ import android.content.Context
+ import android.content.res.ColorStateList
+ import android.graphics.Typeface
+ import android.graphics.drawable.GradientDrawable
+-import android.graphics.drawable.RippleDrawable
+ import android.view.Gravity
+ import android.widget.Button
+ import android.widget.LinearLayout
+@@ -60,10 +59,12 @@ internal class GentlePauseView @JvmOverloads constructor(
+         typeface = Typeface.DEFAULT_BOLD
+         minHeight = dp(52)
+         setTextColor(GrassPalette.Night.toArgb())
+-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), GradientDrawable().apply {
+-            cornerRadius = dp(18).toFloat()
+-            setColor(GrassPalette.Lime.toArgb())
+-        }, null)
++        background = pressable {
++            GradientDrawable().apply {
++                cornerRadius = dp(18).toFloat()
++                setColor(GrassPalette.Lime.toArgb())
++            }
++        }
+         visibility = GONE
+         setOnClickListener {
+             val current = pause ?: return@setOnClickListener
+@@ -86,11 +87,13 @@ internal class GentlePauseView @JvmOverloads constructor(
+         minHeight = dp(52)
+         setPadding(dp(14), dp(12), dp(14), dp(12))
+         setTextColor(GrassPalette.Lime.toArgb())
+-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), GradientDrawable().apply {
+-            cornerRadius = dp(18).toFloat()
+-            setColor(GrassPalette.Night.toArgb())
+-            setStroke(dp(1), GrassPalette.Lime.toArgb())
+-        }, null)
++        background = pressable {
++            GradientDrawable().apply {
++                cornerRadius = dp(18).toFloat()
++                setColor(GrassPalette.Night.toArgb())
++                setStroke(dp(1), GrassPalette.Lime.toArgb())
++            }
++        }
+         setOnClickListener { advance() }
+     }
+ 
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
+index 3fd401b..84e4780 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
+@@ -1,6 +1,9 @@
+ package com.andebugulin.nfcguard.service
+ 
+ import android.app.Application
++import android.graphics.Bitmap
++import android.graphics.Canvas
++import android.graphics.Rect
+ import android.os.Looper
+ import android.view.View
+ import android.view.ViewGroup
+@@ -18,7 +21,11 @@ import org.junit.runner.RunWith
+ import org.robolectric.RobolectricTestRunner
+ import org.robolectric.Shadows.shadowOf
+ import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import org.robolectric.shadow.api.Shadow
++import org.robolectric.shadows.ShadowChoreographer
+ import org.robolectric.shadows.ShadowToast
++import org.robolectric.shadows.ShadowWindowManagerImpl
+ 
+ @RunWith(RobolectricTestRunner::class)
+ @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
+@@ -87,12 +94,13 @@ class BlockFeedbackTest {
+         show()
+         val first = requireNotNull(shown)
+         main.idleFor(Duration.ofMillis(2700))
+-        first.alpha = .4f // Halfway through fading out.
+-        first.translationY = -3f
++        val card = first.getChildAt(0)
++        card.alpha = .4f // Halfway through fading out.
++        card.translationY = -3f
+         show()
+         assertSame(first, shown)
+-        assertEquals(1f, first.alpha)
+-        assertEquals(0f, first.translationY)
++        assertEquals(1f, card.alpha)
++        assertEquals(0f, card.translationY)
+         main.idleFor(Duration.ofMillis(2700))
+         assertSame(first, shown)
+         main.idleFor(Duration.ofMillis(100))
+@@ -101,6 +109,36 @@ class BlockFeedbackTest {
+         assertNotSame("One that is gone is not brought back", first, shown)
+     }
+ 
++    /** Without the render thread, Android draws no shadows and ignores the alpha of a window's outermost view. */
++    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun theCardStillHasItsShadowAndFadesAway() {
++        ShadowChoreographer.setPaused(true)
++        ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
++        val splash = BlockSplash(app)
++        assertTrue(splash.show(gentle = false))
++        main.idleFor(Duration.ofMillis(15))
++        val card = Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java))
++            .views.single() as BlockSplashCard
++        val art = card.descendants.filterIsInstance<BlockerMeadow>().single()
++        val place = Rect(0, 0, art.width, art.height).also { card.offsetDescendantRectToMyCoords(art, it) }
++        assertEquals("no taller than what it shows", card.height - 16, place.bottom)
++        fun alphas(): List<Int> {
++            val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
++            card.draw(Canvas(bitmap))
++            return listOf(card.height / 2, card.height - 14, card.height - 1).map { bitmap.getPixel(card.width / 2, it) ushr 24 }
++        }
++        val (inside, shadow, edge) = alphas()
++        assertEquals(255, inside)
++        assertTrue("shadow $shadow", shadow in 20..80)
++        assertEquals("the shadow has room inside the window", 0, edge)
++        splash.fadeOut(180)
++        repeat(6) { main.idleFor(Duration.ofMillis(15)) }
++        val fading = alphas()
++        assertTrue("fading $fading", fading[0] in 50..200 && fading[1] in 1 until shadow)
++        splash.show(gentle = false)
++        assertEquals(listOf(inside, shadow, edge), alphas())
++        splash.dismiss()
++    }
++
+     @Test fun cancellationDropsQueuedAndVisibleCardsAndInvalidResultsNeverFallBackToAToast() {
+         feedback.show(false) { true }
+         feedback.clear()
+@@ -135,8 +173,8 @@ class BlockFeedbackTest {
+             View.MeasureSpec.makeMeasureSpec(440, View.MeasureSpec.AT_MOST))
+         card.layout(0, 0, card.measuredWidth, card.measuredHeight)
+         assertEquals("Aplicación bloqueada", lines().first())
+-        assertTrue(card.width <= 288)
+         val art = card.descendants.filterIsInstance<BlockerMeadow>().single()
++        assertEquals("as wide as the card, with room around it", 288, art.width)
+         for (text in card.descendants.filterIsInstance<TextView>()) {
+             assertTrue(text.bottom <= art.top)
+             assertEquals(text.text.length, text.layout.getLineEnd(text.lineCount - 1))
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerMeadowTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerMeadowTest.kt
+index c82bc1c..60612cb 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerMeadowTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerMeadowTest.kt
+@@ -3,7 +3,9 @@ package com.andebugulin.nfcguard.service
+ import android.app.Activity
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
++import android.graphics.Path
+ import android.os.Looper
++import android.os.SystemClock
+ import android.view.View
+ import android.widget.FrameLayout
+ import com.andebugulin.nfcguard.ui.puck.MeadowPreferences
+@@ -18,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
+ import org.robolectric.annotation.Config
+ import org.robolectric.annotation.GraphicsMode
+ import org.robolectric.shadows.ShadowChoreographer
++import org.robolectric.shadows.ShadowSystemClock
+ 
+ @RunWith(RobolectricTestRunner::class)
+ @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@@ -49,6 +52,56 @@ class BlockerMeadowTest {
+         }
+     }
+ 
++    /** The next cover needs the thread that draws this. It may not wait behind a picture that takes long. */
++    @Test fun aSlowPhoneGetsFewerFramesInsteadOfABusyMainThread() {
++        ShadowChoreographer.setPaused(true)
++        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
++        val main = shadowOf(Looper.getMainLooper())
++        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
++            val host = FrameLayout(controller.get())
++            val meadow = BlockerMeadow(controller.get())
++            host.addView(meadow, 360, 164)
++            controller.get().setContentView(host)
++            main.idleFor(Duration.ofMillis(32))
++            val bitmap = Bitmap.createBitmap(360, 164, Bitmap.Config.ARGB_8888)
++            // Each picture takes this long.
++            fun slow(millis: Long) = object : Canvas(bitmap) {
++                override fun clipPath(path: Path): Boolean {
++                    ShadowSystemClock.advanceBy(Duration.ofMillis(millis))
++                    return super.clipPath(path)
++                }
++            }
++            /** The share of the time that went into drawing. */
++            fun busy(canvas: Canvas, draw: Long, until: Long): Float {
++                val start = SystemClock.uptimeMillis()
++                var drawn = 0
++                while (SystemClock.uptimeMillis() - start < until) {
++                    main.idleFor(Duration.ofMillis(16))
++                    if (meadow.isDirty) {
++                        meadow.draw(canvas)
++                        drawn++
++                    }
++                }
++                assertTrue("still moves", drawn > 1)
++                return drawn * draw / (SystemClock.uptimeMillis() - start).toFloat()
++            }
++            val closing = busy(slow(40), 40, 1_000)
++            assertTrue("the lock closes smoothly enough: $closing", closing in .3f.. .55f)
++            main.idleFor(Duration.ofMillis(500))
++            val breeze = busy(slow(40), 40, 6_000)
++            assertTrue("the breeze takes $breeze", breeze <= .26f)
++            val stuck = busy(slow(300), 300, 6_000)
++            assertTrue("the breeze takes $stuck", stuck <= .26f)
++            meadow.draw(slow(300))
++            val locked = bitmap.copy(Bitmap.Config.ARGB_8888, false)
++            meadow.newBlock()
++            meadow.draw(slow(0))
++            assertFalse("a new block never waits", locked.sameAs(bitmap))
++            val quick = busy(slow(2), 2, 2_000)
++            assertTrue("a fast phone keeps every frame: $quick", quick in .05f.. .08f)
++        }
++    }
++
+     @Test fun theOverlayMovesOnlyWhileVisibleAndEnabled() {
+         // Advance vsync with the test looper instead of draining the entire animation at once.
+         ShadowChoreographer.setPaused(true)
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerPanelTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerPanelTest.kt
+index b1a57d0..2061cf6 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerPanelTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerPanelTest.kt
+@@ -4,6 +4,8 @@ import android.app.Application
+ import android.content.ActivityNotFoundException
+ import android.content.ContextWrapper
+ import android.content.Intent
++import android.graphics.Bitmap
++import android.graphics.Canvas
+ import android.view.View
+ import android.view.ViewGroup
+ import android.widget.Button
+@@ -11,7 +13,9 @@ import android.widget.ScrollView
+ import android.widget.TextView
+ import androidx.core.view.descendants
+ import androidx.test.core.app.ApplicationProvider
++import androidx.compose.ui.graphics.toArgb
+ import com.andebugulin.nfcguard.R
++import com.andebugulin.nfcguard.ui.GrassPalette
+ import com.andebugulin.nfcguard.ui.MainActivity
+ import org.junit.Assert.*
+ import org.junit.Test
+@@ -19,6 +23,7 @@ import org.junit.runner.RunWith
+ import org.robolectric.RobolectricTestRunner
+ import org.robolectric.Shadows.shadowOf
+ import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
+ 
+ @RunWith(RobolectricTestRunner::class)
+ class BlockerPanelTest {
+@@ -105,6 +110,45 @@ class BlockerPanelTest {
+         })
+     }
+ 
++    private fun View.picture() = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
++
++    private fun BlockerPanel.laidOut(width: Int, height: Int) = apply {
++        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
++            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
++        layout(0, 0, width, height)
++    }
++
++    /** From Android 12 on, a ripple shows nothing in a window that is drawn without the render thread. */
++    @Test @Config(sdk = [29, 34], qualifiers = "w320dp-h900dp-mdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
++    fun everyButtonShowsThatItIsPressed() {
++        val panel = BlockerPanel(app)
++        panel.showReason(BlockReason("example.news", false, listOf(BlockReason.Cause("Study")), gentle = true))
++        panel.laidOut(320, 900)
++        for (label in listOf(R.string.tg_block_home, R.string.tg_block_open, R.string.gentle_visit_begin)) {
++            val button = panel.button(label)
++            val before = button.picture()
++            button.isPressed = true
++            button.jumpDrawablesToCurrentState()
++            assertFalse(app.getString(label), before.sameAs(button.picture()))
++            button.isPressed = false
++            button.jumpDrawablesToCurrentState()
++            assertTrue(app.getString(label), before.sameAs(button.picture()))
++        }
++    }
++
++    /** Nobody else cuts the picture to the corners of the panel. */
++    @Test @Config(qualifiers = "w320dp-h900dp-xxxhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
++    fun thePictureStaysInsideThePanelsRoundCorners() {
++        val panel = BlockerPanel(app).laidOut(1280, 3600)
++        val meadow = panel.descendants.filterIsInstance<BlockerMeadow>().single()
++        val corner = android.graphics.Rect(0, 0, meadow.width, meadow.height)
++        panel.offsetDescendantRectToMyCoords(meadow, corner)
++        // A corner of 28 dp leaves 32.8 pixels free along the diagonal, one of 26 dp only 30.5.
++        val picture = panel.picture()
++        assertEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 31, corner.bottom - 1 - 31))
++        assertNotEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 35, corner.bottom - 1 - 35))
++    }
++
+     @Test @Config(qualifiers = "w320dp-h400dp-mdpi")
+     fun shortDisplayKeepsBothButtonsInsideScrollableContent() {
+         val panel = BlockerPanel(app) {}
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
+index ec048dc..f577575 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
+@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
+ import android.app.Application
+ import android.content.Context
+ import android.content.ContextWrapper
++import android.content.pm.ActivityInfo
++import android.content.pm.PackageManager
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.Rect
+@@ -142,6 +144,21 @@ class WindowEnforcerTest {
+         assertFalse(cover.isAttachedToWindow)
+     }
+ 
++    /**
++     * A process has one render thread for all its windows. On a busy phone it takes seconds to start, and
++     * a main thread that waits for it can't cover anything. Our screens need it, covers and cards don't.
++     */
++    @Test fun `only our screens are drawn by the render thread`() {
++        opened(1, social)
++        look(openWindow(1, screen))
++        val flags = (covers().single().layoutParams as WindowManager.LayoutParams).flags
++        assertEquals(0, flags and WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
++        val screens = requireNotNull(app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_ACTIVITIES).activities)
++            .filter { it.name.startsWith("com.andebugulin") }
++        assertTrue(screens.isNotEmpty())
++        for (screen in screens) assertTrue(screen.name, screen.flags and ActivityInfo.FLAG_HARDWARE_ACCELERATED != 0)
++    }
++
+     /** Android drops the window from its list first, and then slides it down for 225 ms. */
+     @Test fun `the full cover fades only after the app has slid away`() {
+         opened(1, social)

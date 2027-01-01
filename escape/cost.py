@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the processor time two builds use, on one emulator, taking turns. Stands in for battery use."""
+"""Compare the processor time builds use, on one emulator, taking turns. Stands in for battery use."""
 
 import argparse
 import json
@@ -8,7 +8,7 @@ import re
 from statistics import median
 import time
 
-from run import ALLOWED, OTHER, TG, Device, RigError, TouchGrass, session
+from run import ALLOWED, BLOCKED, OTHER, TG, Device, RigError, TouchGrass, session
 
 
 def used(device):
@@ -41,11 +41,40 @@ def switching(device, seconds, every):
             time.sleep(max(0, every - (time.monotonic() - began)))
 
 
+def up(device):
+    """Whether Touch Grass has a window of its service on the screen."""
+    return f" u0 {TG}}}" in device.sh("dumpsys window windows")
+
+
+def memory(device):
+    """Memory of Touch Grass in KB while its cover or card is up, or None if neither was all the time."""
+    before, dump = up(device), device.sh(f"dumpsys meminfo {TG}")
+    return before and up(device) and {
+        name: int(re.search(rf"{name}:\s+(\d+)", dump)[1])
+        for name in ("TOTAL PSS", "Java Heap", "Native Heap", "Graphics")} or None
+
+
+def covering(device):
+    """Memory with the card up, and with the cover on half of the screen, and processor time over 30 s of the latter."""
+    device.start(BLOCKED)
+    time.sleep(1.5)
+    card = memory(device)
+    time.sleep(3)
+    device.start(ALLOWED)
+    time.sleep(1.5)
+    device.sh(device.move_to_half(BLOCKED, 0))
+    time.sleep(4)
+    cost, cover = over(device, lambda: time.sleep(30)), memory(device)
+    device.sh(f"am force-stop {BLOCKED}; am force-stop {ALLOWED}")
+    device.home()
+    return {"card_kb": card, "cover_kb": cover, "cover_30_s": cost}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
-    parser.add_argument("--apks", type=Path, required=True, help="Folder with old.apk, new.apk and helpers")
-    parser.add_argument("--commit", nargs=2, required=True, metavar=("OLD", "NEW"))
+    parser.add_argument("--apks", type=Path, required=True, help="Folder with an APK for each build, and helpers")
+    parser.add_argument("--build", nargs=2, required=True, action="append", metavar=("NAME", "COMMIT"))
     parser.add_argument("--image", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
@@ -57,10 +86,10 @@ def main():
     device.prepare(sorted((args.apks / "helpers").glob("*.apk")), freeform=False)
 
     results = {build: {"build": build, "commit": commit, "api": device.api, "image": args.image, "runs": []}
-               for build, commit in zip(("old", "new"), args.commit)}
+               for build, commit in args.build}
     for turn in range(args.repeats):
         # Swap who goes first, so that an emulator getting slower or faster favors neither.
-        for build in ("old", "new") if turn % 2 == 0 else ("new", "old"):
+        for build in results if turn % 2 == 0 else reversed(results):
             app = TouchGrass(device, args.apks / f"{build}.apk", accessibility=True)
             app.focus(session())
             device.settle()
@@ -72,7 +101,9 @@ def main():
             if not app.ready():
                 raise RigError("The accessibility service went away while measuring")
             results[build]["runs"].append(run)
-            print(build, turn + 1, json.dumps(run), flush=True)
+            if device.api > 30 and build != "old":  # The old build has no cover.
+                results[build].setdefault("windows", []).append(covering(device))
+            print(build, turn + 1, json.dumps(run), json.dumps(results[build].get("windows", [None])[-1]), flush=True)
     for build, result in results.items():
         result["median"] = {phase: {name: median(run[phase][name] for run in result["runs"])
                                     for name in ("both_ms", "touch_grass_ms", "system_server_ms")}

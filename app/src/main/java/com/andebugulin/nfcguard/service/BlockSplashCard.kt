@@ -63,7 +63,8 @@ internal class BlockSplashCard @JvmOverloads constructor(
     override fun getAccessibilityClassName(): CharSequence = BlockSplashCard::class.java.name
 
     fun fadeOut(duration: Long) {
-        if (meadow.motionEnabled) card.animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(duration).start()
+        if (!meadow.motionEnabled || meadow.still) return
+        card.animate().alpha(0f).translationY(-dp(6).toFloat()).setDuration(duration).start()
     }
 
     /** The same block again: undo a fade that has begun and play the lock once more. */

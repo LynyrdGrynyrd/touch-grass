@@ -26,6 +26,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowWindowManagerImpl
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-w360dp-h640dp-mdpi")
@@ -114,10 +115,13 @@ class BlockFeedbackTest {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
         val splash = BlockSplash(app)
-        assertTrue(splash.show(gentle = false))
-        main.idleFor(Duration.ofMillis(15))
-        val card = Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java))
-            .views.single() as BlockSplashCard
+        fun open(): BlockSplashCard {
+            assertTrue(splash.show(gentle = false))
+            main.idleFor(Duration.ofMillis(15))
+            return Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java))
+                .views.single() as BlockSplashCard
+        }
+        val card = open()
         val art = card.descendants.filterIsInstance<BlockerMeadow>().single()
         val place = Rect(0, 0, art.width, art.height).also { card.offsetDescendantRectToMyCoords(art, it) }
         assertEquals("no taller than what it shows", card.height - 16, place.bottom)
@@ -138,6 +142,18 @@ class BlockFeedbackTest {
         repeat(12) { main.idleFor(Duration.ofMillis(15)) }
         assertEquals("the same block again stops the fade", listOf(inside, shadow, edge), alphas())
         splash.dismiss()
+
+        // On a phone that was just too slow for the picture, the card only goes.
+        ReflectionHelpers.setStaticField(BlockerMeadow::class.java, "stillUntil", Long.MAX_VALUE)
+        try {
+            val still = open()
+            splash.fadeOut(180)
+            repeat(6) { main.idleFor(Duration.ofMillis(15)) }
+            assertEquals(1f, still.getChildAt(0).alpha)
+        } finally {
+            splash.dismiss()
+            ReflectionHelpers.setStaticField(BlockerMeadow::class.java, "stillUntil", 0L)
+        }
     }
 
     @Test fun cancellationDropsQueuedAndVisibleCardsAndInvalidResultsNeverFallBackToAToast() {

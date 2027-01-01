@@ -240,7 +240,8 @@ covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the lis
 
 The blocking screen, the covers and the card are drawn without Android's render thread. On a busy
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
-the meadow itself and rests after each frame, so a slow phone shows fewer of them.
+the meadow itself and rests after each frame, so a slow phone shows fewer of them. After three
+frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
 
 In split screen nothing goes Home. Each blocked half is covered, and the divider and
 the navigation bar stay free, so either one still ends it.

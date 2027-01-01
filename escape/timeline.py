@@ -700,7 +700,8 @@ class Timeline:
         return [since(gone) if gone else 0, since(came)]
 
     def hang_up_shows(self, since):
-        """When the red button that ends a call first showed in the middle, below the pop-up's own, or None."""
+        """When the red button that ends a call first showed in the middle, below the pop-up's own, or None. On Android 8 to 12 it
+        lies between the cells that are kept, so it never shows here."""
         middle = [i for i, cell in enumerate(KEPT) if cell & cells_in((400, 300, 600, 1000))]
         return next((at for at, row in self.drawn if at >= since and any(
             red >= 150 and red - max(green, blue) >= 90 for red, green, blue in (row[i] for i in middle))), None)

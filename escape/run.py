@@ -417,7 +417,7 @@ class Device:
         """What Android's log says about Touch Grass's process, as (uptime in ms, text): its starts and ends, what
         it was started for, and frames it drew late."""
         said = self.sh("logcat -d -b main -b system -b events -v threadtime -v monotonic | grep -E '"
-                       f"(Start proc|Killing|ANR in|Scheduling restart|am_(anr|crash|kill|proc_died|create_service|"
+                       f"(Start proc|Killing|ANR in|Scheduling restart|am_(anr|crash|kill|proc_died|"
                        f"schedule_service_restart|process_|service_crashed|foreground_service_start)).*{TG}"
                        "|Choreographer: Skipped|Davey!'", check=False)
         lines = [line.split(None, 3) for line in said.splitlines()]
@@ -1760,8 +1760,7 @@ def restart(rig, name):
     life = device.life(timeline.processes)
     timeline.under = timeline.connecting(BLOCKED) | {
         "clock_ahead_ms": [ahead, round(device.clocks()[1] - time.time() * 1000)],
-        "life": life, "service_at_ms": next((at for at, text in life if "am_create_service" in text
-                                             and "ForegroundDetectorService" in text), None)}
+        "life": life, "process_at_ms": next((at for at, text in life if "Start proc" in text), None)}
     return timeline
 
 
@@ -1845,7 +1844,7 @@ def came_back(timeline, life, start, end):
                      if start < at < end and all(word in text for word in words)), (None, None))
     _, started = first("Start proc")
     return {"started_ms": first("Start proc")[0], "started_for": started and started.split(" for ", 1)[1],
-            "blocker_ms": first("am_create_service", "BlockerService")[0],
+            "blocker_ms": first("am_foreground_service_start", "BlockerService")[0],  # From Android 12.
             "accessibility_ms": next((at - start for at, on in timeline.connections if on and start < at < end), None)}
 
 
@@ -2479,7 +2478,7 @@ def verdict(route, control, runs):
                          f"Run {n}: accessibility connected {run['connected_ms']} ms after timing began, with "
                          f"{run['before_connecting_ms']} ms of use before and "
                          f"{' to '.join(map(str, run['after_connecting_ms']))} ms after. "
-                         f"Its service started {run['service_at_ms']} ms after the phone did. The phone's clock was "
+                         f"Its process started {run['process_at_ms']} ms after the phone did. The phone's clock was "
                          f"{' and then '.join(map(str, run['clock_ahead_ms']))} ms ahead of the rig's.")
     if not route.steady and not all(all(run["service"]) for run in runs):
         notes.append("The accessibility service was off in at least one run.")

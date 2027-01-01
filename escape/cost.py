@@ -11,9 +11,13 @@ import time
 from run import ALLOWED, BLOCKED, OTHER, TG, Device, RigError, TouchGrass, session
 
 
+TIMES = ("both_ms", "touch_grass_ms", "system_server_ms", "phone_ms")
+
+
 def used(device):
-    """Processor time so far of Touch Grass and system_server, in ms."""
-    total = {}
+    """Processor time so far of Touch Grass, system_server and everything on the phone, in ms."""
+    busy = [int(ticks) for ticks in device.sh("head -n 1 /proc/stat").split()[1:9]]
+    total = {"phone": (None, (sum(busy) - busy[3] - busy[4]) * 10)}  # Without idle and waiting for storage.
     for name in (TG, "system_server"):
         pid = device.sh(f"pidof {name}")
         fields = device.sh(f"su 0 cat /proc/{pid}/stat").rsplit(")", 1)[1].split()
@@ -27,8 +31,8 @@ def over(device, work):
     after, took = used(device), time.monotonic() - began
     if any(before[name][0] != after[name][0] for name in before):
         raise RigError("A process restarted while its processor time was measured")
-    own, system = (after[name][1] - before[name][1] for name in (TG, "system_server"))
-    return {"both_ms": own + system, "touch_grass_ms": own, "system_server_ms": system, "seconds": round(took, 1)}
+    own, system, phone = (after[name][1] - before[name][1] for name in (TG, "system_server", "phone"))
+    return dict(zip(TIMES, (own + system, own, system, phone))) | {"seconds": round(took, 1)}
 
 
 def switching(device, seconds, every):
@@ -70,6 +74,15 @@ def covering(device):
     return {"card_kb": card, "cover_kb": cover, "cover_30_s": cost}
 
 
+def left_open(device, seconds):
+    """The blocked app is opened and nobody does anything about it. Either a cover stays up or the home screen does."""
+    device.start(BLOCKED)
+    time.sleep(5)
+    covered = device.shows(TG)
+    cost = over(device, lambda: time.sleep(seconds))
+    return {"left_open": cost | {"covered": [covered, device.shows(TG)], "in_front": device.top()}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -78,6 +91,8 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--left-open", type=int, metavar="SECONDS",
+                        help="Only measure this long with a blocked app opened and left alone")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Only a disposable emulator: this replaces Touch Grass and its data")
@@ -95,22 +110,23 @@ def main():
             device.settle()
             device.start(ALLOWED)
             time.sleep(10)
-            run = {"idle": over(device, lambda: time.sleep(60)),
-                   "switching_2_a_minute": over(device, lambda: switching(device, 60, 30)),
-                   "switching": over(device, lambda: switching(device, 60, 2))}
+            run = left_open(device, args.left_open) if args.left_open else {
+                "idle": over(device, lambda: time.sleep(60)),
+                "switching_2_a_minute": over(device, lambda: switching(device, 60, 30)),
+                "switching": over(device, lambda: switching(device, 60, 2))}
             if device.api > 28:  # Older versions don't sum it up.
                 results[build].setdefault("rest_kb", []).append(memory(device))
             if not app.ready():
                 raise RigError("The accessibility service went away while measuring")
             results[build]["runs"].append(run)
-            if device.api > 30 and not build.startswith("old"):  # The old build has no cover.
+            if device.api > 30 and not build.startswith("old") and not args.left_open:  # The old build has no cover.
                 results[build].setdefault("windows", []).append(covering(device))
             print(build, turn + 1, json.dumps(run), json.dumps(results[build].get("windows", [None])[-1]), flush=True)
     for build, result in results.items():
         result["median"] = {phase: {name: median(run[phase][name] for run in result["runs"])
-                                    for name in ("both_ms", "touch_grass_ms", "system_server_ms")}
+                                    for name in TIMES}
                             for phase in result["runs"][0]}
-    (args.out / f"cost-{args.image}.json").write_text(json.dumps(list(results.values()), indent=1))
+    (args.out / f"cost-{args.image}{'-left-open' if args.left_open else ''}.json").write_text(json.dumps(list(results.values()), indent=1))
 
 
 if __name__ == "__main__":

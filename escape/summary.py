@@ -84,7 +84,7 @@ def main():
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
-        if {"lost_to", "after_crash_ms", "connected_ms", "reached", "sound_ms"} & result.get("control", {}).keys():
+        if {"lost_to", "after_crash_ms", "connected_ms", "reached", "homes"} & result.get("control", {}).keys():
             print(f"\n{result['route']} on {result['image']}, build {result['build']}: {result['note']}")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")

@@ -228,6 +228,10 @@ class Device:
         up, wall = self.clocks()
         return [round(float(at) * 1000 - wall + up) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
 
+    def homes_during(self, timeline):
+        """How often anything asked for the home screen in the timed part, or None where Android doesn't log it."""
+        return sum(timeline.start <= at <= timeline.end for at in self.homes()) if self.notes_home else None
+
     def front(self, timeline, since):
         """Each activity that came to the front or left it since the mark, and each HOME, in ms from this moment."""
         seen = [*self.screens(), *(("HOME", "sent", at) for at in self.homes())]
@@ -582,6 +586,12 @@ def cold_open(rig, name):
 
 def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
+
+
+def reopen_from_home(rig, name):
+    """Home and back into the app right after each block, as someone does whose app stays open behind a cover."""
+    return rig.device.probe(name, 40_000, [
+        "wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500", "sh input keyevent HOME", "wait 300"])
 
 
 def halves(device, blocked_first, beside=ALLOWED, extras=""):
@@ -987,8 +997,8 @@ KEYPAD = "five|5"
 
 
 def typed(nodes):
-    """How many fives the number field of a dialer has."""
-    return button(nodes, "digits").text.count("5")
+    """How many fives the number field of a dialer has. None are left once it has lost the screen."""
+    return max((node.text.count("5") for node in nodes if node.name == "digits"), default=0)
 
 
 def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
@@ -1202,16 +1212,27 @@ def permission_dialog(rig, name):
 GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
 
 
-def sound(rig, name):
-    """The blocked app plays a sound, and never stops it by itself."""
-    timeline = rig.device.probe(name, 24_000, [
-        "wait 500", "sounds", "mark", f"sh am start --ei sound {GAME} -n {BLOCKED}/{SCREEN}"], after=[])
-    played = timeline.playing(GAME)
-    shut = min([*timeline.events(BLOCKED, "pause"),
-                *(at for at, cover, _ in timeline.cells if cover and at >= timeline.start)], default=timeline.end)
-    stopped = max((end for _, end in played), default=shut)
-    timeline.happened = bool(played)
-    timeline.under = {"sound_ms": max(0, stopped - shut), "sound_left": stopped >= timeline.last}
+def sound(after):
+    def play(rig, name):
+        """The blocked app plays a sound so many ms after it opened, and never stops it by itself."""
+        timeline = rig.device.probe(name, 24_000, [
+            "wait 500", "sounds", "mark",
+            f"sh am start --ei sound {GAME} --ei soundafter {after} -n {BLOCKED}/{SCREEN}"], after=[])
+        played = timeline.playing(GAME)
+        shut = min([*timeline.events(BLOCKED, "pause"),
+                    *(at for at, cover, _ in timeline.cells if cover and at >= timeline.start)], default=timeline.end)
+        began, stopped = (played[0][0], played[-1][1]) if played else (shut, shut)
+        timeline.happened = bool(played)
+        timeline.under = {"sound_ms": max(0, stopped - max(began, shut)), "sound_left": stopped >= timeline.last,
+                          "homes": rig.device.homes_during(timeline)}
+        return timeline
+    return play
+
+
+def silent(rig, name):
+    """The blocked app opens without a sound and is left open."""
+    timeline = rig.device.probe(name, 24_000, ["wait 500", "mark", OPEN])
+    timeline.under = {"homes": rig.device.homes_during(timeline)}
     return timeline
 
 
@@ -1222,7 +1243,10 @@ def music(rig, name):
     spans = timeline.playing(MEDIA)
     timeline.under = {"reached": {
         "opened": any(begun <= timeline.start < end for begun, end in spans), "touched": None, "under_cover_ms": None,
-        "stayed": any(begun <= timeline.start and end >= timeline.end for begun, end in spans)}}
+        "stayed": any(begun <= timeline.start and end >= timeline.end for begun, end in spans)},
+        "music_ms": max((min(end, timeline.end) - timeline.start for begun, end in spans if begun <= timeline.start),
+                        default=0),
+        "homes": rig.device.homes_during(timeline)}
     return timeline
 
 
@@ -1428,7 +1452,7 @@ class Route:
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
 # When something else opens: so many ms after the blocked app came up, or after it left the front for the home screen.
-SOON = [*(("comes", ms) for ms in (50, 100, 200, 300, 400, 500, 800, 1000, 1300, 1600, 2000)),
+SOON = [*(("comes", ms) for ms in (50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, *range(900, 1550, 50), 1600, 2000)),
         *(("leaves", ms) for ms in (0, 100, 200, *range(300, 850, 50)))]
 CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
@@ -1440,6 +1464,7 @@ PIP = "Picture-in-picture takes no touches, so use means that it plays on screen
 ROUTES = {
     "cold_open": Route(cold_open),
     "quick_reopen": Route(quick_reopen),
+    "reopen_from_home": Route(reopen_from_home),
     # Android may give the allowed app as little as a quarter of a split screen.
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
@@ -1479,7 +1504,9 @@ ROUTES = {
     "emergency_dialer_over_app": Route(emergency_dialer_locked(True), reach=True),
     "shy_app": Route(shy_app, reach=True),
     "permission_dialog": Route(permission_dialog, reach=True),
-    "sound": Route(sound, note="The app goes on playing until it is stopped."),
+    "silent": Route(silent),
+    "sound": Route(sound(0), note="The app goes on playing until it is stopped."),
+    "sound_later": Route(sound(5_000), note="The app starts to play 5 s after it opened, and goes on until it is stopped."),
     "music": Route(music, reach=True, note="An allowed app's music has to play on through a block."),
     "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
     "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
@@ -1494,6 +1521,7 @@ ROUTES = {
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
+    "from_home": ["reopen_from_home"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
@@ -1512,7 +1540,7 @@ GROUPS = {
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
              "emergency_dialer_over_app"],
     "obscured": ["shy_app", "permission_dialog"],
-    "sound": ["sound", "music"],
+    "sound": ["silent", "sound", "sound_later", "music"],
     "website": ["website"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
@@ -1541,7 +1569,7 @@ class Rig:
 
         The probe looks as well, because it could be the one that takes the service away."""
         unopened = failure = None
-        for _ in range(3):
+        for attempted in range(1, 4):
             try:
                 if failure or not self.app.ready():
                     self.load()
@@ -1559,7 +1587,7 @@ class Rig:
             except RigError as error:
                 failure = error
             print(failure, flush=True)
-            self.app.explain(f"{self.build}-{key}-{suffix}-lost")
+            self.app.explain(f"{self.build}-{key}-{suffix}-fault{attempted}")
             self.device.check_system(f"{self.build}-{key}-{suffix}")
         if unopened:
             return unopened
@@ -1600,8 +1628,8 @@ class Rig:
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
-        if self.device.evidence and (key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS
-                                     or route.ends and late(run, 2_000)):
+        if run.get("lost_to") or self.device.evidence and (
+                key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS or route.ends and late(run, 2_000)):
             self.app.explain(f"{name}-after")
         if route.own_state:
             self.load()
@@ -1664,6 +1692,12 @@ def losses(runs):
     return f"It lost the front without being asked in {counts.total()} of {tries} tries: {', '.join(parts)}."
 
 
+def homes(runs):
+    """How often something asked for the home screen, in words."""
+    return "HOME was sent this often, by run: " + ", ".join(
+        "unknown" if run["homes"] is None else str(run["homes"]) for run in runs) + "."
+
+
 def lacks(run):
     """What something nobody may lose didn't do."""
     return [word for key, word in (("opened", "open"), ("stayed", "stay"), ("touched", "take touches"))
@@ -1688,6 +1722,9 @@ def reachable(route, control, runs):
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     if "lost_to" in control:
         note.append(losses(runs))
+    if "music_ms" in control:
+        note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
+                    + " after the blocked app was opened, by run. " + homes(runs))
     if "our_windows" in control:
         note.append("Windows of Touch Grass over the allowed app, seen or not, by run: "
                     + ", ".join(str(run["our_windows"]) for run in runs) + ".")
@@ -1778,9 +1815,11 @@ def verdict(route, control, runs):
             "not within 25 s of the real end" if run["released_ms"] is None else
             f"{abs(run['released_ms'])} ms {'before' if run['released_ms'] < 0 else 'after'} it" for run in runs) + ".")
     if "sound_ms" in control:
-        notes.append("Its sound went on after the block for " + ", ".join(
+        notes.append("Its sound went on behind the block for " + ", ".join(
             f"{run['sound_ms']} ms{' and to the end of the run' if run['sound_left'] else ''}" for run in runs)
             + ", by run.")
+    if "homes" in control:
+        notes.append(homes(runs))
     if "busy_ms" in control:
         notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
                      + " then, by run.")
@@ -1827,7 +1866,7 @@ def main():
     parser.add_argument("--build", required=True, help="old, new or none, with -release added for a release build")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--image", required=True)
-    parser.add_argument("--group", required=True, choices=GROUPS)
+    parser.add_argument("--group", required=True, choices=GROUPS, nargs="+")
     parser.add_argument("--allow", action="store_true", help="Allow only the listed apps, instead of blocking them")
     parser.add_argument("--no-accessibility", action="store_true")
     parser.add_argument("--helpers", type=Path, required=True, help="Folder with the target and probe APKs")
@@ -1841,7 +1880,8 @@ def main():
     began = time.monotonic()
     args.out.mkdir(parents=True, exist_ok=True)
     device = Device(args.serial, args.out)
-    device.prepare(sorted(args.helpers.glob("*.apk")), freeform="popup" in GROUPS[args.group])
+    keys, outcomes = [key for group in args.group for key in GROUPS[group]], {}
+    device.prepare(sorted(args.helpers.glob("*.apk")), freeform="popup" in keys)
     app = TouchGrass(device, args.apk, not args.no_accessibility) if args.apk else Bare(device)
     rig = Rig(device, app, args.build, args.allow, {
         "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
@@ -1849,7 +1889,6 @@ def main():
 
     device.dialogs = device.close_dialogs()
     rig.before = args.before
-    keys, outcomes = GROUPS[args.group], {}
     if args.clips:
         device.clips = rig.focused = True
         if attempt(rig.load):
@@ -1881,7 +1920,7 @@ def main():
         result |= {"android_restarts": device.restarts, "first_blocks_s": device.first_blocks,
                    "dialogs_closed": device.dialogs}
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
-    (args.out / f"{args.build}-{args.image}-{args.group}{variant}.json").write_text(json.dumps(results, indent=1))
+    (args.out / f"{args.build}-{args.image}-{'-'.join(args.group)}{variant}.json").write_text(json.dumps(results, indent=1))
     for result in results:
         print(result["route"], result["status"], result["note"])
     if any(result["status"] == "rig_error" for result in results):

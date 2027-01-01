@@ -39,7 +39,8 @@ public class Screen extends Activity {
         // As banks do, so that nobody can be led to tap through another app's window.
         findViewById(android.R.id.content).setFilterTouchesWhenObscured(intent.getBooleanExtra("shy", false));
         int usage = intent.getIntExtra("sound", 0);
-        if (usage != 0) Sound.play(getApplicationContext(), usage);
+        if (usage != 0) getWindow().getDecorView().postDelayed(
+                () -> Sound.play(getApplicationContext(), usage), intent.getIntExtra("soundafter", 0));
         if (intent.getBooleanExtra("dialogs", false)) flicker(new AlertDialog.Builder(this)
                 .setMessage("Escape").setCancelable(false).create());
         if (intent.getBooleanExtra("ask", false)) requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);

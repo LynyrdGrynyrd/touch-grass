@@ -656,9 +656,10 @@ public final class Probe extends Instrumentation {
         started("log", () -> {
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(
                     new ParcelFileDescriptor.AutoCloseInputStream(log)))) {
-                for (String line; came.getCount() > 0 && (line = lines.readLine()) != null; ) {
+                // To the end. Android 8 ends the instrumentation if nobody reads what a command still has to say.
+                for (String line; (line = lines.readLine()) != null; ) {
                     String[] event = line.split(" ");
-                    if (event.length == 3 && event[0].equals(app[0]) && event[1].equals(what)
+                    if (came.getCount() > 0 && event.length == 3 && event[0].equals(app[0]) && event[1].equals(what)
                             && Long.parseLong(event[2]) >= marked) {
                         loggedAt = Long.parseLong(event[2]);
                         came.countDown();

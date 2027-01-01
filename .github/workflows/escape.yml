@@ -49,13 +49,15 @@ jobs:
           (cd "$RUNNER_TEMP/trace" && ./gradlew --init-script "$init" :app:assembleDebug)
           cp "$RUNNER_TEMP/trace/app/build/outputs/apk/debug/app-debug.apk" apks/trace.apk
           # soft draws covers without the graphics chip, and soft-attached also keeps one ready out of sight.
+          # bare only ever shows the plain cover, which is the least that these emulators need.
           # Here only until we have chosen. Temporary.
-          for build in soft soft-attached trace-soft; do
+          for build in soft soft-attached bare trace-soft; do
             mkdir "$RUNNER_TEMP/$build"
             git archive HEAD | tar -x -C "$RUNNER_TEMP/$build"
             patch -p1 --fuzz=0 -d "$RUNNER_TEMP/$build" < escape/soft.patch
           done
           patch -p1 --fuzz=0 -d "$RUNNER_TEMP/soft-attached" < escape/attached.patch
+          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/bare" < escape/bare.patch
           patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace-soft" < escape/trace.patch
           for build in soft soft-attached trace-soft; do
             (cd "$RUNNER_TEMP/$build" && ./gradlew --init-script "$init" :app:assembleDebug)
@@ -74,7 +76,7 @@ jobs:
             -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old trace soft soft-attached trace-soft; do
+          for build in new old trace soft soft-attached bare trace-soft; do
             tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
             (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
             "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
@@ -107,7 +109,7 @@ jobs:
           released = [*tried, "new-release", "old-release"]
           # Each job has 3 runs, and restart and own_screen need 6.
           for copy in ("", "-2"):
-              add(tried, ["restart"], some, copy)
+              add(["bare-release", *tried], ["restart"], some, copy)
           add(tried, ["after_block", "reopen"], some)
           for copy in ("", "-2"):
               add(tried, ["own_screen"], some, copy)

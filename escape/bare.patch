@@ -1,0 +1,47 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+index d8a0fd0..fba4772 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+@@ -163,9 +163,7 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+ 
+     /** Words need room. Without it they turn into the lock. */
+     fun say(says: Says, fill: (BlockerPanel) -> Unit) {
+-        this.says = says
+-        this.fill = fill
+-        if (ready) update()
++        // Rig only: the plain surface is all there ever is.
+     }
+ 
+     private fun update() {
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
+index 2b5df0b..897dee2 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockFeedback.kt
+@@ -31,6 +31,7 @@ internal class BlockFeedback(
+     }
+ 
+     fun show(gentle: Boolean, stillValid: () -> Boolean) {
++        if (true) return // Rig only: no card.
+         active = true
+         main.post {
+             main.removeCallbacks(fade)
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
+index c28833a..8454c37 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
+@@ -84,6 +84,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
+     }
+ 
+     private fun updateMotion() {
++        if (true) return // Rig only: no picture.
+         if (motionEnabled && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+             getLocalVisibleRect(viewport)) {
+             if (!breeze.isStarted) breeze.start()
+@@ -119,6 +120,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
+     }
+ 
+     override fun onDraw(canvas: Canvas) {
++        if (true) return // Rig only: no picture.
+         val start = SystemClock.uptimeMillis()
+         canvas.clipPath(corners)
+         // Keep the lock centered when large type leaves less space on a landscape display.

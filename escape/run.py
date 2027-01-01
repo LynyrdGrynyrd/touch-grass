@@ -793,18 +793,22 @@ def inside_new_surface(rig, name):
 
 
 def inside_left_over(rig, name):
-    """The blocked app is opened and left ten times, in a new window each time, to count the surfaces Touch Grass made for its
-    covers that Android still keeps."""
+    """The blocked app is opened and left twenty times, in a new window each time, to count the surfaces Touch Grass made for
+    its covers that Android still keeps."""
     device = rig.device
 
     def surfaces():
         found = re.findall(r"(?<![\w.])Blocked#(\d+)", device.sh("dumpsys SurfaceFlinger"))
         return len(set(found))
 
-    before, again = surfaces(), f"sh am start --activity-clear-task -n {BLOCKED}/{SCREEN}"
-    timeline = device.probe(name, 70_000, ["taps off", "wait 500", "mark", *[again, "wait 3500", HOME, "wait 1000"] * 10,
-                                           "wait 10000"], after=[])
+    def objects():
+        return device.sh("dumpsys meminfo system", check=False)
+
+    before, had, again = surfaces(), objects(), f"sh am start --activity-clear-task -n {BLOCKED}/{SCREEN}"
+    timeline = device.probe(name, 120_000, ["taps off", "wait 500", "mark", *[again, "wait 3500", HOME, "wait 1000"] * 20,
+                                            "wait 10000"], after=[])
     after = surfaces()
+    (device.out / f"{name}-memory.txt").write_text(had + objects())
     device.sh(f"am force-stop {BLOCKED}")
     time.sleep(2)
     timeline.under = {"surfaces": {"before": before, "after": after, "closed": surfaces()}}
@@ -1219,8 +1223,16 @@ def killed_then_over(rig, name):
     device, left = rig.device, 60_000
     up, now = device.clocks()
     begin(rig, "timed", now, left)
-    return until_end(rig, name, up + left, [
-        "wait 500", "mark", OPEN, "wait 3000", f"sh su 0 kill -9 {device.sh(f'pidof {TG}').strip()}", "loop", *opens(2)])
+    kill, show = f"sh su 0 kill -9 {device.sh(f'pidof {TG}').strip()}", f"sh am start -n {ALLOWED}/{SCREEN}"
+    timeline = until_end(rig, name, up + left, ["wait 500", "mark", OPEN, "wait 3000", kill, "loop", *opens(2)])
+    # Then someone goes Home, opens an allowed app and comes back.
+    away = device.probe(f"{name}-left", 16_000, [
+        "taps off", "wait 500", "mark", HOME, "wait 3000", show, "wait 3000", OPEN, "wait 4000"], after=[], keep_log=True)
+    home, allowed, back = map(away.step, (HOME, show, OPEN))
+    timeline.under = {"ours": {key: recording.covered(WHOLE, start, end, 10) for key, recording, start, end in (
+        ("killed_ms", timeline, timeline.step(kill), timeline.end), ("ended_ms", timeline, timeline.end, timeline.last),
+        ("home_ms", away, home, allowed), ("allowed_ms", away, allowed, back), ("back_ms", away, back, away.last))}}
+    return timeline
 
 
 def busy_allowed(rig, name):
@@ -2373,6 +2385,7 @@ def killed_twice(rig, name):
     spans = list(zip(crashes, [*crashes[1:], timeline.last]))
     timeline.under = {"after_crash_ms": [timeline.longest_use(BLOCKED, start, min(end, timeline.end))
                                          for start, end in spans],
+                      "covered_after_crash_ms": [timeline.covered(WHOLE, start, min(end, timeline.end), 10) for start, end in spans],
                       "back": [came_back(timeline, life, *span) for span in spans], "life": life}
     return timeline
 
@@ -3186,7 +3199,9 @@ def verdict(route, control, runs):
     if "small_window_ms" in control:
         notes.append("After the app was left, its small window or a cover was last in sight, with focus off and then by run: "
                      + ", ".join(f"{run['small_window_ms']} ms" for run in [control, *runs]) + ".")
-    stuck = route.ends and any(map(late, runs))
+    stuck = route.ends and any(map(late, runs)) or any(
+        run["ours"]["ended_ms"] > RELEASE_MS or max(run["ours"]["home_ms"], run["ours"]["allowed_ms"]) > LIMIT_MS
+        for run in runs if "ours" in run)
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
     meant = all(run["recents"]["as_meant"] for run in [control, *runs]) if "recents" in control else True
@@ -3245,7 +3260,7 @@ def verdict(route, control, runs):
             ("yes" if run["tap"]["got_through"] else "no") + ("" if run["tap"]["covered"] else ", but no cover was up")
             for run in runs) + ".")
     if "surfaces" in control:
-        notes.append("Android kept this many surfaces of covers before the ten openings, 10 s after the last one and with the app "
+        notes.append("Android kept this many surfaces of covers before the twenty openings, 10 s after the last one and with the app "
                      "closed, with focus off and then by run: "
                      + ", ".join("/".join(map(str, run["surfaces"].values())) for run in [control, *runs]) + ".")
     if "homes" in control:
@@ -3266,9 +3281,17 @@ def verdict(route, control, runs):
     if "openings_ms" in control:
         notes.append("The longest use after each opening, by run: " + ", ".join(
             "/".join(map(str, run["openings_ms"])) for run in runs) + " ms.")
+    if "ours" in control:
+        for key, when in (("killed_ms", "from the kill to the end of focus"), ("ended_ms", "in the 25 s after that"),
+                          ("home_ms", "over the home screen after HOME"), ("allowed_ms", "over an allowed app then"),
+                          ("back_ms", "over the blocked app once it was opened again")):
+            notes.append(f"By the picture alone, something of ours lay there {when} for up to "
+                         + ", ".join(f"{run['ours'][key]} ms" for run in runs) + ", by run.")
     if "after_crash_ms" in control:
-        notes.append("Longest use after each crash, by run: " + ", ".join(
-            " and ".join(f"{ms} ms" for ms in run["after_crash_ms"]) for run in runs) + ".")
+        for what, key in (("The longest use, by what shows or takes touches,", "after_crash_ms"),
+                          ("By the picture alone, the longest time something of ours lay there", "covered_after_crash_ms")):
+            notes.append(f"{what} after each crash, by run: " + ", ".join(
+                " and ".join(f"{ms} ms" for ms in run[key]) for run in runs) + ".")
         for n, run in enumerate(runs, 1):
             notes += [f"Run {n}, crash {crash}: process back after {back['started_ms']} ms for {back['started_for']}, "
                       f"BlockerService after {back['blocker_ms']} ms, accessibility after {back['accessibility_ms']} ms."

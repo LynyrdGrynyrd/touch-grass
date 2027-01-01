@@ -14,7 +14,7 @@ from unittest.mock import patch
 import calls
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
+from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
                  popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS)
@@ -1265,10 +1265,44 @@ class TimelineTest(unittest.TestCase):
 
     def test_surfaces_of_covers_are_told_from_other_layers(self):
         said = iter(["", "Layer (Blocked#71) hidden\n parent Blocked#71\n org.touchgrass.escape.blocked/x.Blocked#9\n Blocked#80", "Blocked#80"])
-        device = SimpleNamespace(sh=lambda command, **_: next(said) if "Flinger" in command else "", probe=lambda *_, **more: Timeline("", ""))
-        with patch("time.sleep"):
+        with patch("time.sleep"), tempfile.TemporaryDirectory() as out:
+            device = SimpleNamespace(sh=lambda command, **_: next(said) if "Flinger" in command else "", out=Path(out),
+                                     probe=lambda *_, **more: Timeline("", ""))
             self.assertEqual(ROUTES["inside_left_over"].play(SimpleNamespace(device=device), "name").under["surfaces"],
                              {"before": 0, "after": 2, "closed": 1})
+
+    def test_what_stays_of_a_cover_once_touch_grass_was_killed(self):
+        cover, none = f"{'f' * 288},{'0' * 288}", f"{'0' * 288},{'0' * 288}"
+
+        def play(stays):
+            """A session from 1000 to 61000. It is killed at 4000, and its cover goes then, or not before the app is closed at 101500."""
+            def probe(name, ms, script, **more):
+                left = name.endswith("-left")
+                steps = {"mark": 100_500, HOME: 100_500, OPEN: 106_500} if left else {"mark": 1_500, OPEN: 1_500, script[4]: 4_000}
+                steps |= {step: 103_500 for step in script if ALLOWED in step}
+                pictures = ((100_000, stays), (101_500, False)) if left else ((1_600, True), (4_100, stays))
+                return Timeline("".join(f"X {at} {step}\n" for step, at in steps.items())
+                                + "".join(f"M {at},{cover if on else none}\n" for at, on in pictures)
+                                + f"F {110_000 if left else 86_000},0,0,0,0,0,0,0\n")
+            device = SimpleNamespace(sh=lambda command, **_: "77\n", probe=probe, clocks=lambda: (1_000, 0), home=lambda: None)
+            app = SimpleNamespace(load=lambda *_: None)
+            return ROUTES["killed_then_over"].play(SimpleNamespace(device=device, focused=False, allow=False, app=app), "name").under["ours"]
+        self.assertEqual(play(False), {"killed_ms": 100, "ended_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0})
+        self.assertEqual(play(True), {"killed_ms": 57_000, "ended_ms": 25_000, "home_ms": 1_000, "allowed_ms": 0, "back_ms": 0})
+
+    def test_a_cover_that_outlives_focus_fails_although_the_app_takes_touches(self):
+        none = {"killed_ms": 0, "ended_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0}
+        run = lambda **ours: {
+            "longest_ms": 100, "longest_upper_ms": 100, "clear_ms": 100, "clear_upper_ms": 100, "with_still_ms": 100, "seen_ms": 100,
+            "touched_ms": 100, "opened": True, "proof": True, "touch_share": 1, "unknown_ms": 0, "load": [0, 0], "check_misses": 0,
+            "checks": 0, "service": [True], "hidden_ms": 0, "hidden_upper_ms": 0, "released_ms": 0, "ours": none | ours}
+        judge = lambda **ours: verdict(ROUTES["killed_then_over"], run() | {"longest_ms": 9_000, "with_still_ms": 9_000}, [run(**ours)])
+        self.assertEqual(judge()["status"], "held")
+        # The app is left open all the while, and its cover may take 10 s to go.
+        self.assertEqual(judge(ended_ms=9_000, back_ms=9_000)["status"], "held")
+        for stays in {"ended_ms": 11_000}, {"home_ms": 501}, {"allowed_ms": 501}:
+            self.assertEqual(judge(**stays)["status"], "broke_allowed")
+        self.assertIn("in the 25 s after that for up to 11000 ms, by run.", judge(ended_ms=11_000)["note"])
 
     def test_a_new_surface_takes_an_app_that_was_stopped_while_touch_grass_stood_still(self):
         said = []

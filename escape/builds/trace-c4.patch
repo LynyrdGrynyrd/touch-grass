@@ -129,7 +129,7 @@ index 6359438..420604c 100644
          val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
          val blocked = inFront.filter { it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential) }
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-index 685cd0d..54a5cb9 100644
+index 685cd0d..138f30c 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 @@ -33,6 +33,9 @@ class ForegroundDetectorService : AccessibilityService() {
@@ -142,18 +142,33 @@ index 685cd0d..54a5cb9 100644
          AppLogger.init(this)
          enforcer = WindowEnforcer(
              this,
-@@ -91,6 +94,10 @@ class ForegroundDetectorService : AccessibilityService() {
+@@ -77,7 +80,7 @@ class ForegroundDetectorService : AccessibilityService() {
+                 notificationTimeout = 0
+                 if (browserInView) {
+                     // The event a browser sends when its address changes. Every other app sends it too.
+-                    eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
++                    eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SELECTED
+                     flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                 }
+             } else {
+@@ -87,10 +90,16 @@ class ForegroundDetectorService : AccessibilityService() {
+     }
+ 
+     override fun onAccessibilityEvent(event: AccessibilityEvent) {
++        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED) return Trace.loading(event)
+         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
++            Trace.log("content event window=${event.windowId} class=${event.className} types=${event.contentChangeTypes} late=${SystemClock.uptimeMillis() - event.eventTime}")
              enforcer?.contentChanged(event.windowId)
              return
          }
 +        if (Trace.woken == 0L) Trace.woken = SystemClock.elapsedRealtime()
 +        Trace.log("event ${AccessibilityEvent.eventTypeToString(event.eventType)} window=${event.windowId} " +
-+            "app=${event.packageName}${if (event.packageName == "android") " class=${event.className}" else ""} late=${SystemClock.uptimeMillis() - event.eventTime}" +
++            "app=${event.packageName}${if (event.packageName == "android") " class=${event.className}" else if (browserInView) " view=${event.className}" else ""} late=${SystemClock.uptimeMillis() - event.eventTime}" +
 +            if (android.os.Build.VERSION.SDK_INT >= 28) " changes=${event.windowChanges}" else "")
          if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
              event.packageName?.let {
                  enforcer?.observed(event.windowId, it.toString(), event.className?.toString(), event.eventTime)
-@@ -199,7 +206,7 @@ class ForegroundDetectorService : AccessibilityService() {
+@@ -199,7 +208,7 @@ class ForegroundDetectorService : AccessibilityService() {
           */
          fun goHome(): Boolean {
              return try {
@@ -164,16 +179,20 @@ index 685cd0d..54a5cb9 100644
                  false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
 new file mode 100644
-index 0000000..60a81d0
+index 0000000..587c627
 --- /dev/null
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,116 @@
 +package com.andebugulin.nfcguard.service
 +
 +import android.os.Looper
 +import android.os.Process
 +import android.os.SystemClock
 +import android.util.Log
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
 +import kotlin.concurrent.thread
 +
 +/** For the emulator rig only. Never merge this: it logs app names. */
@@ -230,10 +249,91 @@ index 0000000..60a81d0
 +        }
 +    }
 +
++    /** The parts of Chrome's address bar that could tell, by view id. */
++    private val PARTS = mapOf("status" to "location_bar_status", "icon" to "location_bar_status_icon", "loading" to "toolbar_progress_bar")
++    private var watch: kotlinx.coroutines.Job? = null
++
++    /** From a new address on, looks at the address bar every 100 ms for 15 seconds. Logs each change and every full second. */
++    fun watchBar(scope: kotlinx.coroutines.CoroutineScope, window: android.view.accessibility.AccessibilityWindowInfo, browser: String, afterReading: () -> Unit) {
++        watch?.cancel()
++        watch = scope.launch {
++            val began = SystemClock.elapsedRealtime()
++            val descriptions = HashMap<String, String?>()
++            val changes = HashMap<String, Int>()
++            var logged = ""
++            var loggedAt = 0L
++            while (SystemClock.elapsedRealtime() - began < 15_000) {
++                val start = SystemClock.elapsedRealtime()
++                val state = withContext(Dispatchers.IO) {
++                    val root = window.rootOnly() ?: return@withContext "no window"
++                    PARTS.map { (name, id) ->
++                        val node = root.findAccessibilityNodeInfosByViewId("$browser:id/$id").firstOrNull()
++                        if (node != null) {
++                            val description = node.contentDescription?.toString()
++                            if (name in descriptions && descriptions[name] != description) changes.merge(name, 1, Int::plus)
++                            descriptions[name] = description
++                        }
++                        "$name=${if (node == null) "gone" else "there"} changed=${changes[name] ?: 0}"
++                    }.joinToString(" ")
++                }
++                afterReading()
++                val now = SystemClock.elapsedRealtime()
++                if (state != logged || now - loggedAt >= 1_000) {
++                    log("bar since-new-address=${start - began} took=${now - start} $state")
++                    logged = state
++                    loggedAt = now
++                }
++                delay(100)
++            }
++        }
++    }
++
++    private var progress = -1
++
++    /** Chrome's loading bar reports each step. Logs that it moved, not how far it is. */
++    fun loading(event: android.view.accessibility.AccessibilityEvent) {
++        if (event.className != "android.widget.ProgressBar") return
++        log("loading bar window=${event.windowId} ${if (event.currentItemIndex == progress) "same" else if (event.currentItemIndex < progress) "changed, started again" else "changed"}")
++        progress = event.currentItemIndex
++    }
++
 +    private const val SLOW_MS = 30
 +}
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
+index 9b6b236..0e584f5 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
+@@ -79,7 +79,7 @@ internal class WebPages(
+                 if (window.kind != ScreenWindow.Kind.APP || app == null || BlockDecider.blocks(rule, app, exempt) ||
+                     !AddressBar.isBrowser(context, app)) continue
+                 inView += window.id
+-                pages.getOrPut(window.id) { Page(app, info) }.window = info
++                pages.getOrPut(window.id) { Page(app, info).also { Trace.log("browser listed window=${window.id}") } }.window = info
+             }
+         }
+         pages.keys.retainAll(inView)
+@@ -118,6 +118,7 @@ internal class WebPages(
+         page.stale = true
+         if (page.reading) return
+         page.reading = true
++        var asked = SystemClock.elapsedRealtime()
+         scope.launch {
+             while (page.stale && pages[id] === page) {
+                 delay(page.readAt + READ_GAP_MS - SystemClock.elapsedRealtime())
+@@ -125,6 +126,11 @@ internal class WebPages(
+                 page.readAt = SystemClock.elapsedRealtime()
+                 val window = page.window
+                 val reading = withContext(Dispatchers.IO) { readAddress(window, page.browser) }
++                Trace.log("address window=$id waited=${page.readAt - asked} took=${SystemClock.elapsedRealtime() - page.readAt} " +
++                    "${if (reading == null) "none" else if (reading.editing) "typing" else if (reading.host == null) "no site" else if (reading.host == page.host) "same" else "new"} " +
++                    "bar=${reading?.bar?.toShortString()} last-bar=${page.bar.run { "$left,$top,$right,$bottom" }}")
++                asked = SystemClock.elapsedRealtime()
++                if (reading != null && !reading.editing && page.host != null && reading.host != page.host) Trace.watchBar(scope, window, page.browser, afterReading)
+                 afterReading()
+                 // Without an address on the screen, or while one is typed, the page is still the last one.
+                 if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 568a06d..d26e9b8 100644
+index 568a06d..b80c614 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -171,6 +171,7 @@ internal class WindowEnforcer(
@@ -372,3 +472,10 @@ index 568a06d..d26e9b8 100644
              stopNodeEvents()
          }
      }
+@@ -732,5 +771,5 @@ internal class WindowEnforcer(
+ }
+ 
+ /** The top of a window's content, without the rest of it that Android would otherwise send along. */
+-private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
++internal fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root

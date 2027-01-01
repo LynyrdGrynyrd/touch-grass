@@ -111,12 +111,14 @@ jobs:
           add(both, ["power_menu_bottom power_menu_behind", "shade"], everywhere)
           add(["trace-c4-release"], ["emergency_after_block"], ["29", "31"], 40)
           # What Android calls its dialog about a crash, and how soon it shows a cover that was kept ready.
-          add(["trace-c4-release"], ["dialogs phone_dialogs"], ["29", "31"])
+          add(["trace-c4-release"], ["dialogs website website_stalled phone_dialogs"], ["29"])
+          add(["trace-c4-release"], ["dialogs phone_dialogs"], ["31"])
           # c let a blocked app play on behind its cover on 34, and went HOME for an allowed app's music on 34 and 37.
-          add(["trace-c4-release"], ["sound dialogs"], ["34", "37.0"])
-          add(["trace-c4-release"], ["dialogs"], ["36"])
+          add(["trace-c4-release"], ["sound dialogs website website_stalled"], ["34"])
+          add(["trace-c4-release"], ["sound dialogs"], ["37.0"])
+          add(["trace-c4-release"], ["dialogs website website_stalled"], ["36"])
           # Why a blocked app showed for too long after an update and at a session's end on 37 is unknown.
-          add(["trace-c4-release"], ["update clock"], ["37.0"])
+          add(["trace-c4-release"], ["update clock website website_stalled"], ["37.0"])
           # phone_dialogs changes the phone app for good, so it comes last.
           add(both, ["split_taken_over phone_dialogs", "sound", "killed busy_blocked website_stalled"], everywhere)
           # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.

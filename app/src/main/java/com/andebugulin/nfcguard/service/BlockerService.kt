@@ -507,9 +507,10 @@ class BlockerService : Service() {
                 if (home.settling() == 0L) home.forget()
                 true
             }
-            // The window list will be back in a moment. Until then HOME waits as it does there.
-            ForegroundDetectorService.isRunning && home.settling() == 0L &&
-                (foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS || isCallOn()) -> {
+            // The window list will be back in a moment, unless Android does not let us read it.
+            // Until then HOME waits as it does there.
+            ForegroundDetectorService.isRunning && home.settling() == 0L && (isCallOn() ||
+                ForegroundDetectorService.mayReadWindows && foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS) -> {
                 overlayEnforcer.onAllowed()
                 false
             }

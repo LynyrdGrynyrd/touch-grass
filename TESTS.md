@@ -207,7 +207,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `WindowEnforcerTest` | 97 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
-| `BlockerServiceTickTest` | 50 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 51 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 7 | accessibility reconnect and app switches restore blocking, and windows are watched only while something is blocked |
@@ -370,6 +370,10 @@ Known limits:
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
   up or take one down. Until it is free, an app that opens is neither covered nor sent Home,
   and a focus session that starts then is not known yet.
+- **Up to Android 10 an update from a version that could not read the window list leaves it without one** until
+  Android binds the accessibility service anew. Until then usage events find a blocked app and HOME closes it,
+  as before the update, but not during a call. Split halves, pop-ups, picture-in-picture and
+  websites are not covered.
 - **On Samsung, Xiaomi, Redmi and POCO phones a blocked app shows through the notification shade
   and the power menu.** An ordinary overlay can end the accessibility service there, so
   `canCoverBelowSystem` leaves it out until it has been tried on real ones. The app can be seen

@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AppOpsManager
 import android.app.Application
 import android.app.KeyguardManager
@@ -59,7 +60,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
@@ -67,6 +71,7 @@ import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowUsageStatsManager
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
  * One check of the monitoring loop: find the apps in view, decide, enforce.
@@ -498,6 +503,50 @@ class BlockerServiceTickTest {
         usageEvents(blocked)
         tick(service)
         assertFalse("another app may be opening", sentHome())
+    }
+
+    /** Android tells a service which rights it was bound with. */
+    @Implements(AccessibilityService::class)
+    class BoundWith : ShadowAccessibilityService() {
+        @Implementation fun getServiceInfo() = AccessibilityServiceInfo().also {
+            ReflectionHelpers.callInstanceMethod<Unit>(it, "setCapabilities", ClassParameter.from(Int::class.java, rights))
+        }
+
+        companion object { var rights = 0 }
+    }
+
+    /** As on Android 8 to 10 after an update from a version that did not ask for the window list. */
+    @Config(sdk = [26, 29, 34], shadows = [BoundWith::class])
+    @Test fun `without the right to the window list HOME goes at once`() {
+        for ((rights, waits) in listOf(AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT to true, 0 to false)) {
+            BoundWith.rights = rights
+            disconnectAccessibility()
+            accessibility = connectAccessibilityService()
+            val service = service()
+            homesSeen = 0
+            fun opens(app: String) {
+                eventTime = System.currentTimeMillis() - 100
+                usageEvents(app)
+                tick(service)
+            }
+            opens(launcher)
+            opens(blocked)
+            assertEquals(!waits, sentHome())
+            assertFalse("both at once race", overlayShowing(service))
+            if (!waits) assertEquals(blocked, BlockerService.recentBlock.value)
+
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            opens(launcher)
+            val audio = app.getSystemService(AudioManager::class.java)
+            audio.mode = AudioManager.MODE_IN_CALL
+            opens(blocked)
+            assertFalse("HOME could close the call", sentHome())
+            audio.mode = AudioManager.MODE_NORMAL
+            tick(service)
+            if (!waits) assertTrue(sentHome())
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            opens(launcher)
+        }
     }
 
     // ---------------- a main thread that is stuck ----------------

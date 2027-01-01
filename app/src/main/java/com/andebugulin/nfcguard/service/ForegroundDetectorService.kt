@@ -43,6 +43,9 @@ class ForegroundDetectorService : AccessibilityService() {
             }
         ).also { it.stopNodeEvents() }
         instance = this
+        mayReadWindows = serviceInfo?.run {
+            capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0
+        } != false
         isRunning = true
         listen()
         android.util.Log.d("FG_DETECTOR", "ForegroundDetectorService connected")
@@ -175,6 +178,13 @@ class ForegroundDetectorService : AccessibilityService() {
 
         @Volatile
         var isRunning: Boolean = false
+            private set
+
+        /**
+         * Android 8 to 10 bind the service with the rights it had before an update of the app. The first versions did
+         * not ask for the window list, so after an update from one of them there is none until Android binds it anew.
+         */
+        @Volatile internal var mayReadWindows = true
             private set
 
         @Volatile

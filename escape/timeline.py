@@ -298,13 +298,22 @@ class Timeline:
             then = going[-1][1]
             tell = [i for i, cell in enumerate(KEPT) if cell & lost and tells(then[i])]
             gone = next((t for t, row in going if not tell or median(
-                remains(row[i], then[i]) if raw else remains_if(row[i], then[i], self.others) for i in tell) < LEFT), at)
+                remains(row[i], then[i]) if raw else
+                0 if self._home_shows(row) and alike([row[i]], [self.drawn[0][1][i]]) else
+                remains_if(row[i], then[i], self.others) for i in tell) < LEFT), at)
             if gone > at:
                 kept.append((at, gone, lost))
         for at, gone, lost in kept:
             cells.append((gone, *value_at([(t, (cover, blocked)) for t, cover, blocked in self.solid], gone)))
         return sorted({t: (t, cover | reduce(or_, (lost for at, gone, lost in kept if at <= t < gone), 0), blocked)
                        for t, cover, blocked in cells}.values())
+
+    def _home_shows(self, row):
+        """Whether the home screen, which a recording begins with, is in sight again without a cover over it. Its dark places are too
+        much like a cover to tell, so the others have to."""
+        home = self.drawn[0][1] if self.drawn else []
+        tell = [i for i, colour in enumerate(home) if tells(colour)]
+        return bool(tell) and not any(map(with_words, home)) and median(remains(row[i], home[i]) for i in tell) < LEFT
 
     def _before_the_next_step(self, going):
         """The colours after a cover, only up to the next thing the script did to the phone if the screen stood still by then.

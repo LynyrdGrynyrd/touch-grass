@@ -326,6 +326,17 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(lasts(*dialer)[1], lasts(*dialer, more="O 313131\n")[1])
         # Nor does a white one that fades in from the grey.
         self.assertEqual(lasts(*cells(0x3F, 0x5E, 0x7F, 0xBE, 0xFF, 0xFF))[0], 0)
+        # Nor does the home screen, whose dark places are about as dark as a cover, until a dialer opens. Its light places prove that.
+        dark, sky, bar = (14, 14, 24), (213, 215, 225), (157, 179, 217)
+        home, words = [dark] * 50 + [sky, white, bar, white] * 5 + [dark] * 2, [night] * 50 + [(200, 243, 108)] * 22
+        first = lambda colours: "D 900," + "".join("%02x%02x%02x" % colour for colour in colours) + "\n"
+        for share, end in (0, 0), (0.14, 0), (0.16, 300), (0.5, 300):
+            self.assertEqual(lasts(*[over(share, home)] * 6, *[over(0, white)] * 4, more=first(home))[0], end, share)
+        self.assertEqual(lasts(*(over(share, home) for share in fading), *[over(0, white)] * 4, more=first(home))[0], 500)
+        # A recording that begins with a cover knows no home screen.
+        for more in "", first(words):
+            self.assertEqual(lasts(*[over(0, home)] * 6, *[over(0, white)] * 4, more=more)[0], 300)
+        self.assertEqual(lasts(*[words] * 6, *[over(0, white)] * 4, more=first(words))[0], 300)
         # That is the proof. Without it the cover might have been over something else, so it counts as before.
         for more in "", "O 393939\n":
             self.assertGreater(lasts(*android_14, more=more)[0], 400)

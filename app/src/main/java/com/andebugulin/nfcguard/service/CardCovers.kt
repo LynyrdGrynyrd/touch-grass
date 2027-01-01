@@ -6,7 +6,6 @@ import android.hardware.HardwareBuffer
 import android.hardware.display.DisplayManager
 import android.os.Binder
 import android.os.Build
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.SurfaceControlViewHost
@@ -28,7 +27,7 @@ import com.andebugulin.nfcguard.ui.GrassPalette
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @MainThread
 internal class CardCovers(private val service: AccessibilityService) {
-    private class Card(val surface: SurfaceControl, var since: Long) {
+    private class Card(val surface: SurfaceControl) {
         var touch: SurfaceControlViewHost? = null
     }
 
@@ -45,16 +44,15 @@ internal class CardCovers(private val service: AccessibilityService) {
 
     /**
      * @param blocked the windows to cover now.
-     * @param isNew Android can have given the window a new surface while the list did not have it, without our cover.
      * @param keep whether the app of a window that the list does not have now is still blocked.
      */
-    fun show(blocked: Set<Int>, isNew: (window: Int) -> Boolean, keep: (window: Int) -> Boolean) {
-        val now = SystemClock.elapsedRealtime()
+    fun show(blocked: Set<Int>, keep: (window: Int) -> Boolean) {
         val new = blocked - cards.keys
         for (window in blocked) {
-            val card = cards[window]?.also { if (isNew(window)) it.since = now } ?: Card(surface() ?: return, now).also { cards[window] = it }
-            // Android 14 does not tell when the window has no surface yet, so try again. A second time changes nothing.
-            if (now - card.since < SETTLE_MS) service.attachAccessibilityOverlayToWindow(window, card.surface)
+            val card = cards.getOrPut(window) { Card(surface() ?: return) }
+            // An app that stops and comes back has a new surface in the same window, without our cover. Nothing tells us
+            // for sure, so do it again at every look. On the same surface nothing changes on the screen.
+            service.attachAccessibilityOverlayToWindow(window, card.surface)
         }
         // Only after the colour, because building a view takes longer.
         new.forEach { window -> cards.getValue(window).apply { touch = takeTouches(surface) } }
@@ -110,7 +108,8 @@ internal class CardCovers(private val service: AccessibilityService) {
 
     private fun remove(window: Int) {
         val card = cards.remove(window) ?: return
-        SurfaceControl.Transaction().reparent(card.surface, null).apply()
+        // A busy app can still hang it into its window later. Nothing would take it away again, so it must be out of sight.
+        SurfaceControl.Transaction().setVisibility(card.surface, false).reparent(card.surface, null).apply()
         card.surface.release()
         card.touch?.release()
     }
@@ -126,6 +125,5 @@ internal class CardCovers(private val service: AccessibilityService) {
          */
         private const val SIDE = 128
         private const val SCALE = 32f
-        private const val SETTLE_MS = 1_000L
     }
 }

@@ -331,7 +331,8 @@ class WebPagesTest {
         assertEquals("behind the notification shade too", belowBar.toSet(), covered())
     }
 
-    @Config(sdk = [34], shadows = [WindowEnforcerTest.WindowsWithCards::class, WindowEnforcerTest.HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowEnforcerTest.WindowsWithCards::class, WindowEnforcerTest.Layer::class,
+        WindowEnforcerTest.LayerChanges::class, WindowEnforcerTest.HardwareBitmap::class])
     @Test fun `only a web app gets a cover inside its window, a browser never does`() {
         val cards = Shadow.extract<WindowEnforcerTest.WindowsWithCards>(service.get())
         shows("instagram.com")

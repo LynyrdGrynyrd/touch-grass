@@ -478,7 +478,6 @@ internal class WindowEnforcer(
                 if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
                 else listOf(cover.window)
             },
-            isNew = { it !in known },
             keep = { id ->
                 !isFloated(id) &&
                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true

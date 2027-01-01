@@ -26,7 +26,9 @@ NIGHT = 0x0D, 0x17, 0x12                    # The colour of a cover.
 LEFT = 0.15         # A cover is there until less than this share of it is left. The probe does the same for the app.
 GOING_MS = 1_000    # A cover that goes is gone by then. The probe keeps the colours for as long.
 BLACK = 3           # No channel of a black screen is above this. A cover fading to black has 2, 3.45 and 2.7 when LEFT of it is left.
-TELLING = 25        # Least difference from the cover's colour, of 255, for a cell to show how much of it is left.
+TELLING = 23        # Least difference from the cover's colour, of 255, for a colour to show how much of it is left. Black has that.
+FILLS_MS = 100      # A colour that fills the screen for this long is no passing stage of something else.
+SAME = 3            # Two colours are the same up to this much of 255 in every channel.
 # The cells whose colours the probe keeps when a cover goes.
 KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
 
@@ -73,12 +75,25 @@ def value_at(changes, at):
     return changes[index - 1][1] if index else None
 
 
+def tells(colour):
+    """Whether a colour is unlike the cover's enough to show how much of a cover lies over it. Black is."""
+    return max(abs(a - night) for a, night in zip(colour, NIGHT)) >= TELLING
+
+
 def remains(now, then):
     """How much of a cover still lies over a cell, from its colour and the one it has in the end."""
     way = [b - a for a, b in zip(NIGHT, then)]
     mixed = sum((b - a) * by for a, b, by in zip(now, then, way)) / sum(by * by for by in way)
     # Nothing under a cover can be brighter than white, whatever it is.
     return min(mixed, *((255 - a) / (255 - night) for a, night in zip(now, NIGHT)))
+
+
+def remains_if(now, then, others):
+    """The same with what rules a cover out. Nothing under one can be darker than black, so a black screen has nothing left of it.
+    Nor has one of the other colours, which also filled the screen with focus off. Android shows one while an app starts."""
+    if any(max(abs(a - b) for a, b in zip(now, other)) <= SAME for other in others):
+        return 0
+    return min(remains(now, then), *(a / night for a, night in zip(now, NIGHT)))
 
 
 def taken_by(homes, asked, left):
@@ -116,7 +131,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFKLMNPQSTXWAC"}
+        rows = {kind: [] for kind in "BFKLMNOPQSTUXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -129,8 +144,10 @@ class Timeline:
         self.solid = self.cells  # Only the cover's own colour, without what is left of it while it fades.
         colours = [(int(at), [bytes.fromhex(points[i:i + 6]) for i in range(0, len(points), 6)])
                    for at, points in (row.split(",") for row in rows["K"])]
+        # What filled the screen with focus off is no cover. What filled it in this recording can become such a colour.
+        self.others = [bytes.fromhex(row) for row in rows["O"]]
         self.cells = self._fading(colours)
-        self.cells_with_black = self._fading(colours, black=-1)
+        self.cells_by_last = self._fading(colours, raw=True)
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
@@ -147,6 +164,9 @@ class Timeline:
         self.nothing = 0  # The cells in which a route found nothing but the wallpaper with focus off.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
+        filled = [(int(at), colour) for at, colour in (row.split(",") for row in rows["U"])]
+        self.fills = {colour for (at, colour), (after, _) in zip(filled, [*filled[1:], (self.last, None)])
+                      if colour != "-" and after - at >= FILLS_MS and tells(bytes.fromhex(colour))}
         # The leaving steps come after the attempt and don't count towards it.
         self.left = next((t for t, step in self.steps if step == "left"), None)
         self.end = self.left or self.last
@@ -185,17 +205,14 @@ class Timeline:
             upper.append([before, self._after(last) + STAMP_MS])
         return lower, upper
 
-    def counting_black(self):
-        """The same try with covers that don't end at a black screen, to show what that rule changes."""
+    def raw(self):
+        """The same try with what is left of a cover by the last colour alone, also on a black screen, to show what the rules change."""
         other = copy(self)
-        other.cells = self.cells_with_black
+        other.cells = self.cells_by_last
         return other
 
-    def _fading(self, colours, black=BLACK):
-        """The cells again, with the cover still where it was until less than LEFT of it is left there.
-
-        What comes after a black screen can't tell that, because a cover is nearly black itself. So on one that is black
-        all over nothing is left of it."""
+    def _fading(self, colours, raw=False):
+        """The cells again, with the cover still where it was until less than LEFT of it is left there."""
         cells, kept = list(self.solid), []
         for (_, before, _), (at, cover, _) in zip(self.solid, self.solid[1:]):
             lost = before & ~cover
@@ -204,10 +221,9 @@ class Timeline:
             if not going:
                 continue
             then = going[-1][1]
-            tell = [i for i, cell in enumerate(KEPT) if cell & lost
-                    and max(abs(a - night) for a, night in zip(then[i], NIGHT)) >= TELLING]
-            gone = next((t for t, row in going if max(map(max, row)) <= black or not tell
-                         or median(remains(row[i], then[i]) for i in tell) < LEFT), at)
+            tell = [i for i, cell in enumerate(KEPT) if cell & lost and tells(then[i])]
+            gone = next((t for t, row in going if not tell or median(
+                remains(row[i], then[i]) if raw else remains_if(row[i], then[i], self.others) for i in tell) < LEFT), at)
             if gone > at:
                 kept.append((at, gone, lost))
         for at, gone, lost in kept:

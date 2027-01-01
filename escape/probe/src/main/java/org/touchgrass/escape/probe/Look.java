@@ -83,6 +83,17 @@ final class Look {
         return text.toString();
     }
 
+    /** The one colour that nine in ten of these have, or -. */
+    static String fills(String colours) {
+        for (int first = 0; first <= colours.length() / 10; first += 6) {
+            String colour = colours.substring(first, first + 6);
+            int count = 0;
+            for (int at = 0; at < colours.length(); at += 6) if (colours.startsWith(colour, at)) count++;
+            if (count * 60 >= colours.length() * 9) return colour;
+        }
+        return "-";
+    }
+
     /** Where the middle of a cell is among the bytes. */
     private static int pixel(int row, int column, int stride, int width, int height) {
         return (2 * row + 1) * height / (2 * ROWS) * stride + (2 * column + 1) * width / (2 * COLUMNS) * 4;

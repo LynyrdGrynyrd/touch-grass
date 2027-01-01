@@ -100,6 +100,7 @@ class Device:
         self.clips = False
         self.sites = None
         self.restarts = 0
+        self.others = set()  # The colours that filled the screen with focus off.
         # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
         self.evidence = []  # What the probe asks for once the blocked app has been open for 4 s.
         self.first_blocks = []
@@ -488,6 +489,7 @@ class Device:
         log = self.sh("logcat -d -v raw -s TGEscape:I")
         if self.sites:
             log += "\n" + self.sites.log()
+        text += "".join(f"O {colour}\n" for colour in sorted(self.others))
         (self.out / f"{name}.txt").write_text(text + "\n" + log + "\n")
         sheet = self.run("exec-out", "run-as", PROBE, "cat", "files/sheet.jpg", binary=True)
         (self.out / f"{name}.jpg").write_bytes(sheet)
@@ -2449,12 +2451,13 @@ class Rig:
         run = timeline.blocked(BLOCKED)
         if not self.focused:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
+            self.device.others |= timeline.fills
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
         free = places and {state: cells | timeline.nothing for state, cells in places.items()}
-        run["hidden_ms"], run["hidden_with_black_ms"], run["hidden_with_nothing_ms"] = (
+        run["hidden_ms"], run["hidden_raw_ms"], run["hidden_with_nothing_ms"] = (
             tried.hidden(BLOCKED, space, TG, leaves) if places else None
-            for tried, space in ((timeline, free), (timeline.counting_black(), free), (timeline, places)))
+            for tried, space in ((timeline, free), (timeline.raw(), free), (timeline, places)))
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
                 if app == BLOCKED and (route.before or timeline.start <= at) and at < timeline.end}

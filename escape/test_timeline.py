@@ -185,18 +185,76 @@ class TimelineTest(unittest.TestCase):
                           f"K 1300,{'ff14ff' * 72}\nK 1320,{'3c2846' * 72}")
         self.assertEqual(bright.covered(whole, 0, 9000), 300)
 
+    def test_only_proof_rules_out_that_a_cover_is_left(self):
+        night, full, nothing = (0x0D, 0x17, 0x12), "f" * 288, "0" * 288
+        grey, white, black, app = (48,) * 3, (255,) * 3, (0,) * 3, (255, 40, 255)
+        home = [black] * 50 + [white, (128,) * 3, (66, 133, 244), (52, 168, 83), (234, 67, 53)] * 4 + [(15, 15, 25)] * 2
+
+        def lasts(*frames, every=50, more="O 303030\n"):
+            """For how long a cover counts from when its own colour goes, from the 72 colours of each frame after that."""
+            rows = "\n".join(f"K {2000 + n * every}," + "".join("%02x%02x%02x" % colour for colour in colours)
+                             for n, colours in enumerate(frames))
+            run = Timeline(f"X 0 mark\nX 9000 left\nM 1000,{full},{nothing}\nM 2000,{nothing},{nothing}\n{more}{rows}")
+            return tuple(tried.covered((0, 0, 1000, 1000), 0, 9000) - 1000 for tried in (run, run.raw()))
+
+        def over(share, below, dark=1):
+            below = below if isinstance(below, list) else [below] * 72
+            return [tuple(round((a * share + b * (1 - share)) * dark) for a, b in zip(night, colour)) for colour in below]
+
+        # A real fade over 600 ms counts until less than 15 % is left, whatever lies below.
+        fading = [1 - n / 12 for n in range(1, 13)]
+        for below in grey, white, black, app, home:
+            self.assertEqual(lasts(*(over(share, below) for share in fading), *[over(0, below)] * 4)[0], 500, below)
+        # It also counts while it stands still at half, for 600 ms, and if it was never seen going there.
+        for below in grey, white, black, app, home:
+            self.assertEqual(lasts(*[over(0.5, below)] * 12, *[over(0, below)] * 4)[0], 600, below)
+            self.assertEqual(lasts(over(0.8, below), *[over(0.5, below)] * 11, over(0.3, below), *[over(0, below)] * 4)[0], 650, below)
+        # What is below goes on changing: the grey window turns into the dialer, the blocked app goes home, one app follows another.
+        for first, then in (grey, (36, 46, 85)), (app, home), ((28, 255, 28), (20, 20, 255)):
+            self.assertEqual(lasts(*[over(0.5, first)] * 6, *[over(0.5, then)] * 6, *[over(0, then)] * 4)[0], 600, first)
+        # A screen that is another one in every frame. No mix fits it, so the last colour decides, as before.
+        moving = [[(n * 37 % 200, n * 91 % 200, (n * 53 + cell * 29) % 200) for cell in range(72)] for n in range(1, 13)]
+        now, before = lasts(*(over(share, below) for share, below in zip(fading, moving)), *[over(0, white)] * 4)
+        self.assertGreaterEqual(now, 500)
+        # Under a shade that darkens it a cover stands still and is the cover still, whether the probe sees its colour or not.
+        for dark in 0.8, 0.5, 0.3:
+            self.assertEqual(lasts(*[over(1, black, dark)] * 12, *[over(0, white)] * 4)[0], 600, dark)
+
+        # The other way round: what Android showed on an emulator before the emergency dialer came, once the cover was gone.
+        # It stood still from the first frame on, or nearly, and was there with focus off too.
+        hexes = lambda *colours: [[tuple(bytes.fromhex(colour))] * 72 for colour in colours]
+        android_14 = hexes(*["303030"] * 8, "2b2f41", "292f46", "292f46", "292f46", "282f47", "282f49", "272e4c", "262e50", "252e53",
+                           "242e55", "242e55")
+        android_12 = hexes(*["000000"] * 4, "270127", "710571", *["303030"] * 8, "222222", "0e0e0e", "050505", "010101", "000000",
+                           "000000")
+        self.assertEqual([lasts(*frames)[0] for frames in (android_14, android_12)], [0, 0])
+        # That is the proof. Without it the cover might have been over something else, so it counts as before.
+        for more in "", "O 393939\n":
+            self.assertGreater(lasts(*android_14, more=more)[0], 400)
+        self.assertGreater(lasts(*android_14)[1], 400)
+        # If a cover at half lay over the same windows, it would count.
+        half = lambda frames: [over(0.5, colours) for colours in frames]
+        self.assertGreaterEqual(lasts(*half(android_14), *android_14[-1:] * 3)[0], 900)
+
+    def test_only_a_colour_that_stays_can_be_known_from_a_recording_without_focus(self):
+        """0d1712 is the cover's own, and nearly black tells nothing."""
+        rows = "U 1000,-\nU 2000,303030\nU 2300,2b2f41\nU 2350,-\nU 2400,0d1712\nU 2600,121212\nU 2800,000000\nU 3000,ffffff\nF 3200,0,1,0,0,0,0,0"
+        self.assertEqual(Timeline(rows).fills, {"303030", "000000", "ffffff"})
+
     def test_nothing_is_left_of_a_cover_on_a_black_screen(self):
         full, nothing, black, white = "f" * 288, "0" * 288, "000000" * 72, "ffffff" * 72
 
         def hides(*frames, more=""):
-            """A full cover from 1000 to 1600, and then these colours, one frame every 100 ms: now, and if black counted."""
+            """A full cover from 1000 to 1600, and then these colours, one frame every 100 ms: now, and by the last colour alone."""
             rows = "\n".join(f"K {1600 + n * 100},{colours}" for n, colours in enumerate(frames))
             run = Timeline(f"X 0 mark\nX 9000 left\nM 1000,{full},{nothing}\nM 1600,{nothing},{nothing}\n{more}{rows}")
-            return run.hidden(APP, {}, "own"), run.counting_black().hidden(APP, {}, "own")
+            return run.hidden(APP, {}, "own"), run.raw().hidden(APP, {}, "own")
         self.assertEqual(hides(*[black] * 4, white), (600, 1000))
         self.assertEqual(hides(*["030303" * 72] * 4, white), (600, 1000))
-        # A plain cover that stands still, 20 % of one over black, and a single point that isn't black.
-        for colours in "0d1712" * 72, "030504" * 72, "000000" * 71 + "000400":
+        # A single point that isn't black changes nothing.
+        self.assertEqual(hides(*["000000" * 71 + "000400"] * 4, white), (600, 1000))
+        # A plain cover that stands still, and 20 % of one over black.
+        for colours in "0d1712" * 72, "030504" * 72:
             self.assertEqual(hides(*[colours] * 4, white), (1000, 1000), colours[-12:])
         # Going through 20 % to black. Before, it only ended at the white.
         self.assertEqual(hides("030504" * 72, "030504" * 72, black, black, white), (800, 1000))

@@ -78,6 +78,7 @@ import java.util.regex.Pattern;
  *                                                     the navigation bar are included
  *   K stamp,colours                                   the colours of some cells for a while after the cover left a
  *                                                     cell, to tell how much of it is still there
+ *   U stamp,colour                                    from this frame on, the one colour that fills the screen, or -
  *   S before,after,blocked                            a screenshot, to check the frames against
  *   T before,took,x,y                                 a tap sent, and where in thousandths
  *   X time step                                       a step of the script started
@@ -336,6 +337,7 @@ public final class Probe extends Instrumentation {
         long opened = 0, focusEnds = Long.parseLong(arguments.getString("focusends", "" + Long.MAX_VALUE));
         Look previous = null;
         long going = 0;
+        String filled = "-";
         while (SystemClock.elapsedRealtime() < finish) {
             Image image = reader.acquireNextImage();
             if (image == null) {
@@ -367,7 +369,10 @@ public final class Probe extends Instrumentation {
                 write("M " + stamp + ',' + Look.hex(look.cover) + ',' + Look.hex(look.blocked));
             }
             if (previous != null && look.uncovers(previous)) going = stamp + GOING_MS;
-            if (stamp <= going) write("K " + stamp + ',' + Look.colours(pixels, stride, across, down));
+            String colours = Look.colours(pixels, stride, across, down), fills = Look.fills(colours);
+            if (stamp <= going) write("K " + stamp + ',' + colours);
+            if (!fills.equals(filled)) write("U " + stamp + ',' + fills);
+            filled = fills;
             previous = look;
             latest = look;
             write("F " + stamp + ',' + arrival + ',' + run + ',' + look.share[Look.BLOCKED] + ',' + look.phase

@@ -74,6 +74,8 @@ jobs:
           add(["c4-release"], ["recents_live"], everywhere, 4)
           # Run 53088046149 has no result for permission_dialog, through a fault of the rig.
           add(both, ["obscured dialogs"], everywhere)
+          # c went on playing behind its cover on 34, where old is quiet at once.
+          add(["c4-release"], ["sound"], everywhere)
           # What gives people on Android 8 to 10 their covers back after an update. It's a yes or no, so the trace may tell.
           add(["c4-release", "trace-c4-release"], ["after_update after_update_restart"], ["26", "29"])
           add(["c4-release"], ["update"], ["31", "34", "36", "37.0"])

@@ -41,8 +41,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
     private var shown = emptyMap<Key, List<Shown>>()
     private val otherDisplays = HashMap<Int, Context>()
 
-    /** Returns false when Android refused one of the windows. */
-    fun show(covers: List<WindowPlan.Cover>, reason: (app: String) -> BlockReason?): Boolean {
+    /**
+     * @param explain the cover of an app on its way out has been up for so long that it needs words.
+     * @return false when Android refused one of the windows.
+     */
+    fun show(covers: List<WindowPlan.Cover>, explain: Boolean = false, reason: (app: String) -> BlockReason?): Boolean {
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
@@ -56,7 +59,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
                 if (cover == null) complete = false
                 val says = when {
                     // HOME takes a moment. The card that follows says what happened.
-                    i > 0 || !key.touchable || leaving -> CoverView.Says.NOTHING
+                    i > 0 || !key.touchable || leaving && !explain -> CoverView.Says.NOTHING
                     // About to close, even if it has yet to shrink.
                     group.all { it.pip } -> CoverView.Says.LOCK
                     else -> CoverView.Says.WORDS

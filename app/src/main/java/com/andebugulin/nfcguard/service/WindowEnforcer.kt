@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.Region
@@ -25,6 +26,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** The phone rings or dials, or someone is talking on it or in an app. */
+internal fun Context.isCallOn() = getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
 
 /**
  * Keeps blocked apps out of sight on every display, from the list of open windows.
@@ -116,6 +120,13 @@ internal class WindowEnforcer(
     }
     private val outOfFocus = HashMap<Int, OutOfFocus>()
 
+    /** A blocked app that is alone in view. HOME waits until nothing else is going on. */
+    private class Quiet(val app: String, val seen: Long, val system: Set<Int>) {
+        var since = seen
+        var windows = emptyList<ScreenWindow>()
+    }
+    private var quiet: Quiet? = null
+
     /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
     private class Call(val window: Int?, val until: Long) {
         var listed = false
@@ -131,7 +142,11 @@ internal class WindowEnforcer(
     fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
         val owner = pages.ownerOf(app, activity, known = owners[window])
         owners[window] = owner
-        if (app != service.packageName) home.overtakenBy(owner)
+        if (app != service.packageName) {
+            home.overtakenBy(owner)
+            // Another app may be opening, and the list can be 450 ms behind.
+            quiet?.takeIf { it.app != owner }?.since = SystemClock.elapsedRealtime()
+        }
         val age = SystemClock.uptimeMillis() - at
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -144,6 +159,7 @@ internal class WindowEnforcer(
             call = opening
             clearedForPhoneApp = now
             covers.clear()
+            quiet = null
         }
     }
 
@@ -153,7 +169,7 @@ internal class WindowEnforcer(
     private fun isOneMoreDialog(now: Long) =
         clearedForPhoneApp?.let { now - it < PHONE_APP_REST_MS } ?: false &&
             lastList.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && isPhoneApp(owners[it.id]) } &&
-            service.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+            !service.isCallOn()
 
     /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
     fun callStarts() {
@@ -163,6 +179,7 @@ internal class WindowEnforcer(
         }
         covers.clear()
         home.overtakenBy(null)
+        quiet = null
     }
 
     fun contentChanged(window: Int) = pages.contentChanged(window)
@@ -244,22 +261,19 @@ internal class WindowEnforcer(
         val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
         if (waiting != null) plan = plan(stuck + shared.keys)
         else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
-        val covered = plan.covers.mapTo(HashSet()) { it.window }
+        val coveredWindows = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
-        if (!callFirst && leaving !in covered) {
+        if (!callFirst && leaving !in coveredWindows) {
             // HOME can come before we know the window, from usage events. Or the app has gone on to its next window meanwhile.
             leaving = plan.home?.takeIf { home.sentFor(it.app) }?.window
             // While one app makes way for another there is none in the list. That does not tell whether it has left.
             if (leaving == null && !noApp) home.forget()
         }
-        var checkHome = false
         // With the focus elsewhere, HOME has done its work, whatever the list says.
         plan.home?.takeIf { it.window == leaving && it.window !in outOfFocus && home.settling() == 0L }?.let {
-            val again = home.tries < MAX_HOME_TRIES && home.mayRepeat(inFront == null || inFront.firstOrNull() == it.app)
-            checkHome = again && inFront == null
             // Some pop-up windows survive HOME, and another HOME could close what has opened since. So only cover it in place.
-            if (!again) {
+            if (home.tries >= MAX_HOME_TRIES || !home.mayRepeat(inFront == null || inFront.firstOrNull() == it.app)) {
                 stuck += it.window
                 leaving = null
                 home.forget()
@@ -267,18 +281,27 @@ internal class WindowEnforcer(
             }
         }
 
-        val complete = covers.show(plan.covers, reason)
-        val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
+        val complete = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true, reason)
+        // What an app floats over everything can't be covered.
+        val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
+        val untilQuiet = untilQuiet(plan.home?.app, seen, now)
+        // With the focus elsewhere, HOME has done its work, whatever the list says.
+        val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
+        val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
             leaving = it.window
             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
         }
+        val ask = leavable != null && untilQuiet == 0L && inFront == null
+        // After a check without HOME, only a change is worth another one soon.
+        val again = if (sent != null) QUIET_MS else SAFETY_CHECK_MS
+        if (untilQuiet == 0L && !ask) quiet?.since = now + again - QUIET_MS
         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
         val waits = listOfNotNull(
             SAFETY_CHECK_MS,
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
-            0L.takeIf { checkHome },
+            untilQuiet?.let { if (ask) 0L else if (it == 0L) again else it },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             waiting?.let { it.until - now },
             opening?.takeIf { callFirst }?.let { it.until - now },
@@ -294,12 +317,44 @@ internal class WindowEnforcer(
             otherApp = otherApp,
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
-            askUsage = askUsage || checkHome
+            askUsage = askUsage || ask
         )
+    }
+
+    /**
+     * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
+     * send it and closes whatever is in front by then, and nothing takes it back.
+     */
+    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
+        // Without a cover the first one can't wait.
+        if (!covered && home.tries == 0) return !service.isCallOn()
+        return quiet && inFront?.firstOrNull() == app && !service.isCallOn()
+    }
+
+    /**
+     * It is quiet after [QUIET_MS] in which no window but ours came, went or changed, and no other app reported one.
+     *
+     * @param app the blocked app that is alone in view, or null if there is none.
+     * @return how long until then, at least.
+     */
+    private fun untilQuiet(app: String?, seen: List<ScreenWindow>, now: Long): Long? {
+        if (app == null) {
+            quiet = null
+            return null
+        }
+        // Our own windows come and go above them, which moves their layers.
+        val windows = seen.filter { it.kind != ScreenWindow.Kind.OWN }.sortedBy { it.layer }.map { it.copy(layer = 0) }
+        val system = windows.filter { it.kind == ScreenWindow.Kind.SYSTEM }.mapTo(HashSet()) { it.id }
+        val quiet = quiet?.takeIf { it.app == app } ?: Quiet(app, now, system).also { quiet = it }
+        // Such as a notification that the person is about to tap.
+        if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.since = now
+        quiet.windows = windows
+        return (quiet.since + QUIET_MS - now).coerceAtLeast(0L)
     }
 
     fun clear(forgetHome: Boolean = true) {
         covers.clear()
+        quiet = null
         pages.clear()
         if (forgetHome) home.forget()
         leaving = null
@@ -431,28 +486,31 @@ internal class WindowEnforcer(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
     }
 
-    private companion object {
+    companion object {
+        const val QUIET_MS = 1_000L
         /** Window events do the work. This only catches one that Android failed to send. */
-        const val SAFETY_CHECK_MS = 5_000L
-        const val NAME_WAIT_MS = 100L
-        const val NAME_LIMIT_MS = 1_000L
-        const val MAX_NAME_TRIES = 10
-        const val CLOSE_WAIT_MS = 1_000L
+        private const val SAFETY_CHECK_MS = 5_000L
+        private const val NAME_WAIT_MS = 100L
+        private const val NAME_LIMIT_MS = 1_000L
+        private const val MAX_NAME_TRIES = 10
+        private const val CLOSE_WAIT_MS = 1_000L
         /** Longer than apps take to open or close. */
-        const val OUT_OF_FOCUS_MS = 500L
-        const val SHARED_WAIT_MS = 500L
-        const val CALL_WAIT_MS = 500L
-        const val RING_WAIT_MS = 300L
-        const val PHONE_APP_REST_MS = 10_000L
-        const val MAX_HOME_TRIES = 2
+        private const val OUT_OF_FOCUS_MS = 500L
+        private const val SHARED_WAIT_MS = 500L
+        private const val CALL_WAIT_MS = 500L
+        private const val RING_WAIT_MS = 300L
+        private const val PHONE_APP_REST_MS = 10_000L
+        /** By then HOME has usually gone out, and the card explains it. */
+        private const val EXPLAIN_MS = 1_500L
+        private const val MAX_HOME_TRIES = 2
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events
          * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.
          */
-        const val NO_APP_WAIT_MS = 200L
+        private const val NO_APP_WAIT_MS = 200L
         /** Stands for the window of an app that Android left out of the list. */
-        const val UNLISTED = -1
-        const val MAX_CLOSE_TRIES = 3
+        private const val UNLISTED = -1
+        private const val MAX_CLOSE_TRIES = 3
     }
 }
 

@@ -507,6 +507,12 @@ class BlockerService : Service() {
                 if (home.settling() == 0L) home.forget()
                 true
             }
+            // The window list will be back in a moment. Until then HOME waits as it does there.
+            ForegroundDetectorService.isRunning && home.settling() == 0L &&
+                (foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS || isCallOn()) -> {
+                overlayEnforcer.onAllowed()
+                false
+            }
             // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
             // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
             // stuck-on-home on MIUI, disappearing on Samsung.

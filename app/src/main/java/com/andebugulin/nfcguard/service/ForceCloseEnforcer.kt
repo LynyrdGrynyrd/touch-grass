@@ -5,7 +5,6 @@ import com.andebugulin.nfcguard.data.AppLogger
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 
@@ -58,8 +57,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
      *
      * @param stillInFront usage events, read after [SETTLE_MS], say that the app is the last one in front.
      */
-    @Synchronized internal fun mayRepeat(stillInFront: Boolean) = !accepted || stillInFront && !overtaken &&
-        context.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+    @Synchronized internal fun mayRepeat(stillInFront: Boolean) = !accepted || stillInFront && !overtaken && !context.isCallOn()
 
     /** A window of this app has reported itself, or a call starts. Another HOME could close it. */
     @Synchronized internal fun overtakenBy(other: String?) {
@@ -74,7 +72,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
     override suspend fun onAllowed() = forget()
 
-    /** The app has left the screen. Opening it again is met with HOME at once. */
+    /** The app has left the screen. Opening it again counts anew. */
     @Synchronized internal fun forget() {
         app = null
         tries = 0

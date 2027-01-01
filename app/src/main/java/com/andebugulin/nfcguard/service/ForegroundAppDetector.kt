@@ -54,6 +54,9 @@ class ForegroundAppDetector(private val context: Context) {
         return resumed.values.sortedByDescending { it.at }.map { it.app }.distinct()
     }
 
+    /** For how long no app has come or gone, as of the last look at the events. */
+    fun quietFor(): Long = System.currentTimeMillis() - newestEvent
+
     private fun readNewEvents(launchers: Set<String>) {
         val now = System.currentTimeMillis()
         val offset = now - SystemClock.elapsedRealtime()

@@ -204,10 +204,10 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 51 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 56 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
-| `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -232,17 +232,22 @@ resurrect itself.
 ### How a blocked app is found and stopped
 
 With accessibility connected, `WindowEnforcer` reads the list of open windows,
-asks `WindowPlanner` what to do, puts covers up and only then goes Home. All of
-it happens in one step on the main thread, so HOME always answers what is on
-screen now and an old event cannot throw anyone out of the next app. Window
-events ask for a look at once. The 5-second check is a backstop. Android calls the
-covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
+asks `WindowPlanner` what to do and puts covers up. Window events ask for a look at once.
+The 5-second check is a backstop. Android calls the covers `TYPE_ACCESSIBILITY_OVERLAY`.
+It leaves the windows under them in the list.
 
-HOME closes whatever is in front when it takes effect, and the window list can be half a second
-behind. So a second HOME for the same app needs proof that the first one did not work: a second has
-passed, usage events still have the app as the last one in front, no other app's window has reported
-itself, and no call has started. If any of these is missing, the app stays covered in place. The same goes
-after two HOMEs.
+HOME takes effect a moment after it is sent and closes whatever is in front by then, which could
+be an allowed app opened just after the blocked one. So it waits under the cover for a quiet second:
+the blocked app is alone, no window but ours came, went or changed, no other app reported one,
+and no system window is there that was not there when the cover went up. Then usage events have to name
+the blocked app as the last one in front, and no phone may ring or be in a call. After a check that
+fails, only a change or 5 seconds lead to the next one. Without that second the cover stays. After
+1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
+floats a window over the whole screen. Without usage access nothing is sent Home.
+
+A second HOME for the same app also needs proof that the first one did not work: since then no other
+app's window has reported itself and no call has started. Otherwise the app stays covered in place.
+The same goes after two HOMEs.
 
 The blocking screen, the covers and the card are drawn without Android's render thread. On a busy
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
@@ -272,7 +277,7 @@ Android 9 and 10 list a free-floating window too far up and left, by the size of
 There the app is asked once per position where its window is.
 Android can also leave out an allowed app while it moves to the front, and give the focus to
 the app beside it. So a blocked app that shared the screen with one stays covered in place for
-half a second. It goes Home at once if it grows, as when it takes over a split screen.
+half a second. It is covered in full at once if it grows, as when it takes over a split screen.
 
 Android leaves every app out of its list while a system dialog or another app's floating
 window takes all touches. When the list has had no app for 200 ms, usage events say which one
@@ -283,11 +288,12 @@ windows. Behind the notification shade, the power menu and the lock screen nothi
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
 so another address can be typed. The last address belongs to its window: it survives
-a hidden bar and goes away with the window. A web app installed by Chrome is blocked
-like the app whose site it shows.
+a hidden bar and goes away with the window. A web app installed by Chrome is covered
+like the app whose site it shows, but not sent Home, because usage events name the browser.
 
 Without accessibility, `BlockerService` reads usage events every 200 ms and covers
-the whole screen, or goes Home when an allowed app shares it.
+the whole screen, or goes Home when an allowed app shares it. With accessibility on but no
+window list, usage events must have been quiet for a second before HOME.
 
 Known limits:
 
@@ -801,7 +807,7 @@ Use the [field scorecard](docs/phone-pilot.html) and [safety checklist](docs/bet
 
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 
-- With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME, then one **App blocked** card on the home screen and a single lock animation. Reopen the app while the card is up. The same card should stay and play its lock again. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
+- With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME after about a second, then one **App blocked** card on the home screen and a single lock animation. Reopen the app while the card is up. The same card should stay and play its lock again. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
 - With Accessibility connected, put a blocked test app in split screen, a pop-up window, a bubble and picture-in-picture, and open one over the lock screen. Check that only its own area is covered, the allowed app next to it stays usable and picture-in-picture closes. Reopen a blocked app ten times quickly. Place and receive a call during each.
 - Repeat with Gentle focus. Check **App paused**, then open Touch Grass and verify the visit still requires a deliberate pause. Add an overlapping strict mode and check that the visit invitation disappears. With Accessibility off, confirm the same lock animation on the full blocking panel, its working buttons and a still closed lock with motion off.
 - Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.

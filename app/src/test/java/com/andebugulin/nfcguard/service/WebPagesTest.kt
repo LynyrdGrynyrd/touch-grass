@@ -348,7 +348,6 @@ class WebPagesTest {
         enforcer.observed(5, webApp, "$webApp.SplashActivity")
         assertEquals(listOf(instagram), look(openWindow(5, screen)).blocked)
         assertEquals(setOf(screen), covered())
-        assertEquals(1, homes())
 
         // The page is a browser window without an address bar.
         look(openWindow(1, screen))

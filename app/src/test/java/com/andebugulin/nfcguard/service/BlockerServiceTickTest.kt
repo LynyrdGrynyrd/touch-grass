@@ -218,6 +218,18 @@ class BlockerServiceTickTest {
         return check.getCompleted()
     }
 
+    /** Open [name] and check until HOME has had its second of quiet. */
+    private fun openUntilHome(service: BlockerService, name: String = blocked) {
+        sentHome()
+        windowsOf(name)
+        usageEvents(name)
+        tick(service)
+        assertTrue(covered())
+        assertFalse("the cover comes at once, HOME does not", sentHome())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        repeat(2) { tick(service) }
+    }
+
     /** A force-close sends HOME; the overlay does not. That is the observable difference. */
     private fun drainStartedActivities(): List<Intent> {
         val out = mutableListOf<Intent>()
@@ -254,9 +266,8 @@ class BlockerServiceTickTest {
 
     @Test fun `with accessibility bound a blocked app is covered and sent Home`() {
         val service = service()
-        windowsOf(blocked)
 
-        tick(service)
+        openUntilHome(service)
 
         assertTrue(sentHome())
         assertTrue(covered())
@@ -306,7 +317,6 @@ class BlockerServiceTickTest {
         requireNotNull(accessibility).get().onAccessibilityEvent(
             AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOWS_CHANGED))
         waitUntil("the app is covered") { covered() }
-        assertTrue(sentHome())
     }
 
     // ---------------- sharing the screen ----------------
@@ -366,8 +376,7 @@ class BlockerServiceTickTest {
         assertEquals(listOf(cover), coverViews())
         assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
 
-        windowsOf(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue("a window that opens meanwhile", sentHome())
     }
 
@@ -437,6 +446,9 @@ class BlockerServiceTickTest {
         dialogOver("com.example.notes")
         assertFalse(covered() || sentHome())
         dialogOver(blocked)
+        assertTrue(covered() && !sentHome())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        tick(service)
         assertTrue(covered() && sentHome())
         assertEquals(blocked, BlockerService.recentBlock.value)
         windowsOf("com.example.notes")
@@ -448,6 +460,27 @@ class BlockerServiceTickTest {
         dialogOver(blocked)
         assertFalse(covered() || sentHome())
         assertEquals("without usage access it must not ask without pause", 200L, tick(service))
+    }
+
+    /** As for a moment after accessibility connects. */
+    @Test fun `with no window list HOME waits for a quiet second and the end of a call`() {
+        val service = service()
+        val audio = app.getSystemService(AudioManager::class.java)
+        noWindowListBut(blocked)
+        audio.mode = AudioManager.MODE_IN_CALL
+        tick(service)
+        assertFalse(sentHome() || overlayShowing(service))
+        assertNull(BlockerService.enforcement.value)
+        audio.mode = AudioManager.MODE_NORMAL
+        tick(service)
+        assertTrue(sentHome())
+
+        usageEvents(launcher)
+        tick(service)
+        eventTime = System.currentTimeMillis() - 100
+        usageEvents(blocked)
+        tick(service)
+        assertFalse("another app may be opening", sentHome())
     }
 
     // ---------------- a main thread that is stuck ----------------
@@ -598,7 +631,11 @@ class BlockerServiceTickTest {
             // Long enough for the frame that other work on the main thread waits for.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
         }
-        see(blocked)
+        fun block() {
+            openUntilHome(service)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        }
+        block()
         assertTrue(covered())
         assertNull(card())
         // On Android 14 the list has no app at all for up to 400 ms before the home screen appears in it.
@@ -611,26 +648,26 @@ class BlockerServiceTickTest {
         assertFalse(covered())
         val first = card()
         assertNotNull(first)
-        see(blocked)
+        block()
         see(launcher)
         assertSame("the same card is still up", first, card())
         see("com.example.notes")
         assertNull("an allowed app is open", card())
 
-        see(blocked)
+        block()
         see("com.example.notes")
         assertNull("the person went on to an allowed app", card())
         see(launcher)
         assertNull(card())
 
-        see(blocked)
+        block()
         screen(interactive = false, locked = true)
         tick(service)
         screen(interactive = true, locked = false)
         see(launcher)
         assertNull("the screen was locked in between", card())
 
-        see(blocked)
+        block()
         service.onStartCommand(command(setOf("com.example.other")), 0, 1)
         see(launcher)
         assertNull("the rule no longer blocks it", card())
@@ -738,8 +775,7 @@ class BlockerServiceTickTest {
         screen(interactive = false, locked = true)
         tick(service)
         screen(interactive = true, locked = false)
-        windowsOf(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue(sentHome())
     }
 
@@ -808,8 +844,7 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.recentBlock.value)
         shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofSeconds(11))
         assertEquals("Pause for 10 seconds", start.text.toString())
-        windowsOf(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue(sentHome())
     }
 
@@ -828,8 +863,7 @@ class BlockerServiceTickTest {
         assertEquals("the visit ends before the next safety check", 3_000L, tick(service))
         windowsOf("example.other")
         tick(service)
-        windowsOf(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue(sentHome())
     }
 
@@ -857,8 +891,7 @@ class BlockerServiceTickTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertFalse(BlockerService.openVisit(app, pause))
         drainStartedActivities()
-        windowsOf(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue(sentHome())
     }
 
@@ -912,13 +945,13 @@ class BlockerServiceTickTest {
         assertFalse(overlayShowing(service))
     }
 
-    @Test fun `reopening a blocked app at once is met with Home at once`() {
+    @Test fun `reopening a blocked app at once is met with the cover at once`() {
         val service = service()
         repeat(5) {
-            windowsOf(blocked)
-            tick(service)
+            openUntilHome(service)
             assertTrue(sentHome())
             windowsOf(launcher)
+            usageEvents(launcher)
             tick(service)
             assertFalse(covered())
         }
@@ -926,9 +959,8 @@ class BlockerServiceTickTest {
 
     @Test fun `Home is not repeated while the last one is at work`() {
         val service = service()
-        windowsOf(blocked)
         usageEvents(blocked)
-        assertEquals(1_000L, tick(service))
+        openUntilHome(service)
         assertTrue(sentHome())
 
         tick(service)
@@ -947,9 +979,7 @@ class BlockerServiceTickTest {
         val service = service()
         val bound = requireNotNull(accessibility).get()
         for (reported in listOf(false, true)) {
-            windowsOf(blocked)
-            usageEvents(blocked)
-            tick(service)
+            openUntilHome(service)
             assertTrue(sentHome())
             ShadowSystemClock.advanceBy(Duration.ofMillis(300))
             usageEvents()
@@ -971,9 +1001,7 @@ class BlockerServiceTickTest {
         val bound = requireNotNull(accessibility).get()
         shadowOf(usm).addUsageStats(UsageStatsManager.INTERVAL_DAILY, ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
             .setPackageName(blocked).setLastTimeStamp(eventTime).setLastTimeUsed(eventTime).build())
-        windowsOf(blocked)
-        usageEvents(blocked)
-        tick(service)
+        openUntilHome(service)
         assertTrue(sentHome())
         shadowOf(bound).setWindows(emptyList())
         usageEvents()
@@ -1038,9 +1066,8 @@ class BlockerServiceTickTest {
             blockedApps = setOf("com.example.notes"),
             blockMode = BlockMode.ALLOW_SELECTED
         )
-        windowsOf(blocked)
 
-        tick(service)
+        openUntilHome(service)
 
         assertTrue("under ALLOW_SELECTED an unlisted app is blocked", sentHome())
     }

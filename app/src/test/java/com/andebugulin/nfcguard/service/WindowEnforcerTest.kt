@@ -1408,6 +1408,12 @@ class WindowEnforcerTest {
     class Layer : ShadowSurfaceControl() {
         var window: Int? = null
         var visible = false
+        /** How often a view of ours was put into it. */
+        var views = 0
+
+        companion object {
+            @JvmStatic @Implementation(minSdk = 34) fun nativeCopyFromSurfaceControl(surface: Long) = surface
+        }
     }
 
     @Implements(SurfaceControl.Transaction::class, minSdk = 34)
@@ -1416,7 +1422,7 @@ class WindowEnforcerTest {
         @Implementation protected fun setVisibility(surface: SurfaceControl, visible: Boolean) =
             changes.also { Shadow.extract<Layer>(surface).visible = visible }
         @Implementation protected fun reparent(surface: SurfaceControl, parent: SurfaceControl?) =
-            changes.also { if (parent == null) Shadow.extract<Layer>(surface).window = null }
+            changes.also { if (parent == null) Shadow.extract<Layer>(surface).window = null else Shadow.extract<Layer>(parent).views++ }
     }
 
     /** Takes down what we ask for, and does what the apps would do. */
@@ -1426,7 +1432,7 @@ class WindowEnforcerTest {
         /** Windows of apps whose main thread is busy. They do what we ask later. */
         val busy = mutableSetOf<Int>()
         private val waiting = mutableListOf<Pair<Int, Layer>>()
-        private fun layers() = attached.map { Shadow.extract<Layer>(it.second) }.distinct()
+        fun layers() = attached.map { Shadow.extract<Layer>(it.second) }.distinct()
         fun inside() = layers().filter { it.visible }.mapNotNullTo(HashSet()) { it.window }
 
         /** An app that stops lets its surface go. It comes back with another one in the same window, without what was in the old one. */
@@ -1525,6 +1531,98 @@ class WindowEnforcerTest {
         look(window)
         cards.catchUp()
         assertTrue("nobody would take it away again", cards.inside().isEmpty())
+    }
+
+    /** From Android 15 on the system never lets go of one that was in a window, and has 4096 for all apps together. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `every window that opens gets one of the same few covers`() {
+        for (id in 1..60) {
+            opened(id, social)
+            look(openWindow(id, screen, focused = true))
+            assertTrue("window $id", id in cards.inside())
+        }
+        assertEquals("eight windows that the list no longer has, and the last one", 9, cards.layers().size)
+        repeat(20) {
+            visiting = social
+            look(openWindow(60, screen, focused = true))
+            assertTrue(cards.inside().isEmpty())
+            visiting = null
+            look(openWindow(60, screen, focused = true))
+            assertEquals(setOf(60), cards.inside())
+            enforcer.clear()
+            look(openWindow(60, screen, focused = true))
+            assertEquals("after the screen was off", setOf(60), cards.inside())
+        }
+        assertEquals(9, cards.layers().size)
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `no cover is left when the service is disconnected`() {
+        for (id in 1..12) {
+            opened(id, social)
+            look(openWindow(id, screen, focused = true))
+        }
+        visiting = social
+        look(openWindow(12, screen, focused = true))
+        visiting = null
+        look(openWindow(12, screen, focused = true))
+        val all = cards.attached.map { it.second }.distinct()
+        assertTrue(all.size > 1 && all.all { it.isValid })
+        enforcer.close()
+        assertEquals("in a window or not", emptyList<SurfaceControl>(), all.filter { it.isValid })
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `a busy app never gets the cover of another app`() {
+        val other = "example.other"
+        val rule = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social, other))
+        opened(1, social)
+        opened(2, other)
+        cards.busy += 1
+        look(openWindow(1, screen, focused = true), rule = rule)
+        visiting = social
+        look(openWindow(2, screen, focused = true), rule = rule)
+        assertEquals(setOf(2), cards.inside())
+        cards.catchUp()
+        assertEquals("nothing where it is allowed by now, and the other app stays covered", setOf(2), cards.inside())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `a cover that a busy app takes back to its old window is there again at the next look`() {
+        opened(1, social)
+        cards.busy += 1
+        look(openWindow(1, screen, focused = true))
+        visiting = social
+        look(openWindow(1, screen, focused = true))
+        visiting = null
+        opened(2, social)
+        look(openWindow(2, screen, focused = true))
+        assertEquals(setOf(2), cards.inside())
+        cards.catchUp()
+        assertEquals("the same one, and the app is blocked here too", setOf(1), cards.inside())
+        look(openWindow(2, screen, focused = true))
+        assertEquals(setOf(2), cards.inside())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `a cover that is used again has a view for the touches again`() {
+        val window = openWindow(1, screen, focused = true)
+        opened(1, social)
+        for (time in 1..3) {
+            visiting = null
+            look(window)
+            look(window)
+            assertEquals(time, cards.layers().single().views)
+            assertEquals("the one from before is gone", 1, viewsInWindows())
+            visiting = social
+            look(window)
+            assertEquals(0, viewsInWindows())
+        }
+    }
+
+    /** Views of ours that are in a surface instead of a window of their own. */
+    private fun viewsInWindows() = Class.forName("android.view.WindowManagerGlobal").let {
+        ReflectionHelpers.getField<List<*>>(ReflectionHelpers.callStaticMethod(it, "getInstance"), "mWindowlessRoots").size
     }
 
     @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])

@@ -474,10 +474,10 @@ internal class WindowEnforcer(
         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
             // An app that the list leaves out can be in any of the windows it has reported.
-            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.flatMapTo(HashSet()) { cover ->
-                if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
-                else listOf(cover.window)
-            },
+            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.flatMap { cover ->
+                (if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
+                else listOf(cover.window)).map { it to cover.app }
+            }.toMap(),
             keep = { id ->
                 !isFloated(id) &&
                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
@@ -653,6 +653,7 @@ internal class WindowEnforcer(
 
     fun close() {
         clear()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.close()
         scope.cancel()
     }
 

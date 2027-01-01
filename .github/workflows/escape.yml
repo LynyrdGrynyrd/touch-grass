@@ -47,7 +47,7 @@ jobs:
           cp "$RUNNER_TEMP/main-debug/app/build/outputs/apk/debug/app-debug.apk" apks/main.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh new old c c4
+        run: bash escape/release.sh new old c4 c5 c5-pip c5-pip-2
       - name: Order the timing jobs
         id: order
         run: |
@@ -68,37 +68,40 @@ jobs:
 
           # Run 53148007314 of a529c5e has old and c4 for the page. Here comes the newest build on everything, and old again
           # only where a route is new or is measured in another way, so that both are measured the same way in every row.
-          everywhere = ["26", "29", "31", "34", "36", "37.0"]
-          newest = ["c4-release"]
+          everywhere, newer = ["26", "29", "31", "34", "36", "37.0"], ["34", "36", "37.0"]
+          newest = ["c5-release"]
           both = ["old-release", *newest]
-          # First what the next fixes wait for: why calls and dialers come up late, and why a window that was open before
-          # Touch Grass started gets no cover.
+          # First what the next fixes wait for: why calls and dialers come up late on 36 and 37, and the phone app on 26.
+          add(["trace-c5-release"], ["call dialer", "power_menu"], ["36", "37.0"], 10)
           add(["trace-c4-release"], ["call allowed power_menu"], ["36", "37.0"])
-          add(["trace-c4-release"], ["dialogs"], ["34", "36", "37.0"])
-          # The phone app stays under the cover for as long as Android 8 takes to stop the blocked one.
-          add(["trace-c4-release"], ["dialer"], ["26"], 5)
-          # An allowed app once didn't open after the blocked one had shrunk to picture-in-picture on 34.
-          add(["trace-c4-release"], ["pip_on_leaving"], ["34"], 10)
-          add(both, ["pip_on_leaving"], ["34", "36", "37.0"], 20)
+          add(["trace-c4-release", "trace-c5-release"], ["dialer"], ["26"], 5)
+          # An allowed app once didn't open after the blocked one had shrunk to picture-in-picture on 34. The two trials differ
+          # from the newest build only in when they close that window.
+          add(["trace-c5-release", "trace-c5-pip-release", "trace-c5-pip-2-release"], ["pip_on_leaving"], ["34"], 20)
+          add(["trace-c5-release", "trace-c5-pip-release"], ["pip_on_leaving"], ["36", "37.0"], 10)
+          add([*both, "c5-pip-release", "c5-pip-2-release"], ["pip_on_leaving pip_with_sound"], newer, 20)
+          # How long a cover says nothing.
+          add(["c4-release", *newest], ["words"], everywhere, 10)
           # Calls and dialers need 10 tries with focus off to say that they come up as soon, which no run before this had.
-          add(both, ["call"], ["34", "36", "37.0"], 20)
+          add(both, ["call"], newer, 20)
           add(both, ["call_locked"], ["36"], 20)
           add(both, ["call call_locked"], everywhere, 10)
           add(both, ["allowed", "power_menu", "power_menu_bottom power_menu_behind"], everywhere, 10)
-          add(both, ["emergency_button", "emergency_button_after_cover"], everywhere, 10)
+          add(both, ["emergency_button emergency_button_after_cover"], everywhere, 10)
           add(both, ["emergency_after_block", "dialer_after_block"], everywhere, 40)
           add(newest, ["after_block"], everywhere, 40)
           add(both, ["dialer_after_home"], everywhere, 20)
           # Then what the last build did worse than old, and the routes that no run has had yet.
-          add(newest, ["obscured dialogs split pip_before_focus pip_on_leaving"], ["26", "29", "31"])
-          add(newest, ["obscured dialogs split pip_before_focus"], ["34", "36", "37.0"])
-          add(both, ["recents_live"], everywhere, 12)
-          add(both, ["split_taken_over update", "killed_then_over turned phone_dialogs"], everywhere)
-          add(both, ["website_hidden_bar website_swipe_back"], everywhere, 4)
-          add(both, ["website_swipe_out"], ["34", "36", "37.0"], 4)
-          # And all the others for the newest build.
-          add(newest, ["own_screen website floating"], everywhere, 6)
-          add(newest, ["restart", "sound", "return shade", "reopen from_home clock",
+          add(newest, ["obscured dialogs split pip_before_focus"], everywhere)
+          add(both, ["pip_on_leaving pip_with_sound"], ["26", "29", "31"])
+          add(newest, ["recents_live"], everywhere, 12)
+          add(both, ["split_taken_over update killed_then_over turned phone_dialogs return"], everywhere)
+          add(both, ["website_hidden_bar website_swipe_back website_swipe_out"], newer, 4)
+          add(both, ["website_hidden_bar website_swipe_back"], ["26", "29", "31"], 4)
+          # And all the others for the newest build. Pop-ups are measured in another way than before.
+          add(newest, ["floating own_screen website"], everywhere, 6)
+          add(["old-release"], ["floating"], everywhere, 6)
+          add(newest, ["restart", "sound shade", "reopen from_home clock",
                        "killed busy_blocked website_stalled busy_allowed home_from_cover"], everywhere)
           add(newest, ["after_update after_update_restart"], ["26", "29"])
           add(newest, ["emergency_after_block"], everywhere, 40, "-2")
@@ -131,7 +134,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       # An update needs the same key, so the traces get an old build of their own to start from.
-      - run: bash escape/release.sh old trace-c4 && mv apks/old-release.apk apks/trace-old-release.apk
+      - run: bash escape/release.sh old trace-c4 trace-c5 trace-c5-pip trace-c5-pip-2 && mv apks/old-release.apk apks/trace-old-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
@@ -139,8 +142,8 @@ jobs:
           retention-days: 3
 
   try:
-    name: Try ${{ matrix.group }} on API ${{ matrix.api }}
-    needs: build
+    name: Try ${{ matrix.group }} on API ${{ matrix.api }}${{ matrix.build && format(' with {0}', matrix.build) }}
+    needs: [build, traces]
     strategy:
       fail-fast: false
       matrix:
@@ -148,7 +151,18 @@ jobs:
         group: [emergency_button emergency_button_after_cover, emergency_after_block put_back, dialogs popup website_stalled]
         # On 31 a pop-up fills the screen with focus off too, and has no title bar.
         exclude: [{api: '31', group: dialogs popup website_stalled}]
-        include: [{api: '31', group: dialogs website_stalled}]
+        include:
+          - {api: '31', group: dialogs website_stalled}
+          - {api: '36', group: call allowed}
+          - {api: '37.0', group: call allowed}
+          - {api: '34', group: dialogs, build: trace-c5-release}
+          - {api: '36', group: dialogs, build: trace-c5-release}
+          - {api: '37.0', group: dialogs, build: trace-c5-release}
+          - {api: '34', group: pip_on_leaving, build: trace-c5-release}
+          - {api: '34', group: pip_on_leaving, build: trace-c5-pip-release}
+          - {api: '34', group: pip_on_leaving, build: trace-c5-pip-2-release}
+    env:
+      BUILD: ${{ matrix.build || 'c5-release' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -157,7 +171,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: escape-apks
+          pattern: ${{ matrix.build && 'escape-*' || 'escape-apks' }}
+          merge-multiple: true
           path: apks
       - name: Boot
         run: bash escape/emulator.sh "${{ matrix.api }}"
@@ -166,16 +181,19 @@ jobs:
           # The other jobs count on a rig that works. One more go if it missed something, such as a button. What the build
           # itself does wrong is a result, and stops nothing. Nor does a route that is still unproven.
           for turn in 1 2; do
-            python3 -B escape/run.py --serial emulator-5554 --apk apks/c4-release.apk --build c4-release \
-              --commit "$(cat apks/c4-release.commit)" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
+            python3 -B escape/run.py --serial emulator-5554 --apk "apks/$BUILD.apk" --build "$BUILD" \
+              --commit "$(cat "apks/$BUILD.commit")" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
               --repeats ${{ startsWith(matrix.group, 'dialogs') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
             python3 -B escape/faults.py "try/$turn" && exit 0
           done
           exit 1
+      - name: Keep what reads the trace
+        if: ${{ matrix.build && !cancelled() }}
+        run: cp "apks/$BUILD-mapping.txt" try/mapping.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: try-${{ matrix.api }}-${{ matrix.group }}
+          name: try-${{ matrix.api }}-${{ matrix.group }}${{ matrix.build && format('-{0}', matrix.build) }}
           path: try
           retention-days: 14
 
@@ -200,7 +218,7 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Stop Touch Grass and look
         run: |
-          python3 -B escape/force_stop.py --serial emulator-5554 --apk apks/c4-release.apk --helpers apks/helpers \
+          python3 -B escape/force_stop.py --serial emulator-5554 --apk apks/c5-release.apk --helpers apks/helpers \
             --image "${{ matrix.api }}" --out force-stop
       - uses: actions/upload-artifact@v4
         if: always()
@@ -241,7 +259,7 @@ jobs:
         if: startsWith(matrix.group, 'cost')
         run: |
           builds=()
-          for build in old c4 ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
+          for build in old c5 ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
             builds+=(--build "$build-release" "$(cat "apks/$build-release.commit")")
           done
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
@@ -282,7 +300,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [old-release, c4-release]
+        build: [old-release, c5-release]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -301,7 +319,7 @@ jobs:
         run: bash escape/emulator.sh 34
       - name: Film the routes
         run: |
-          for group in split reopen pip floating; do
+          for group in split reopen pip_on_leaving pip_before_focus floating; do
             python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
               --build "${{ matrix.build }}" --commit "$(cat "apks/${{ matrix.build }}.commit")" --image 34 --group "$group" \
               --helpers apks/helpers --out clips --clips rows

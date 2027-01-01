@@ -675,6 +675,27 @@ class Timeline:
                 came = None  # It was only the change from one of them to another.
         return came
 
+    def plain(self):
+        """How long the first cover stood there without words, in ms, and what ended that: "words", or that the cover was
+        "gone". The end is None if neither came, and both are without a cover. Takes the colours of the whole time."""
+        up = None
+        for at, row in self.drawn:
+            ours = sum(map(with_words, row))
+            if at < self.start or not up and ours * 2 < len(row):
+                continue
+            up = up or at
+            if sum(with_words(cell) and not covering(cell) for cell in row) >= 3:
+                return at - up, "words"
+            if ours < LEFT * len(row):
+                return at - up, "gone"
+        return (self.end - up, None) if up else (None, None)
+
+    def in_sight(self, since):
+        """How long after this moment the blocked app or a cover was last in sight, in ms. To the end if it still is."""
+        shows = [(at, (cover | blocked).bit_count() >= SHOWING) for at, cover, blocked in self.cells if at < self.end]
+        seen = [after for (_, now), (after, _) in zip(shows, [*shows[1:], (self.end, False)]) if now]
+        return max(0, max(seen, default=since) - since)
+
     def covers(self, box, start, end, part=2, but=0):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
         for 3 and so on. Some cells can be left out.

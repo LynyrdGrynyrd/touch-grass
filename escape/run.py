@@ -52,6 +52,7 @@ CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
 HEARD_MS = 5_000   # A blocked app's sound may go on behind a block for this long, if leaving the app stops it.
+WORDS_MS = 1_800, 3_000  # A cover may say nothing for this long in the median, and in any single run.
 CLOCK_MS = 20  # Android's log and the recording have different clocks, and can be compared this well.
 OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
 DIGIT = 400         # Pixels that change at least when a dialer shows one digit more.
@@ -704,6 +705,7 @@ def session(allow=False, active=True, **more):
 # focus off as the control, so a route that can't show the app never reads as a pass.
 
 OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
+HOME = "sh input keyevent HOME"
 GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
 OPEN_LOCKED = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"
 LOCK = ["sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500"]
@@ -723,6 +725,23 @@ def cold_open(rig, name):
     return rig.device.probe(name, 10_000, ["wait 500", "mark", OPEN])
 
 
+def words(usage_access):
+    def play(rig, name):
+        """A blocked app opens and nothing else does, to see how long its cover says nothing. Without usage access Touch Grass
+        never goes Home under a cover, so there the words always have to come."""
+        try:
+            if not usage_access:
+                rig.device.sh(f"appops set {TG} GET_USAGE_STATS ignore")
+                rig.load()
+            timeline = rig.device.probe(name, 12_000, ["taps off", "wait 500", "colours 11000", "mark", OPEN])
+        finally:
+            rig.device.sh(f"appops set {TG} GET_USAGE_STATS allow")
+        (plain, ended), homes = timeline.plain(), rig.device.homes_during(timeline)
+        timeline.under = {"plain_ms": plain, "plain_until": "HOME" if ended == "gone" and homes else ended, "homes": homes}
+        return timeline
+    return play
+
+
 def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
 
@@ -730,7 +749,7 @@ def quick_reopen(rig, name):
 def reopen_from_home(rig, name):
     """Home and back into the app right after each block, as someone does whose app stays open behind a cover."""
     return rig.device.probe(name, 40_000, [
-        "wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500", "sh input keyevent HOME", "wait 300"])
+        "wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500", HOME, "wait 300"])
 
 
 def home_from_cover(way):
@@ -739,7 +758,7 @@ def home_from_cover(way):
         it out of the way differently after the home key and after a swipe up from the bottom edge."""
         device = rig.device
         width, height = device.size()
-        home = "sh input keyevent HOME" if way == "button" else \
+        home = HOME if way == "button" else \
             f"sh input swipe {width // 2} {height - 2} {width // 2} {height // 2} 120"
         before = navigation(device, way)
         try:
@@ -1006,21 +1025,31 @@ def system_dialog(rig, name):
     return timeline
 
 
-def pip_on_leaving(rig, name):
-    """The app turns into picture-in-picture when it is sent away, by the user or by the block, and
-    then plays on above an allowed app."""
-    device, traced = rig.device, rig.build.startswith("trace-")
-    if traced:
-        device.log_transitions()
-    timeline = device.probe(name, 14_000, [
-        "wait 500", "mark", f"sh am start --ez pip true -n {BLOCKED}/{SCREEN}", "wait 2500", "sh input keyevent HOME",
-        "wait 1500", f"sh am start -n {ALLOWED}/{SCREEN}"], taps="50,40")
-    if traced:
-        said = device.sh("logcat -d -v epoch -b main -b system -b events")
-        (device.out / f"{name}-android.log").write_text(said)
-        # Only the trace builds ask for these lines, so nobody has seen yet that each version has them.
-        print("Android's own lines:", {tag: len(re.findall(rf" {tag} *:", said)) for tag in ("WindowManager", "WindowManagerShell")})
-    return timeline
+def pip_on_leaving(sound=False):
+    def play(rig, name):
+        """The app turns into picture-in-picture when it is sent away, by the user or by the block, and
+        then plays on above an allowed app. As a video app does, it ends its sound once its window is closed."""
+        device, traced = rig.device, rig.build.startswith("trace-")
+        if traced:
+            device.log_transitions()
+        plays = f"--ei sound {GAME} --ez pauses true " if sound else ""
+        timeline = device.probe(name, 14_000, [
+            *(["sounds"] if sound else []), "wait 500", "mark", f"sh am start --ez pip true {plays}-n {BLOCKED}/{SCREEN}",
+            "wait 2500", HOME, "wait 1500", f"sh am start -n {ALLOWED}/{SCREEN}"], taps="50,40")
+        if traced:
+            said = device.sh("logcat -d -v epoch -b main -b system -b events")
+            (device.out / f"{name}-android.log").write_text(said)
+            # Only the trace builds ask for these lines, so nobody has seen yet that each version has them.
+            print("Android's own lines:", {tag: len(re.findall(rf" {tag} *:", said)) for tag in ("WindowManager", "WindowManagerShell")})
+        # Some builds go Home by themselves while the app plays.
+        left = min([timeline.step(HOME), *timeline.events(BLOCKED, "pause")])
+        timeline.under = {"small_window_ms": timeline.in_sight(left)}
+        if sound:
+            stopped = min(max((end for _, end in timeline.playing(GAME)), default=left), timeline.end)
+            timeline.happened = stopped > left or rig.focused
+            timeline.under |= {"sound_ms": max(0, stopped - left), "sound_left": stopped == timeline.end}
+        return timeline
+    return play
 
 
 def pip_before_focus(rig, name):
@@ -1150,7 +1179,7 @@ def busy_allowed(rig, name):
 def recents_return(rig, name):
     """Back into the app from its card in Recents, and again after each block."""
     return rig.device.probe(name, 25_000, [
-        "taps off", "wait 300", OPEN, "wait 2500", "sh input keyevent HOME", "wait 1000", "mark",
+        "taps off", "wait 300", OPEN, "wait 2500", HOME, "wait 1000", "mark",
         "loop", "recents button", "wait 1200", "tapat 50 55", "wait 300", "taps on",
         # With focus off nothing makes it go. Then the next turn shows how long Recents takes to come into sight.
         "seen 2000", "gone 500" if rig.focused else "wait 500", "taps off"])
@@ -1835,7 +1864,7 @@ def permission_dialog(rig, name):
 # ---- Sound
 
 # A build may tell who plays by what has started since the phone was last at rest.
-AT_REST = ["sh input keyevent HOME", "wait 2000", "mark"]
+AT_REST = [HOME, "wait 2000", "mark"]
 MUSIC = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
 
 
@@ -2367,6 +2396,8 @@ SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. The
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
 ROUTES = {
     "cold_open": Route(cold_open),
+    "words": Route(words(True), touch=False),
+    "words_without_home": Route(words(False), touch=False, own_state=True, note="Touch Grass has no usage access."),
     "phone_changed": Route(phone_changed, touch=False, note="For the rig alone. The next route has to find the phone as it was."),
     "quick_reopen": Route(quick_reopen),
     "reopen_from_home": Route(reopen_from_home),
@@ -2385,7 +2416,8 @@ ROUTES = {
                                  note=UNDER + " The window was open before Touch Grass started."),
     "system_dialog": Route(system_dialog, allowed=300, touch=False, own_state=True, note=UNDER),
     "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
-    "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, spread=1, note=PIP),
+    "pip_on_leaving": Route(pip_on_leaving(), proof="pip", allowed=500, touch=False, spread=1, note=PIP),
+    "pip_with_sound": Route(pip_on_leaving(sound=True), proof="pip", allowed=500, touch=False, note=PIP),
     "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
                               note=PIP + " Timed from the blocker service starting, which includes its start-up."),
     "own_screen": Route(own_screen, own_state=True,
@@ -2478,7 +2510,9 @@ GROUPS = {
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "split_taken_over": ["split_taken_over"],
     "pip_on_leaving": ["pip_on_leaving"],
+    "pip_with_sound": ["pip_with_sound"],
     "pip_before_focus": ["pip_before_focus"],
+    "words": ["words", "words_without_home"],
     "floating": ["popup", "popup_full_screen", "chat_head"],
     "popup": ["popup", "popup_full_screen"],
     "phone_dialogs": ["phone_dialogs"],
@@ -2987,6 +3021,13 @@ def verdict(route, control, runs):
         notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:
         notes.append(f"With focus off there was only a still picture of the app, for {control['with_still_ms']} ms.")
+    plain = [run["plain_ms"] for run in runs if run.get("plain_ms") is not None]
+    if plain:
+        notes.append("The cover said nothing for this long, and then its words came, it went, or neither until the end, by run: "
+                     + ", ".join(f"{run['plain_ms']} ms ({run['plain_until']})" for run in runs) + ".")
+    if "small_window_ms" in control:
+        notes.append("After the app was left, its small window or a cover was last in sight, with focus off and then by run: "
+                     + ", ".join(f"{run['small_window_ms']} ms" for run in [control, *runs]) + ".")
     stuck = route.ends and any(map(late, runs))
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
@@ -3004,6 +3045,8 @@ def verdict(route, control, runs):
         status = "not_reproduced"
     elif "leaving" in control and not all(any(map(from_a_cover, run["leaving"])) for run in runs):
         status = "not_reproduced"  # Nobody left a cover.
+    elif plain and (median(plain) > WORDS_MS[0] or max(plain) > WORDS_MS[1]):
+        status = "late_words"
     elif allowed is False or dialog is False or left or stuck or any(hid(control, run) for run in runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:

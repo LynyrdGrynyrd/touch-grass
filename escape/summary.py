@@ -75,6 +75,7 @@ def main():
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time. "
               "Still heard means that a blocked app's sound went on behind a block for over 5 s, and is a failure too. "
+              "So is late words, a cover that said nothing for over 1.8 s in the median or over 3 s in one run. "
               "Touch Grass's own screen isn't a cover, for the old build as for the others. "
               "Time under our cover counts from when Android brought the dialer or call to the front. "
               "Each dialer had been open before, so this says nothing about one that starts cold.\n")

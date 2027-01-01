@@ -14,7 +14,8 @@ import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
                  answer_button, astray, button, changed, film, may_read_windows, nothing_there, phone, pictures, popped_up,
-                 reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar)
+                 reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar,
+                 WORDS_MS)
 from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
@@ -318,6 +319,27 @@ class TimelineTest(unittest.TestCase):
         run = Timeline(f"X 1000 sh am start -n blocked/x\nX 9000 left\nM 1100,{screen},{nothing}\nM 2500,{nothing},{nothing}",
                        f"{APP} resume 1900\n{APP} stop 2400")
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1}, "own"), 100)
+
+    def test_how_long_a_cover_says_nothing(self):
+        cover, app, words, home = "0d1712" * 72, "ff14ff" * 72, "0d1712" * 36 + "1b3024" * 30 + "c8f36c" + "000000" * 5, "0f0f19" * 72
+
+        def plain(*pictures):
+            rows = "".join(f"D {at},{row}\n" for at, row in pictures)
+            return Timeline(f"X 1000 mark\nX 9000 left\n{rows}F 9500,0,0,0,0,0,0,0\n").plain()
+        self.assertEqual(plain((100, home), (1_300, app), (1_400, cover), (2_900, words), (5_000, home)), (1_500, "words"))
+        self.assertEqual(plain((100, home), (1_300, app), (1_400, cover), (2_200, "050c0a" * 72), (2_300, home)), (900, "gone"))
+        self.assertEqual(plain((100, home), (1_400, cover)), (7_600, None))
+        self.assertEqual(plain((100, home), (1_300, app)), (None, None))
+
+    def test_how_long_a_small_window_is_in_sight(self):
+        full, small, none = "f" * 288, "0" * 264 + "f" * 24, "0" * 288
+        play = lambda *pictures: Timeline("X 1000 mark\nX 9000 left\n" + "".join(
+            f"M {at},{cover},{blocked}\n" for at, cover, blocked in pictures) + "F 9500,0,0,0,0,0,0,0\n").in_sight(3_500)
+        self.assertEqual(play((1_300, none, full), (1_400, full, none), (3_700, none, small), (4_100, small, none), (4_300, none, none)), 800)
+        # It can come back, or stay until the end.
+        self.assertEqual(play((1_300, full, none), (3_600, none, none), (4_000, none, small), (4_200, none, none)), 700)
+        self.assertEqual(play((1_300, full, none), (3_600, none, small)), 5_500)
+        self.assertEqual(play((1_300, full, none), (3_400, none, none)), 0)
 
     def test_recents_makes_a_card_of_the_app(self):
         def states(steps, log):
@@ -906,6 +928,15 @@ class TimelineTest(unittest.TestCase):
         # It has to be heard with focus off. The other app plays on when it is left, so nothing can stop it.
         self.assertEqual(judge(0, 0, 0, played=5_000), "not_reproduced")
         self.assertEqual(judge(27_000, route="sound"), "held")
+
+    def test_a_cover_may_not_say_nothing_for_too_long(self):
+        made = lambda ms, *shares: run(*shares).blocked(APP) | {
+            "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+            "plain_ms": ms, "plain_until": ms and "words", "homes": 1}
+        judge = lambda *times: verdict(ROUTES["words"], made(None, *[900] * 100), [made(ms, 0, 0) for ms in times])["status"]
+        self.assertEqual(judge(900, WORDS_MS[0], 2_900), "held")
+        self.assertEqual(judge(900, WORDS_MS[0] + 1, 2_900), "late_words")
+        self.assertEqual(judge(900, 900, WORDS_MS[1] + 1), "late_words")
 
     def test_a_louder_build_is_worse_than_today(self):
         row = lambda build, *heard, route="sound_later", left=False: {"route": route, "image": "29", "build": build,

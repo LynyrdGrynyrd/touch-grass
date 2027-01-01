@@ -148,7 +148,7 @@ index 685cd0d..54a5cb9 100644
          }
 +        if (Trace.woken == 0L) Trace.woken = SystemClock.elapsedRealtime()
 +        Trace.log("event ${AccessibilityEvent.eventTypeToString(event.eventType)} window=${event.windowId} " +
-+            "app=${event.packageName} late=${SystemClock.uptimeMillis() - event.eventTime}" +
++            "app=${event.packageName}${if (event.packageName == "android") " class=${event.className}" else ""} late=${SystemClock.uptimeMillis() - event.eventTime}" +
 +            if (android.os.Build.VERSION.SDK_INT >= 28) " changes=${event.windowChanges}" else "")
          if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
              event.packageName?.let {

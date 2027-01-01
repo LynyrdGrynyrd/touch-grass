@@ -77,7 +77,9 @@ jobs:
           # c went on playing behind its cover on 34, where old is quiet at once.
           add(["c4-release"], ["sound"], everywhere)
           # What gives people on Android 8 to 10 their covers back after an update. It's a yes or no, so the trace may tell.
-          add(["c4-release", "trace-c4-release"], ["after_update after_update_restart"], ["26", "29"])
+          add(["c4-release"], ["after_update after_update_restart"], ["26", "29"])
+          add(["trace-c4-release"], ["after_update after_update_restart split"], ["26"])
+          add(["trace-c4-release"], ["after_update after_update_restart"], ["29"])
           add(["c4-release"], ["return update"], ["31", "34", "36", "37.0"])
           for group in ("power_menu_bottom power_menu_behind", "help allowed", "return", "own_screen website", "restart"):
               add(["c4-release"], [group], everywhere, 6 if group == "own_screen website" else 3)
@@ -107,12 +109,12 @@ jobs:
           add(both, ["floating"], everywhere, 6)
           # Recents, the power menu and the shade come from Android itself, and the blocked app shows behind them.
           add(both, ["power_menu_bottom power_menu_behind", "shade"], everywhere)
-          add(["trace-c4-release"], ["split"], ["26"])
           add(["trace-c4-release"], ["emergency_after_block"], ["29", "31"], 40)
-          # How soon Android shows a cover that was kept ready.
-          add(["trace-c4-release"], ["phone_dialogs"], ["29", "31"])
+          # What Android calls its dialog about a crash, and how soon it shows a cover that was kept ready.
+          add(["trace-c4-release"], ["dialogs phone_dialogs"], ["29", "31"])
           # c let a blocked app play on behind its cover on 34, and went HOME for an allowed app's music on 34 and 37.
-          add(["trace-c4-release"], ["sound"], ["34", "37.0"])
+          add(["trace-c4-release"], ["sound dialogs"], ["34", "37.0"])
+          add(["trace-c4-release"], ["dialogs"], ["36"])
           # Why a blocked app showed for too long after an update and at a session's end on 37 is unknown.
           add(["trace-c4-release"], ["update clock"], ["37.0"])
           # phone_dialogs changes the phone app for good, so it comes last.

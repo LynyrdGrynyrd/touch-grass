@@ -611,6 +611,8 @@ class TouchGrass:
             time.sleep(0.3)
         self.device.first_blocks.append(round(time.monotonic() - began, 1))
         time.sleep(2)
+        # What a trace says about the first cover of this process. The probe empties the log.
+        (self.device.out / f"{name}.log").write_text(self.device.sh("logcat -d -v threadtime -s TGEscape:I", check=False))
         saved = self.device.sh(f"{'run-as ' + TG if self.debuggable else 'su 0'} cat /data/data/{TG}/shared_prefs/guardian_prefs.xml")
         running = json.loads(unescape(re.search(r'name="app_state">(.*?)</string>', saved, re.S)[1], {"&quot;": chr(34)}))
         if any(running.get(key) != state[key] for key in ("puckStartedAt", "activeSchedules", "timedModeDeactivations") if key in state):

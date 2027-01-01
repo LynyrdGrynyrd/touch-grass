@@ -579,7 +579,9 @@ def system_dialog(rig, name):
 
     Then the dialog is closed, and the blocked app is still there."""
     device, under = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
-    device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1")
+    # Android looks at the first of these only when its configuration changes, such as the font size.
+    device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1; "
+              "settings put system font_scale 1.01")
     try:
         device.start(OTHER)
         time.sleep(1.5)
@@ -590,7 +592,8 @@ def system_dialog(rig, name):
             "taps off", "wait 500", "mark", under, "wait 5000", OPEN, "wait 8000", "close Application Error",
             "wait 4000"])
     finally:
-        device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0")
+        device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
+                  "settings put system font_scale 1.0")
         # Android also forgets the crash then. After a second one it wouldn't show the dialog again.
         device.sh(f"am force-stop {OTHER}")
         if device.crash_dialog():

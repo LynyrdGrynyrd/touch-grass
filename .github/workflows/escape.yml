@@ -48,14 +48,16 @@ jobs:
           patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace" < escape/trace.patch
           (cd "$RUNNER_TEMP/trace" && ./gradlew --init-script "$init" :app:assembleDebug)
           cp "$RUNNER_TEMP/trace/app/build/outputs/apk/debug/app-debug.apk" apks/trace.apk
-          # Draws covers without the graphics chip. Here only until we have chosen. Temporary.
-          for build in soft trace-soft; do
+          # soft draws covers without the graphics chip, and soft-attached also keeps one ready out of sight.
+          # Here only until we have chosen. Temporary.
+          for build in soft soft-attached trace-soft; do
             mkdir "$RUNNER_TEMP/$build"
             git archive HEAD | tar -x -C "$RUNNER_TEMP/$build"
             patch -p1 --fuzz=0 -d "$RUNNER_TEMP/$build" < escape/soft.patch
           done
+          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/soft-attached" < escape/attached.patch
           patch -p1 --fuzz=0 -d "$RUNNER_TEMP/trace-soft" < escape/trace.patch
-          for build in soft trace-soft; do
+          for build in soft soft-attached trace-soft; do
             (cd "$RUNNER_TEMP/$build" && ./gradlew --init-script "$init" :app:assembleDebug)
             cp "$RUNNER_TEMP/$build/app/build/outputs/apk/debug/app-debug.apk" "apks/$build.apk"
           done
@@ -72,7 +74,7 @@ jobs:
             -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old trace soft trace-soft; do
+          for build in new old trace soft soft-attached trace-soft; do
             tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
             (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
             "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
@@ -101,28 +103,17 @@ jobs:
                           if (api, build, group, copy) not in {
                               tuple(job[key] for key in ("api", "build", "group", "copy")) for job in jobs})
 
-          escapes = ["reopen", "split", "pip", "floating"]
-          others = ["dialogs", "chat_head --allow", "return", "allowed", "website", "clock", "update"]
-          some, most = ["29", "34", "37.0"], ["29", "34", "36", "37.0"]
-          released = ["new-release", "soft-release", "old-release"]
+          tried, some = ["soft-attached-release", "soft-release"], ["29", "34", "37.0"]
+          released = [*tried, "new-release", "old-release"]
           # Each job has 3 runs, and restart and own_screen need 6.
           for copy in ("", "-2"):
-              add(["new", "soft", "new-release", "soft-release"], ["restart"], some, copy)
-          add(released, ["after_block"], most)
-          add(["new"], ["killed"], most)
+              add(tried, ["restart"], some, copy)
+          add(tried, ["after_block", "reopen"], some)
           for copy in ("", "-2"):
-              add(released, ["own_screen"], some, copy)
-          add(["new"], ["busy_allowed"], most)
-          add([*released, "new", "soft"], ["reopen"], some)
-          add(["new"], ["busy_blocked"], most)
-          add(["new"], [*escapes, *others, "restart"])
-          add(released, ["split", "pip"], some)
-          add(["new"], ["own_screen"], some)
-          add(["old"], ["killed", "busy_allowed", "busy_blocked"], most)
-          add(["old"], escapes)
-          add(["old"], [*others, "restart"])
-          # Whether Android's core also goes down there without Touch Grass.
-          jobs.append({"api": "26", "build": "none", "group": "reopen", "repeats": 5, "copy": ""})
+              add(tried, ["own_screen"], some, copy)
+          # A window kept ready over allowed apps could cost them their touches. It exists from Android 8.1 on.
+          add([*tried, "new-release"], ["obscured"], ["26", "27", "29", "31", "34", "37.0"])
+          add(released, ["help", "dialers_after_block", "sound", "allowed"])
           print("jobs=" + json.dumps({"include": jobs}))
           END
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,497 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+index d8a0fd0..4ca9875 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+@@ -8,6 +8,7 @@ import android.os.Build
+ import android.view.Gravity
+ import android.view.MotionEvent
+ import android.view.WindowManager
++import android.view.accessibility.AccessibilityEvent
+ import android.widget.FrameLayout
+ import androidx.annotation.MainThread
+ import androidx.compose.ui.geometry.Size
+@@ -39,6 +40,16 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+     private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var leaving: Boolean)
+ 
+     private var shown = emptyMap<Key, List<Shown>>()
++
++    /**
++     * A drawn cover for the whole screen, out of sight and out of reach, so that the next one needs no new window.
++     * It goes from hidden to shown to removed, never back to hidden: that would wait for the main thread,
++     * which can be busy for seconds, with the cover up all the while.
++     */
++    private var ready: Shown? = null
++
++    /** The screen size it was made for, even if Android refused it. One try is enough. */
++    private var readyFor: Box? = null
+     private val otherDisplays = HashMap<Int, Context>()
+ 
+     /** Returns false when Android refused one of the windows. */
+@@ -70,11 +81,54 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+         return complete
+     }
+ 
++    /** Only a changed screen replaces it. If a bar has come or gone, the cover is resized when it is shown. */
++    fun keepReady(box: Box, screen: Box) {
++        // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1 || readyFor == screen) return
++        dropReady()
++        readyFor = screen
++        val windows = context.getSystemService(WindowManager::class.java)
++        val view = CoverView(context, onTouch).apply { waiting = true }
++        try {
++            windows.addView(view, params(box, leaving = false, touchable = false).apply {
++                alpha = 0f
++                format = PixelFormat.TRANSLUCENT
++            })
++            ready = Shown(view, windows, box, leaving = true)
++        } catch (e: RuntimeException) {
++            // The next full cover gets a window of its own.
++            AppLogger.log("SERVICE", "Waiting cover refused: ${e.javaClass.simpleName}")
++        }
++    }
++
++    fun dropReady() {
++        ready?.let(::remove)
++        ready = null
++        readyFor = null
++    }
++
+     fun clear() {
++        dropReady()
+         shown.values.flatten().forEach(::remove)
+         shown = emptyMap()
+     }
+ 
++    /** Returns null if there is no waiting cover, or Android won't show it. Then it is gone for good. */
++    private fun showReady(box: Box, params: WindowManager.LayoutParams): Shown? {
++        val cover = ready ?: return null
++        ready = null
++        readyFor = null
++        return try {
++            cover.view.waiting = false
++            cover.windows.updateViewLayout(cover.view, params)
++            cover.also { it.box = box }
++        } catch (e: RuntimeException) {
++            AppLogger.log("SERVICE", "Waiting cover not shown: ${e.javaClass.simpleName}")
++            remove(cover)
++            null
++        }
++    }
++
+     private fun place(key: Key, box: Box, leaving: Boolean, current: Shown?): Shown? {
+         val display = contextFor(key.display) ?: return null
+         val params = params(box, leaving, key.touchable)
+@@ -86,7 +140,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+                     current.leaving = leaving
+                 }
+                 current
+-            } else {
++            } else (if (leaving && key.touchable) showReady(box, params) else null) ?: run {
+                 val view = CoverView(display, onTouch)
+                 val windows = display.getSystemService(WindowManager::class.java)
+                 windows.addView(view, params)
+@@ -118,7 +172,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+             if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+-        PixelFormat.OPAQUE
++        // Must match the waiting cover, because a change of format means drawing it again.
++        if (leaving) PixelFormat.TRANSLUCENT else PixelFormat.OPAQUE
+     ).apply {
+         // Window bounds are absolute, so START would mirror them in right-to-left languages.
+         gravity = Gravity.TOP or Gravity.LEFT
+@@ -148,6 +203,18 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+     private var marked = false
+     private var ready = false
+ 
++    /** Up but not shown yet. Screen readers are not told about it either. */
++    var waiting = false
++        set(value) {
++            field = value
++            importantForAccessibility =
++                if (value) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
++        }
++
++    override fun sendAccessibilityEventUnchecked(event: AccessibilityEvent) {
++        if (!waiting) super.sendAccessibilityEventUnchecked(event)
++    }
++
+     init {
+         setBackgroundColor(GrassPalette.Night.toArgb())
+         setWillNotDraw(false)
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index 3e9a2fd..a376870 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -200,6 +200,8 @@ internal class WindowEnforcer(
+         }
+ 
+         val complete = covers.show(plan.covers, reason)
++        if (locked) covers.dropReady()
++        else if (!noApp && plan.covers.isEmpty()) WindowPlanner.fullCover(windows, screen())?.let { covers.keepReady(it, screen()) }
+         // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
+         val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
+             leaving = it.window
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
+index 84e4780..cd5b8ce 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/BlockFeedbackTest.kt
+@@ -135,7 +135,8 @@ class BlockFeedbackTest {
+         val fading = alphas()
+         assertTrue("fading $fading", fading[0] in 50..200 && fading[1] in 1 until shadow)
+         splash.show(gentle = false)
+-        assertEquals(listOf(inside, shadow, edge), alphas())
++        repeat(12) { main.idleFor(Duration.ofMillis(15)) }
++        assertEquals("the same block again stops the fade", listOf(inside, shadow, edge), alphas())
+         splash.dismiss()
+     }
+ 
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerServiceTickTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerServiceTickTest.kt
+index 39b47ad..ad28058 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/BlockerServiceTickTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/BlockerServiceTickTest.kt
+@@ -257,7 +257,7 @@ class BlockerServiceTickTest {
+         Shadow.extract<ShadowWindowManagerImpl>(it.get().getSystemService(WindowManager::class.java)).views
+             .filter { view -> view !is BlockSplashCard }
+     }.orEmpty()
+-    private fun covered() = coverViews().isNotEmpty()
++    private fun covered() = coverViews().any { (it.layoutParams as WindowManager.LayoutParams).alpha > 0f }
+ 
+     private fun overlayShowing(service: BlockerService): Boolean {
+         val enforcerField = BlockerService::class.java.getDeclaredField("overlayEnforcer")
+@@ -600,6 +600,30 @@ class BlockerServiceTickTest {
+         assertFalse(covered())
+     }
+ 
++    @Test fun `the waiting cover exists only while focus and the screen are on`() {
++        val service = service()
++        fun wait() {
++            windowsOf(launcher)
++            tick(service)
++            assertEquals(1, coverViews().size)
++            assertFalse(covered())
++        }
++        wait()
++        shadowOf(app).registeredReceivers.last { it.intentFilter.hasAction(Intent.ACTION_SCREEN_OFF) }
++            .broadcastReceiver.onReceive(app, Intent(Intent.ACTION_SCREEN_OFF))
++        assertTrue(coverViews().isEmpty())
++        wait()
++        service.onStartCommand(Intent().putStringArrayListExtra("active_mode_ids", arrayListOf()), 0, 1)
++        assertTrue(coverViews().isEmpty())
++        tick(service)
++        assertTrue("nothing puts it back without a mode", coverViews().isEmpty())
++        service.onStartCommand(command(setOf(blocked)), 0, 2)
++        wait()
++        requireNotNull(controller).destroy()
++        controller = null
++        assertTrue(coverViews().isEmpty())
++    }
++
+     // ---------------- feedback, confirmation and visits ----------------
+ 
+     @Test fun `one confirmed HOME gives one private fallback when no window token is available`() {
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/WebPagesTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/WebPagesTest.kt
+index d22bcd7..64fad3b 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/WebPagesTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/WebPagesTest.kt
+@@ -127,7 +127,8 @@ class WebPagesTest {
+     }
+ 
+     private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
+-        service.get().getSystemService(WindowManager::class.java)).views.toList()
++        service.get().getSystemService(WindowManager::class.java)).views
++        .filter { (it.layoutParams as WindowManager.LayoutParams).alpha > 0f }
+     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+     private fun covered() = covers().map { it.bounds() }.toSet()
+     private fun homes() = shadowOf(service.get()).globalActionsPerformed.count { it == AccessibilityService.GLOBAL_ACTION_HOME }
+diff --git a/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt b/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
+index f577575..3248950 100644
+--- a/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
++++ b/app/src/test/java/com/andebugulin/nfcguard/service/WindowEnforcerTest.kt
+@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
+ import android.content.pm.PackageManager
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
++import android.graphics.PixelFormat
+ import android.graphics.Rect
+ import android.os.Looper
+ import android.os.Build
+@@ -17,6 +18,8 @@ import android.view.ViewGroup
+ import android.view.WindowManager
+ import android.view.animation.AnimationUtils
+ import android.view.animation.Transformation
++import android.view.accessibility.AccessibilityEvent
++import android.view.accessibility.AccessibilityManager
+ import android.view.accessibility.AccessibilityNodeInfo
+ import android.view.accessibility.AccessibilityWindowInfo
+ import androidx.core.view.children
+@@ -36,6 +39,8 @@ import org.junit.After
+ import org.junit.Assert.assertEquals
+ import org.junit.Assert.assertFalse
+ import org.junit.Assert.assertNotEquals
++import org.junit.Assert.assertNotNull
++import org.junit.Assert.assertNotSame
+ import org.junit.Assert.assertNull
+ import org.junit.Assert.assertSame
+ import org.junit.Assert.assertTrue
+@@ -43,6 +48,7 @@ import org.junit.Before
+ import org.junit.Test
+ import org.junit.runner.RunWith
+ import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
+ import org.robolectric.Shadows.shadowOf
+ import org.robolectric.annotation.Config
+ import org.robolectric.annotation.GraphicsMode
+@@ -94,12 +100,28 @@ class WindowEnforcerTest {
+     ): WindowEnforcer.Look? {
+         shadowOf(service.get()).setWindows(windows.toList())
+         return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), chosen = chosen), locked, inFront,
+-            visiting = { inView = it; visiting }, reason = { null })
++            visiting = { inView = it; visiting }, reason = { null }
++        ).also { ready() }
+     }
+ 
+-    private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
++    private fun views(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
+         service.get().getSystemService(WindowManager::class.java)).views.toList()
+ 
++    private fun View.window() = layoutParams as WindowManager.LayoutParams
++    private fun covers() = views().filter { it.window().alpha > 0f }
++
++    /** The cover that waits out of sight. It must never take a touch or the place of an app. */
++    private fun ready(): View? = views().filter { it.window().alpha == 0f }.also { waiting ->
++        assertTrue("one is enough", waiting.size <= 1)
++        for (view in waiting) {
++            val out = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++            assertEquals(out, view.window().flags and out)
++            // Android ignores an app's keep-screen-on behind an opaque window, even one with no alpha.
++            assertEquals(PixelFormat.TRANSLUCENT, view.window().format)
++            assertEquals(0, view.window().flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
++        }
++    }.singleOrNull()
++
+     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+ 
+     private fun homes() = shadowOf(service.get()).globalActionsPerformed
+@@ -132,6 +154,180 @@ class WindowEnforcerTest {
+         assertTrue(covers().isEmpty())
+     }
+ 
++    @Test fun `a cover waits out of sight and is shown without a new window`() {
++        opened(1, social)
++        opened(2, home)
++        look(openWindow(2, screen, focused = true))
++        assertTrue(covers().isEmpty())
++        val first = requireNotNull(ready())
++        assertEquals(screen, first.bounds())
++        look(openWindow(2, screen, focused = true))
++        assertSame("one per session, not one per look", first, ready())
++
++        assertTrue(requireNotNull(look(openWindow(1, screen, focused = true))).sentHome)
++        assertSame(first, covers().single())
++        assertEquals(1f, first.window().alpha)
++        assertEquals(0, first.window().flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
++        assertNull(ready())
++
++        // It is taken down, never hidden: hiding waits for the main thread, and that can take seconds.
++        main.idle()
++        look(openWindow(2, screen, focused = true))
++        assertFalse(first.isAttachedToWindow)
++        assertNotSame(first, requireNotNull(ready()))
++    }
++
++    @Test fun `the waiting cover goes at once on lock, at the end of focus and without accessibility`() {
++        opened(2, home)
++        fun wait() = look(openWindow(2, screen, focused = true)).also { assertNotNull(ready()) }
++        wait()
++        look(openWindow(2, screen), locked = true)
++        assertTrue(views().isEmpty())
++        wait()
++        enforcer.clear() // The screen turned off, or focus ended.
++        assertTrue(views().isEmpty())
++        wait()
++        assertNull(look())
++        assertTrue(views().isEmpty())
++        wait()
++        val windows = views()
++        service.get().onUnbind(null)
++        assertTrue(windows.isNotEmpty() && views().isEmpty())
++    }
++
++    @Test fun `with a cover waiting, calls and Settings still have the screen to themselves`() {
++        val never = listOf("com.android.incallui", "com.google.android.dialer", "com.android.phone",
++            "com.android.emergency", "com.android.settings")
++        for ((i, front) in never.withIndex()) for (rule in listOf(
++            BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social, front)),
++            BlockDecider.Rule(BlockMode.ALLOW_SELECTED, setOf(home))
++        )) {
++            opened(1, social)
++            opened(2, home)
++            opened(10 + i, front)
++            look(openWindow(2, screen, focused = true), rule = rule)
++            assertNotNull(ready())
++            look(openWindow(1, screen, focused = true), rule = rule)
++            assertEquals(screen, covers().single().bounds())
++            look(openWindow(1, screen), openWindow(10 + i, screen, focused = true), rule = rule)
++            assertTrue("$front opened over a covered app", covers().isEmpty())
++            look(openWindow(10 + i, screen, focused = true), rule = rule)
++            assertTrue(covers().isEmpty())
++        }
++        // A call can also ring in a banner at the top.
++        val banner = Rect(0, 0, 400, 120)
++        look(openWindow(2, screen, focused = true))
++        look(openWindow(1, screen, focused = true), openWindow(20, banner, AccessibilityWindowInfo.TYPE_SYSTEM))
++        assertEquals(listOf(Rect(0, 120, 400, 800)), covers().map { it.bounds() })
++    }
++
++    @Test fun `after a rotation the cover fits, whether or not the waiting one was turned in time`() {
++        opened(1, social)
++        opened(2, home)
++        val wide = Rect(0, 0, 800, 400)
++        look(openWindow(2, screen, focused = true))
++        RuntimeEnvironment.setQualifiers("w800dp-h400dp-land-mdpi")
++        look(openWindow(1, wide, focused = true))
++        assertEquals(wide, covers().single().bounds())
++        look(openWindow(2, wide, focused = true))
++        assertEquals(wide, requireNotNull(ready()).bounds())
++        RuntimeEnvironment.setQualifiers("w400dp-h800dp-port-mdpi")
++        look(openWindow(2, screen, focused = true))
++        assertEquals("ready again before anything opens", screen, requireNotNull(ready()).bounds())
++    }
++
++    @Test fun `screen readers never hear of the waiting cover, and it is no window of the plan`() {
++        val spoken = shadowOf(app.getSystemService(AccessibilityManager::class.java))
++        spoken.setEnabled(true)
++        opened(1, social)
++        opened(2, home)
++        look(openWindow(2, screen, focused = true))
++        main.idleFor(Duration.ofSeconds(1))
++        val cover = requireNotNull(ready())
++        cover.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) // As Android does for each new window.
++        assertEquals(emptyList<String>(), spoken.sentAccessibilityEvents.map { it.toString() })
++        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, cover.importantForAccessibility)
++
++        val own = openWindow(9, screen, AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY)
++        val look = requireNotNull(look(openWindow(1, screen, focused = true), own))
++        assertTrue(look.sentHome && !look.otherApp)
++        assertEquals(screen, covers().single().bounds())
++        assertEquals("one that shows words may be read", View.IMPORTANT_FOR_ACCESSIBILITY_AUTO,
++            covers().single().importantForAccessibility)
++    }
++
++    /** Android 8.0 counts our windows as strangers, and flags every touch below one as possibly tricked. */
++    @Test @Config(sdk = [26]) fun `Android 8_0 gets no waiting cover`() {
++        opened(1, social)
++        opened(2, home)
++        look(openWindow(2, screen, focused = true))
++        assertTrue(views().isEmpty())
++        look(openWindow(1, screen, focused = true))
++        assertEquals(screen, covers().single().bounds())
++    }
++
++    @Test fun `a waiting cover that cannot be shown is replaced`() {
++        val real = requireNotNull(app.getSystemService(WindowManager::class.java))
++        val added = mutableListOf<View>()
++        val windows = object : WindowManager by real {
++            override fun addView(view: View, params: ViewGroup.LayoutParams) {
++                view.layoutParams = params
++                added += view
++            }
++            override fun updateViewLayout(view: View, params: ViewGroup.LayoutParams) = throw IllegalArgumentException()
++            override fun removeViewImmediate(view: View) {
++                added -= view
++            }
++        }
++        val covers = BlockCovers(object : ContextWrapper(app) {
++            override fun getSystemService(name: String): Any? =
++                if (name == Context.WINDOW_SERVICE) windows else super.getSystemService(name)
++        }) {}
++        val full = Box(0, 0, 400, 800)
++        covers.keepReady(full, full)
++        val broken = added.single()
++        assertTrue(covers.show(listOf(WindowPlan.Cover(1, social, 0, listOf(full), leaving = true))) { null })
++        assertNotSame(broken, added.single())
++        assertEquals(1f, added.single().window().alpha)
++    }
++
++    @Test fun `a dialog that hides every app from the list says nothing about the next full cover`() {
++        opened(2, home)
++        val dialog = openWindow(9, Rect(50, 300, 350, 500), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
++        look(dialog)
++        assertNull(ready())
++        look(openWindow(2, screen, focused = true))
++        val cover = requireNotNull(ready())
++        look(dialog)
++        assertSame("one that waits already stays", cover, ready())
++    }
++
++    @Test fun `a phone that refuses the waiting cover is asked once per screen size and session`() {
++        var tries = 0
++        val real = requireNotNull(app.getSystemService(WindowManager::class.java))
++        val windows = object : WindowManager by real {
++            override fun addView(view: View, params: ViewGroup.LayoutParams) {
++                tries++
++                throw WindowManager.BadTokenException()
++            }
++        }
++        val covers = BlockCovers(object : ContextWrapper(app) {
++            override fun getSystemService(name: String): Any? =
++                if (name == Context.WINDOW_SERVICE) windows else super.getSystemService(name)
++        }) {}
++        val tall = Box(0, 0, 400, 800)
++        val wide = Box(0, 0, 800, 400)
++        fun triesFor(screen: Box): Int {
++            val before = tries
++            repeat(3) { covers.keepReady(screen, screen) }
++            return tries - before
++        }
++        assertEquals(1, triesFor(tall))
++        assertEquals(1, triesFor(wide))
++        covers.clear()
++        assertEquals("the next session", 1, triesFor(wide))
++    }
++
+     /** Our own screen can take seconds to start, and a cover left up meanwhile hides the home screen. */
+     @Test fun `a cover goes at once, even if the main thread is busy next`() {
+         opened(1, social)
+diff --git a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
+index 51f2dfe..ec4edf0 100644
+--- a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
++++ b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
+@@ -203,6 +203,11 @@ object WindowPlanner {
+     private fun ScreenWindow.isFloatedByApp(exempt: Set<String>) = kind == ScreenWindow.Kind.SYSTEM &&
+         app != null && app !in BlockDecider.CRITICAL_SYSTEM_APPS && app !in exempt
+ 
++    /** Where a cover for the whole screen goes: between the bars. Null while something hides everything. */
++    fun fullCover(windows: List<ScreenWindow>, screen: Box): Box? = windows
++        .filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY }
++        .fold(listOf(screen)) { left, bar -> left.uncoveredBy(bar) }.maxByOrNull { it.size }
++
+     /**
+      * Apps listed over the one that has the focus, hiding all of it. Android gives the focus to what is in
+      * front, so they are on their way in or out. One that stays like this is not on the screen at all.
+diff --git a/domain/src/test/kotlin/com/andebugulin/nfcguard/WindowPlanTest.kt b/domain/src/test/kotlin/com/andebugulin/nfcguard/WindowPlanTest.kt
+index d448aac..46d71a0 100644
+--- a/domain/src/test/kotlin/com/andebugulin/nfcguard/WindowPlanTest.kt
++++ b/domain/src/test/kotlin/com/andebugulin/nfcguard/WindowPlanTest.kt
+@@ -164,6 +164,19 @@ class WindowPlanTest {
+         assertEquals("the home screen cannot be seen", "social", plan(home, window(2, "social", screen, 2)).home?.app)
+     }
+ 
++    @Test fun `a cover made ready is the one HOME will need`() {
++        val home = window(1, "home", screen, 1, focused = true)
++        val social = window(2, "social", screen, 2, focused = true)
++        val ready = WindowPlanner.fullCover(listOf(home, statusBar, navigation), screen)
++        assertEquals(Box(0, 80, 1000, 1950), ready)
++        assertEquals(listOf(ready), plan(social, statusBar, navigation).covers.single().area)
++        val shade = window(92, "com.android.systemui", screen, 92, Kind.SYSTEM, focused = true)
++        assertNull("an open notification shade says nothing about the bars",
++            WindowPlanner.fullCover(listOf(home, shade), screen))
++        val elsewhere = window(93, "com.android.systemui", screen, 93, Kind.SYSTEM).copy(display = 1)
++        assertEquals(screen, WindowPlanner.fullCover(listOf(home, elsewhere), screen))
++    }
++
+     @Test fun `a window that has left is neither covered nor sent Home`() {
+         val windows = listOf(window(1, "notes", screen, 1, focused = true), window(2, "social", screen, 2))
+         assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)

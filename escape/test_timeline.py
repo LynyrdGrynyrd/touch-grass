@@ -3,7 +3,7 @@
 import unittest
 
 from run import ROUTES, button, Node, reachable
-from timeline import Timeline, longest, merged
+from timeline import Timeline, longest, merged, taken_by
 
 APP = "blocked"
 
@@ -177,7 +177,17 @@ class TimelineTest(unittest.TestCase):
     def test_an_allowed_app_has_to_keep_the_front(self):
         timeline = Timeline("X 0 mark\nX 9000 left", "allowed resume 1100\nallowed pause 2000\n"
                             "allowed resume 3100\nallowed pause 3200\n")
-        self.assertEqual(timeline.thrown_out("allowed", [(1000, 1900), (3000, 3900), (5000, 5900)]), 2)
+        self.assertEqual([timeline.left_front("allowed", *span) for span in ((1000, 1900), (3000, 3900), (5000, 5900))],
+                         [None, 3200, 0])
+
+    def test_a_loss_is_put_down_to_the_home_before_it(self):
+        self.assertEqual(taken_by([900, 1600], asked=1000, left=1700), "later")
+        self.assertEqual(taken_by([1300, 1900], asked=1000, left=1700), "first")
+        self.assertEqual(taken_by([], asked=1000, left=1700), "none")
+        # What never came up was hit by the next HOME, or else by the last.
+        self.assertEqual(taken_by([1300, 1900], asked=1000, left=0), "first")
+        self.assertEqual(taken_by([800, 1100], asked=1000, left=0), "later")
+        self.assertEqual(taken_by([800], asked=1000, left=0), "first")
 
     def test_sound_is_timed_by_the_kind_of_its_app(self):
         timeline = Timeline("X 1000 mark\nP 900,1\nP 1200,1,14\nP 1300,14,1,14\nP 1700,1\nP 2000\nX 2500 left")

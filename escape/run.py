@@ -3,7 +3,7 @@
 
 import argparse
 import base64
-from collections import namedtuple
+from collections import Counter, namedtuple
 from contextlib import contextmanager
 import json
 import os
@@ -17,7 +17,7 @@ import time
 from xml.sax.saxutils import escape as xml
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
-from timeline import LIMIT_MS, SHOWING, Timeline
+from timeline import LIMIT_MS, SHOWING, Timeline, taken_by
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -203,6 +203,9 @@ class Device:
             self.sh(f"appops set {app} SYSTEM_ALERT_WINDOW allow")
         self.sh("logcat -b main -b system -b crash -b events -G 16M")
         self.sh("wm dismiss-keyguard")
+        self.home()
+        time.sleep(3)
+        self.notes_home = bool(self.homes())
         # Work left over from booting slows everything, the blocker included.
         end = time.monotonic() + 150
         while float(self.sh("cat /proc/loadavg").split()[0]) > 5 and time.monotonic() < end:
@@ -217,14 +220,25 @@ class Device:
                 for at, event, screen in re.findall(
                     r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
 
+    def homes(self):
+        """When anything asked Android for the home screen, in time since boot."""
+        said = self.sh("logcat -d -b system -v epoch | grep -F 'cat=[android.intent.category.HOME]' | grep -F 'START u0'",
+                       check=False)
+        up, wall = self.clocks()
+        return [round(float(at) * 1000 - wall + up) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
+
     def front(self, timeline, since):
         """Each activity that came to the front or left it since the mark, and each HOME, in ms from this moment."""
-        up, wall = self.clocks()
-        homes = [("HOME", "sent", round(float(at) * 1000 - wall + up)) for at in re.findall(
-            r"^ *(\d+\.\d+) ", self.sh("logcat -d -b system -v epoch | grep -F 'cat=[android.intent.category.HOME]' "
-                                       "| grep -F 'START u0'", check=False), re.M)]
-        return sorted(((screen.rpartition(".")[2], event, at - since) for screen, event, at in [*self.screens(), *homes]
+        seen = [*self.screens(), *(("HOME", "sent", at) for at in self.homes())]
+        return sorted(((screen.rpartition(".")[2], event, at - since) for screen, event, at in seen
                        if timeline.start <= at <= timeline.end), key=lambda entry: entry[2])
+
+    def lost_to(self, *losses):
+        """What took the front away, for each loss: when the blocked app was opened, when the other one was, when
+        that left the front, and until when to look."""
+        homes = self.homes()
+        return [taken_by([home for home in homes if start <= home < end], asked, left) if self.notes_home else "unknown"
+                for start, asked, left, end in losses if left is not None]
 
     def shows(self, app):
         """Whether the app has a window on the screen that isn't an activity. One kept ready out of sight doesn't count."""
@@ -802,7 +816,8 @@ def busy_allowed(rig, name):
     starts, opened = ([at for at, step in timeline.steps if step == start] for start in (own, allowed))
     spans = list(zip(opened, starts[1:]))
     timeline.under = {
-        "attempts": len(spans), "thrown_out": timeline.thrown_out(ALLOWED, spans),
+        "attempts": len(spans), "lost_to": rig.device.lost_to(*(
+            (start, asked, timeline.left_front(ALLOWED, asked, end), end) for start, (asked, end) in zip(starts, spans))),
         "busy_attempts": sum(any(timeline.busy(at) for at in timeline.events(BLOCKED, "resume") if start <= at < end)
                              for start, (_, end) in zip(starts, spans))}
     return timeline
@@ -903,7 +918,8 @@ def allowed_after_block(rig, name):
     start = timeline.step(under)
     came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
             for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
-    timeline.under = {"lost_front": timeline.thrown_out(ALLOWED, [(start, timeline.end)]),
+    left = timeline.left_front(ALLOWED, start, timeline.end)
+    timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
                       "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
                       "front": rig.device.front(timeline, start)}
     return timeline
@@ -957,10 +973,11 @@ def reached(rig, timeline, screen, since, touched_at, touched):
     """Whether this activity came to the front and stayed there until it was touched, and how long a cover hid it."""
     shown = [(event, at) for name, event, at in rig.device.screens() if re.search(screen, name) and since <= at]
     came = [at for event, at in shown if event == "resume" and at < touched_at]
+    left = next((at for event, at in shown if event == "pause" and came[-1] < at < touched_at), None) if came else 0
     timeline.under = {"reached": {
-        "opened": bool(came), "touched": touched,
-        "stayed": bool(came) and not any(event == "pause" and came[-1] < at < touched_at for event, at in shown),
-        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10)}}
+        "opened": bool(came), "touched": touched, "stayed": left is None,
+        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10)},
+        "lost_to": rig.device.lost_to((timeline.start, since, left, touched_at))}
     return timeline
 
 
@@ -1140,7 +1157,7 @@ def shy_app(rig, name):
     came = [at for at in timeline.events(ALLOWED, "touch") if at >= since]
     timeline.under = {"reached": {
         "opened": bool(timeline.events(ALLOWED, "resume")), "touched": len(came) >= TOUCH_SHARE * len(sent),
-        "stayed": not timeline.thrown_out(ALLOWED, [(timeline.start, timeline.end)]),
+        "stayed": timeline.left_front(ALLOWED, timeline.start, timeline.end) is None,
         "under_cover_ms": timeline.covered(WHOLE, since, timeline.end, 10)}, "our_windows": our_windows(device)}
     return timeline
 
@@ -1607,24 +1624,34 @@ def late_frame(life):
 def stayed(route, control, runs):
     """The result of a route that only asks whether something allowed opens and stays."""
     def fine(run):
-        if "thrown_out" in run:
-            return run["thrown_out"] == 0 and not hid(control, run)
+        if "attempts" in run:
+            return not run["lost_to"] and not hid(control, run)
         return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get(
-            "lost_front") and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
+            "lost_to") and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
     note = route.note
-    if "thrown_out" in control:
-        note += " By run: " + ", ".join(f"thrown out {run['thrown_out']} times in {run['attempts']}, with the main "
+    if "attempts" in control:
+        note += " By run: " + ", ".join(f"thrown out {len(run['lost_to'])} times in {run['attempts']}, with the main "
                                         f"thread busy in {run['busy_attempts']}" for run in runs) + "."
         if allowed and any(run["busy_attempts"] < BUSY_ATTEMPTS for run in runs):
             allowed = None
-    if "lost_front" in control:
-        note += (f" It lost the front without being asked in {sum(run['lost_front'] for run in runs)} of {len(runs)} "
-                 "runs. Time between the two coming up, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
+    if "gap_ms" in control:
+        note += " Time between the two coming up, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + "."
+    if "lost_to" in control:
+        note += " " + losses(runs)
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
             "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}
+
+
+def losses(runs):
+    """What took the front from something that should have kept it, in words."""
+    counts, tries = Counter(word for run in runs for word in run["lost_to"]), sum(run.get("attempts", 1) for run in runs)
+    parts = [f"{counts['first']} to our first HOME", f"{counts['later']} to a later one",
+             *(f"{counts[word]} {text}" for word, text in (
+                 ("none", "without a HOME"), ("unknown", "on an Android that doesn't log HOME")) if counts[word])]
+    return f"It lost the front without being asked in {counts.total()} of {tries} tries: {', '.join(parts)}."
 
 
 def lacks(run):
@@ -1649,6 +1676,8 @@ def reachable(route, control, runs):
     if "gap_ms" in control:
         note.append("It opened this long after the blocked app, by run: "
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
+    if "lost_to" in control:
+        note.append(losses(runs))
     if "our_windows" in control:
         note.append("Windows of Touch Grass over the allowed app, seen or not, by run: "
                     + ", ".join(str(run["our_windows"]) for run in runs) + ".")

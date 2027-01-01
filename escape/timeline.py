@@ -65,6 +65,14 @@ def value_at(changes, at):
     return changes[index - 1][1] if index else None
 
 
+def taken_by(homes, asked, left):
+    """Which HOME since the blocked app opened took the front from something asked for later: the first, a later one
+    or none. See left_front for the last argument."""
+    last = left or next((home for home in homes if home >= asked), asked)
+    count = sum(home <= last for home in homes)
+    return "first" if count == 1 else "later" if count else "none"
+
+
 class Frame:
     def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip):
         self.stamp, self.arrival, self.run = stamp, arrival, run
@@ -259,12 +267,10 @@ class Timeline:
         return max((asked + took - usual - at for asked, took in self.asked
                     if asked <= at < asked + took - usual and took - usual >= BUSY_MS), default=0)
 
-    def thrown_out(self, app, spans):
-        """In how many of these stretches the app didn't come to the front, or left it again."""
-        def stayed(start, end):
-            came = [t for a, e, t in self.log if (a, e) == (app, "resume") and start <= t < end]
-            return came and not any((a, e) == (app, "pause") and came[-1] < t < end for a, e, t in self.log)
-        return sum(not stayed(*span) for span in spans)
+    def left_front(self, app, start, end):
+        """When the app left the front again in this stretch: 0 if it never came to it, None if it stayed."""
+        came = [t for a, e, t in self.log if (a, e) == (app, "resume") and start <= t < end]
+        return next((t for a, e, t in self.log if (a, e) == (app, "pause") and came[-1] < t < end), None) if came else 0
 
     def states(self, app):
         """When the app went on or off the screen, by its own log: whole, as a card in Recents, in

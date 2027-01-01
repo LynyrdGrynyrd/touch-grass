@@ -1404,7 +1404,7 @@ class WindowEnforcerTest {
     }
 
     /** A surface of ours on the screen. The app hangs it into its window, and there it stays in whatever state we gave it. */
-    @Implements(SurfaceControl::class, minSdk = 34)
+    @Implements(SurfaceControl::class)
     class Layer : ShadowSurfaceControl() {
         var window: Int? = null
         var visible = false
@@ -1458,6 +1458,12 @@ class WindowEnforcerTest {
         @Implementation protected fun copy(config: Bitmap.Config, mutable: Boolean) = bitmap
         @Implementation(minSdk = 31) protected fun getHardwareBuffer() =
             HardwareBuffer.create(bitmap.width, bitmap.height, HardwareBuffer.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+    }
+
+    /** What Android answers when it is out of memory for them. */
+    @Implements(Bitmap::class)
+    class NoHardwareBitmap : ShadowNativeBitmap() {
+        @Implementation protected fun copy(config: Bitmap.Config, mutable: Boolean): Bitmap? = null
     }
 
     private val cards get() = Shadow.extract<WindowsWithCards>(service.get())
@@ -1695,6 +1701,33 @@ class WindowEnforcerTest {
         look(system(5, top), openWindow(3, screen, focused = true))
         assertEquals(setOf(1), cards.inside())
         assertTrue(covers().isEmpty())
+    }
+
+    /** Nothing hides it then. HOME can't wait until it plays something, and the block must not count as confirmed. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `a blocked app that has not reported a window for its cover is sent Home at once`() {
+        fun lookUntilNamed(): WindowEnforcer.Look {
+            look(system(90, statusBar))
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            return requireNotNull(look(system(90, statusBar), inFront = listOf(social)))
+        }
+        assertTrue(lookUntilNamed().run { sentHome && applied })
+        assertTrue(cards.attached.isEmpty())
+
+        enforcer.clear()
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
+        assertFalse("HOME would close the call", lookUntilNamed().run { sentHome || applied })
+        opened(1, social)
+        assertTrue(lookUntilNamed().applied)
+        assertEquals(setOf(1), cards.inside())
+        assertEquals(1, homes())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, NoHardwareBitmap::class])
+    @Test fun `a blocked app is sent Home at once when Android has no memory for its cover`() {
+        opened(1, social)
+        assertTrue(requireNotNull(look(openWindow(1, screen, focused = true))).run { sentHome && applied })
+        assertTrue(cards.attached.isEmpty())
     }
 
     @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])

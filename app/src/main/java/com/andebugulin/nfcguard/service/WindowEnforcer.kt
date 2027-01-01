@@ -468,21 +468,23 @@ internal class WindowEnforcer(
             else plan.covers).fromOutside()
         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
             sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
-        val complete = cover() || callFirst
+        val outside = cover()
         if (next.isNotEmpty()) warm = true
         // Not in this look: whoever started focus waits for it.
         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
-            // An app that the list leaves out can be in any of the windows it has reported.
-            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.flatMap { cover ->
-                (if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
-                else listOf(cover.window)).map { it to cover.app }
-            }.toMap(),
+        // An app that the list leaves out can be in any of the windows it has reported. Or it has not reported one yet.
+        val toCover = plan.covers.filter { it.host == null && !isFloated(it.window) }.groupBy({ it.app }) { cover ->
+            if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
+            else listOf(cover.window)
+        }.mapValues { it.value.flatten() }
+        val inside = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || cards?.show(
+            blocked = toCover.flatMap { (app, windows) -> windows.map { it to app } }.toMap(),
             keep = { id ->
                 !isFloated(id) &&
                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
             }
-        )
+        ) == true && toCover.values.none { it.isEmpty() }
+        val complete = callFirst || outside && inside
         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
         // in its last place, an allowed app can have come since. So usage events have to name it first.
         val covered = complete && plan.home?.let { home ->

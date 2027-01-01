@@ -52,20 +52,22 @@ internal class CardCovers(private val service: AccessibilityService) {
     /**
      * @param blocked the windows to cover now, and whose they are.
      * @param keep whether the app of a window that the list does not have now is still blocked.
+     * @return false when Android has no memory for one of them.
      */
-    fun show(blocked: Map<Int, String>, keep: (window: Int) -> Boolean) {
+    fun show(blocked: Map<Int, String>, keep: (window: Int) -> Boolean): Boolean {
         val (kept, done) = (cards.keys - blocked.keys).partition(keep)
         // Android does not tell when a window is gone for good, so the oldest go.
         (done + kept.dropLast(MAX)).forEach(::remove)
         val new = blocked.keys - cards.keys
         for ((window, app) in blocked) {
-            val card = cards.getOrPut(window) { Card(app, again(app) ?: surface() ?: return) }
+            val card = cards.getOrPut(window) { Card(app, again(app) ?: surface() ?: return false) }
             // An app that stops and comes back has a new surface in the same window, without our cover. Nothing tells us
             // for sure, so do it again at every look. On the same surface nothing changes on the screen.
             service.attachAccessibilityOverlayToWindow(window, card.surface)
         }
         // Only after the colour, because building a view takes longer.
         new.forEach { window -> cards.getValue(window).apply { touch = takeTouches(surface) } }
+        return true
     }
 
     /** As large as the colour below it, because it is scaled with it. */

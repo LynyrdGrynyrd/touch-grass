@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.DayTime
 import com.andebugulin.nfcguard.data.AppLogger
 import com.andebugulin.nfcguard.data.AppStateRepository
@@ -229,27 +230,33 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
          */
         fun catchUpMissedTransitions(context: Context) {
             val repo = AppStateRepository.getInstance(context)
-            runBlocking { repo.followClock() }
-            val now = System.currentTimeMillis()
-            val moment = ScheduleClock.momentOf(now)
+            val seen = runBlocking { repo.followClock() }
 
-            fun missedEnds(state: AppState) =
-                ScheduleTransitions.missedScheduleEnds(state, moment.day, moment.minuteOfDay, now)
-            fun missedStarts(state: AppState) =
-                ScheduleTransitions.missedScheduleStarts(state, moment.day, moment.minuteOfDay, now)
+            fun missedEnds(state: AppState, clock: ClockReading): List<String> {
+                val zone = TimeZone.getTimeZone(clock.zone)
+                val moment = ScheduleClock.momentOf(clock.wall, zone)
+                return ScheduleTransitions.missedScheduleEnds(state, moment.day, moment.minuteOfDay, clock.wall, zone)
+            }
+            fun missedStarts(state: AppState, clock: ClockReading): List<String> {
+                val zone = TimeZone.getTimeZone(clock.zone)
+                val moment = ScheduleClock.momentOf(clock.wall, zone)
+                return ScheduleTransitions.missedScheduleStarts(state, moment.day, moment.minuteOfDay, clock.wall, zone)
+            }
 
             val current = repo.current
-            if (current.timedModeDeactivations.values.none { it <= now } &&
-                current.timedModeReactivations.values.none { it <= now } &&
-                missedEnds(current).isEmpty() && missedStarts(current).isEmpty()
+            if (current.timedModeDeactivations.values.none { it <= seen.wall } &&
+                current.timedModeReactivations.values.none { it <= seen.wall } &&
+                missedEnds(current, seen).isEmpty() && missedStarts(current, seen).isEmpty()
             ) return
             try {
                 val (ended, started) = runBlocking {
-                    repo.updateWith { state ->
-                        // Re-check inside the lock: an alarm may have just run.
+                    repo.updateAt { state, clock ->
+                        // Re-check inside the lock: an alarm may have just run, or the
+                        // clock may have changed and every deadline with it.
+                        val now = clock.wall
                         // Ends first, so a schedule ending and another starting
                         // over the same modes leaves the new one in charge.
-                        val endIds = missedEnds(state)
+                        val endIds = missedEnds(state, clock)
                         val afterEnds = endIds.fold(state) { s, id ->
                             ScheduleTransitions.applyScheduleDeactivation(s, id).newState
                         }
@@ -257,9 +264,11 @@ class ScheduleAlarmReceiver : BroadcastReceiver() {
                             .filterValues { it <= now }.keys.fold(afterEnds) { s, id ->
                                 ScheduleTransitions.applyTimedModeDeactivation(s, id).newState
                             }
-                        val startIds = missedStarts(afterTimers)
+                        val startIds = missedStarts(afterTimers, clock)
                         val afterStarts = startIds.fold(afterTimers) { s, id ->
-                            ScheduleTransitions.applyScheduleActivation(s, id, now).newState
+                            ScheduleTransitions.applyScheduleActivation(
+                                s, id, now, timeZone = TimeZone.getTimeZone(clock.zone)
+                            ).newState
                         }
                         // A schedule can cancel a pending resume. Only process
                         // deadlines that survived those changes, under the lock.

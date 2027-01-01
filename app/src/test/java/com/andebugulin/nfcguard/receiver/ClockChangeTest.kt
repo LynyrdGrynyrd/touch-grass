@@ -1,11 +1,13 @@
 package com.andebugulin.nfcguard.receiver
 
 import com.andebugulin.nfcguard.AppState
+import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.DayTime
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.data.ConfigManager
+import com.andebugulin.nfcguard.data.DeviceClock
 import com.andebugulin.nfcguard.service.BlockerService
 import com.andebugulin.nfcguard.testing.FIRST_BOOT
 import com.andebugulin.nfcguard.testing.grantOverlayPermission
@@ -124,6 +126,54 @@ class ClockChangeTest {
         alarm("TIMED_DEACTIVATE_MODE")
         assertEquals(setOf("m1"), repo.current.activeModes)
         assertEquals(1, alarms.count { it.triggerAtMs == repo.current.timedModeDeactivations["m1"] })
+    }
+
+    @Test fun `a schedule whose start alarm was lost starts with the next check`() {
+        setDeviceClock()
+        seed(AppState(modes = listOf(mode(id = "m1")), schedules = listOf(running(System.currentTimeMillis()))))
+        ScheduleAlarmReceiver.catchUpMissedTransitions(app)
+        assertEquals(setOf("m1"), repo.current.activeModes)
+    }
+
+    /** The clock makes this [change] after the catch-up has looked at it once. */
+    private fun catchUp(state: AppState, change: (ClockReading) -> ClockReading) {
+        setDeviceClock()
+        seed(state)
+        val phone = DeviceClock.read
+        var looks = 0
+        DeviceClock.read = { if (looks++ == 0) phone(it) else change(phone(it)) }
+        ScheduleAlarmReceiver.catchUpMissedTransitions(app)
+    }
+
+    private fun setBack(clock: ClockReading) = clock.copy(wall = clock.wall - 2 * hour)
+
+    @Test fun `a clock set back during the catch-up ends only the timer that was due`() {
+        val now = System.currentTimeMillis()
+        catchUp(AppState(modes = listOf(mode(id = "m1"), mode(id = "m2")), activeModes = setOf("m1", "m2"),
+            manuallyActivatedModes = setOf("m1", "m2"),
+            timedModeDeactivations = mapOf("m1" to now, "m2" to now + hour)), ::setBack)
+        assertEquals(mapOf("m2" to now - hour), repo.current.timedModeDeactivations)
+        assertEquals(setOf("m2"), repo.current.activeModes)
+    }
+
+    @Test fun `a clock set back during the catch-up leaves a running schedule its end`() {
+        val now = System.currentTimeMillis()
+        catchUp(AppState(modes = listOf(mode(id = "m1"), mode(id = "m2")), schedules = listOf(running(now)),
+            activeModes = setOf("m1", "m2"), manuallyActivatedModes = setOf("m2"), activeSchedules = setOf("s1"),
+            scheduleLastStartedAt = mapOf("s1" to now - hour), timedModeDeactivations = mapOf("m2" to now)), ::setBack)
+        assertEquals(setOf("m1"), repo.current.activeModes)
+        // A schedule ends on the full minute.
+        assertEquals(mapOf("s1" to now / minute * minute - hour), repo.current.heldScheduleEnds)
+    }
+
+    @Test fun `a clock or time zone set back during the catch-up does not start a schedule early`() {
+        for (change in listOf(::setBack, { clock: ClockReading -> clock.copy(zone = "Etc/GMT+2") })) {
+            val now = System.currentTimeMillis()
+            catchUp(AppState(modes = listOf(mode(id = "m1"), mode(id = "m2")), schedules = listOf(running(now)),
+                activeModes = setOf("m2"), manuallyActivatedModes = setOf("m2"),
+                timedModeDeactivations = mapOf("m2" to now)), change)
+            assertEquals(emptySet<String>(), repo.current.activeModes)
+        }
     }
 
     @Test fun `setting the clock back does not lengthen a break`() {

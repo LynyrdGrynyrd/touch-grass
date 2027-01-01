@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.data
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.ClockAnchor
 import com.andebugulin.nfcguard.ClockGuard
+import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.Mode
 import com.andebugulin.nfcguard.ScheduleTransitions
 import com.andebugulin.nfcguard.sync.StateSyncer
@@ -70,7 +71,8 @@ class AppStateRepository private constructor(private val appContext: Context) {
      */
     suspend fun followClock() = writeMutex.withLock { follow() }
 
-    private fun follow() {
+    /** @return the reading that the stored times now belong to. */
+    private fun follow(): ClockReading {
         val now = DeviceClock.read(appContext)
         val saved = clock
         // The clock may have been changed between the start of this boot and now.
@@ -85,6 +87,7 @@ class AppStateRepository private constructor(private val appContext: Context) {
         } else if (saved == null || !next.isSameClock(saved)) {
             prefs.edit { putClock() }
         }
+        return now
     }
 
     // All activation paths (including the widget) use the same clock. Store no
@@ -137,9 +140,16 @@ class AppStateRepository private constructor(private val appContext: Context) {
      * The transform returns `(newState, returnValue)`. Mutex semantics
      * and the no-op equality short-circuit are the same as [update].
      */
-    suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = writeMutex.withLock {
-        follow()
-        val (next, returned) = transform(current)
+    suspend fun <R> updateWith(transform: (AppState) -> Pair<AppState, R>): R = updateAt { state, _ -> transform(state) }
+
+    /**
+     * Variant of [updateWith] for comparing stored times with the clock. The
+     * clock can change at any moment, so [transform] gets the very reading that
+     * the stored times were just brought onto.
+     */
+    suspend fun <R> updateAt(transform: (AppState, ClockReading) -> Pair<AppState, R>): R = writeMutex.withLock {
+        val now = follow()
+        val (next, returned) = transform(current, now)
         persist(next)
         returned
     }

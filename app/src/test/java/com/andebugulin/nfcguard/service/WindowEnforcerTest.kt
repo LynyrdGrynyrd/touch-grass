@@ -574,6 +574,8 @@ class WindowEnforcerTest {
                 assertTrue("no card over a call", look.otherApp && look.blocked.isEmpty() && look.nextLook <= 500)
                 ShadowSystemClock.advanceBy(Duration.ofMillis(100))
             }
+            look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2), locked = locked)
+            assertTrue("the call has yet to come to the front", covers().isEmpty())
             look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
             assertTrue("the blocked app is only sliding away above it", covers().isEmpty())
             assertEquals("HOME would close the call", homes, homes())
@@ -588,6 +590,7 @@ class WindowEnforcerTest {
         opened(1, social)
         look(openWindow(1, screen, focused = true))
         opened(2, "com.android.phone")
+        enforcer.ringing()
         assertEquals(500, requireNotNull(look(openWindow(1, screen, focused = true))).nextLook)
         ShadowSystemClock.advanceBy(Duration.ofMillis(500))
         assertEquals(listOf(social), requireNotNull(look(openWindow(1, screen, focused = true))).blocked)

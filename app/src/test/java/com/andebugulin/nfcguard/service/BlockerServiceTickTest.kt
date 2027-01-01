@@ -613,6 +613,16 @@ class BlockerServiceTickTest {
             ShadowLooper.idleMainLooper()
             assertTrue("a blocked app can call too", covered())
         }
+
+        controller?.destroy()
+        controller = null
+        requireNotNull(ForegroundDetectorService.windows).enforce(
+            BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(blocked)), PhonePackages.Found(setOf(launcher), setOf(app.packageName)),
+            locked = false, inFront = null, visiting = { null }, reason = { null }
+        )
+        audio.mode = AudioManager.MODE_RINGTONE
+        ShadowLooper.idleMainLooper()
+        assertTrue("nobody listens once focus is over", covered())
     }
 
     // ---------------- the lock screen ----------------

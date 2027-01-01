@@ -826,13 +826,19 @@ class Timeline:
         return joined(merged(plain + clipped([[at, min(after, holds(at))] for (at, hides), (after, _) in
                                               zip(worded, [*worded[1:], (self.last, 0)]) if hides], start, end)))
 
+    def lies_over(self, box, start, end):
+        """Each stretch in which something of Touch Grass, its cover or its card after a block, lay over a tenth of a box or more."""
+        return joined(merged(self.covers(box, start, end, 10) + self._cards_over(box, start, end)))
+
+    def _cards_over(self, box, start, end):
+        inside = cells_in(box)
+        return clipped(self.cards, start, end) if (CARD & inside).bit_count() * 10 >= inside.bit_count() else []
+
     def ours_over(self, box, start, end):
-        """The longest time something of Touch Grass lay over a tenth of a box or more, and that of its cover and of its card after
-        a block alone. `card_told` is whether the recording has all the colours that takes."""
-        covers, inside = self.covers(box, start, end, 10), cells_in(box)
-        cards = clipped(self.cards, start, end) if (CARD & inside).bit_count() * 10 >= inside.bit_count() else []
-        return {"under_cover_ms": longest(joined(merged(covers + cards))), "cover_ms": longest(covers), "card_ms": longest(cards),
-                "card_told": self.keeps_colours(start, end)}
+        """The longest of those stretches, and that of its cover and of its card alone. `card_told` is whether the recording has
+        all the colours that takes."""
+        return {"under_cover_ms": longest(self.lies_over(box, start, end)), "cover_ms": longest(self.covers(box, start, end, 10)),
+                "card_ms": longest(self._cards_over(box, start, end)), "card_told": self.keeps_colours(start, end)}
 
     def _fills(self, pictures, box, start, end, part):
         inside = cells_in(box)

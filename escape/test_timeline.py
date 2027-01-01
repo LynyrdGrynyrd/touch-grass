@@ -1051,6 +1051,28 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(wrong_homes("dialer", homes), [])
         self.assertLessEqual(BESIDE, set(ROUTES))
 
+    def test_a_call_right_after_a_block_counts_from_when_it_can_be_there(self):
+        def judge(popup=(), answer=(), drawn=150, lost=False, logged=True, off=(100, 200)):
+            """Something of ours from and to these ms after Android put the pop-up up, in one of 20 tries."""
+            def made(drawn, popup=(), answer=(), after="answered", logged=True):
+                tried = called(after)
+                tried["reached"] |= {"popup_covers": popup, "answer_covers": answer, "drawn_ms": drawn, "logged": logged}
+                return tried
+            row = reachable(ROUTES["call_after_block"], made(off[0]), [made(drawn, popup, answer, None if lost else "answered", logged),
+                            *(made(150) for _ in range(19))], [made(off[1]), *(made(150, logged=logged) for _ in range(18))])
+            return row["status"], row["runs"][0]["reached"]["over_popup_ms"], row["runs"][0]["reached"]["over_answer_ms"]
+
+        self.assertEqual(judge(), ("held", [0, 0], [0, 0]))
+        # A cover that was there before the pop-up goes as it comes. So does our card, which hides the pop-up until it's gone.
+        self.assertEqual(judge([[0, 300]], [[0, 300]], drawn=None), ("held", [100, 200], [100, 200]))
+        self.assertEqual(judge([[0, 701]], [[0, 701]], drawn=None), ("broke_allowed", [501, 601], [501, 601]))
+        self.assertEqual(judge([[0, 650]], [[0, 300]]), ("unclear", [450, 550], [100, 200]))
+        # It comes back over the button later.
+        self.assertEqual(judge([[0, 100], [1_000, 1_501]], [[0, 100], [1_000, 1_501]])[0], "broke_allowed")
+        self.assertEqual(judge(lost=True)[0], "broke_allowed")
+        # Where Android didn't log the pop-up it counts from the ring, so only such controls say when it can be there.
+        self.assertEqual(judge([[0, 700]], logged=False), ("broke_allowed", [550, 550], [0, 0]))
+
     def test_the_button_that_ends_a_call_is_red_in_the_middle(self):
         def shown(row, column, colour):
             cells = ["f0f0f8"] * 72
@@ -1096,7 +1118,7 @@ class TimelineTest(unittest.TestCase):
             said = calls.judge(made)
             return [row["status"] for row in made], said
 
-        popup, locked = calls.POPUPS[0], calls.LOCKED[0]
+        popup, after_block, locked = calls.POPUPS[0], calls.POPUPS[2], calls.LOCKED[0]
         self.assertAlmostEqual(calls.fisher(8, 20, 4, 22), 0.1109, 4)
         self.assertAlmostEqual(calls.fisher(0, 20, 3, 20), 1)
         # Newcombe's own example: 56 of 70 against 48 of 80 is 0.0524 to 0.3339.
@@ -1111,6 +1133,8 @@ class TimelineTest(unittest.TestCase):
         # Only the locked ones are worse. Then those are the failure, and the others can't be held.
         self.assertEqual(judge((popup, "36", "held", 10, 120, 12, 120), (locked, "36", "held", 12, 120, 2, 120))[0],
                          ["unclear", "broke_allowed"])
+        # A call right after a block comes as a pop-up too.
+        self.assertEqual(judge((popup, "36", "held", 6, 60, 1, 60), (after_block, "37.2", "held", 6, 60, 1, 60))[0], ["broke_allowed"] * 2)
         # Over all calls it shows although neither kind shows it alone.
         self.assertEqual(judge((popup, "36", "held", 9, 120, 4, 120), (locked, "37.0", "held", 9, 120, 4, 120))[0], ["broke_allowed"] * 2)
         # What failed or said nothing by itself stays so, and other versions aren't asked.

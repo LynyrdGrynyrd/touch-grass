@@ -10,7 +10,7 @@ from pathlib import Path
 import sys
 
 DROPS = "36", "37.0", "37.2"          # Where the modem does that.
-POPUPS, LOCKED = ("incoming_call", "incoming_call_vibrate"), ("incoming_call_locked",)
+POPUPS, LOCKED = ("incoming_call", "incoming_call_vibrate", "call_after_block"), ("incoming_call_locked",)
 ROUTES = *POPUPS, *LOCKED
 LIKELY = 0.05                         # Below this the difference counts as real.
 MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.
@@ -81,7 +81,7 @@ def judge(results):
                 real += chosen
             if routes == ROUTES:
                 upper = most(*on, *off)
-            lines.append(f"Build {build[0]}, {name} on {' and '.join(DROPS)}: answered, then dropped by the emulator's modem {on[0]} of "
+            lines.append(f"Build {build[0]}, {name} on {' and '.join(sorted({row['image'] for row in chosen}))}: answered, then dropped by the emulator's modem {on[0]} of "
                          f"{on[1]} with focus on and {off[0]} of {off[1]} with focus off, p = {chance:.3f}"
                          + (f", at most {upper * 100:.1f} percentage points more with focus on." if routes == ROUTES else "."))
         for row in mine:

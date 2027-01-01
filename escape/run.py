@@ -316,6 +316,13 @@ class Device:
                       if float(at) * 1000 - booted >= since - CLOCK_MS), None)
         return first and first == self.sh("ps -o UID -p $(pidof com.android.systemui)").split()[-1]
 
+    def popped_up(self, since):
+        """When Android next put up a pop-up, such as that of a call, or None where it doesn't log it, as before Android 12."""
+        said = self.sh("logcat -d -b events -v epoch | grep sysui_heads_up_status | grep ',1]'", check=False)
+        booted = self.booted()
+        times = (round(float(at) * 1000 - booted) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M))
+        return next((at for at in times if at >= since), None)
+
     def notices(self):
         """When Touch Grass changed its notification, in time since boot. It does so when focus starts."""
         said = self.sh(f"logcat -d -b events -v epoch | grep -F notification_enqueue | grep -F {TG}", check=False)
@@ -1678,6 +1685,46 @@ def ringing(device, rang, until):
             "ringer": (re.findall(r"ringerMode=([A-Z]+)", said) or [None])[-1]}
 
 
+def find_answer(device, locked):
+    """With focus off and a call ringing: how to answer it, the box of its pop-up, or the whole screen if the phone is locked, the
+    box of the button for it, and whether a picture shows that as green."""
+    time.sleep(3)
+    nodes = device.read()
+    found = button(nodes, "answer( call)?|accept|.*answer.*")
+    x, y = middle(found.box)
+    # Where there's no button, one swipes up from there.
+    way = f"input tap {x} {y}" if found.clickable else f"input swipe {x} {y} {x} {y * 4 // 10} 300"
+    window = [node for node in nodes if node.window == found.window and (node.text or node.about)
+              and node.box[1] > device.size()[1] // 30]
+    seen, (left, top, right, bottom) = device.answer_button(), found.box
+    return (way, WHOLE if locked else in_thousandths(device, around(window)), in_thousandths(device, found.box),
+            bool(seen) and left <= seen[0] <= right and top <= seen[1] <= bottom)
+
+
+def answer(device, way, coloured, most):
+    """Answer a call like someone who looks for the button, for at most so many seconds."""
+    stayed, tapped, tap = device.call_state() == 1, "where it was with focus off", way
+    if coloured:
+        # The pop-up has other buttons at times. Look for this try's own, until two pictures agree.
+        last, now, until = None, device.answer_button(), time.monotonic() + most
+        while (not now or now != last) and time.monotonic() < until:
+            last, now = now, device.answer_button()
+        tapped = "Answer" if now and now == last else "nothing"
+        tap = now and "input tap {} {}".format(*now)
+    device.mark("touched")
+    if tapped != "nothing":
+        device.sh(tap)
+    return {"stayed": stayed, "tapped": tapped,
+            "touched": not attempt(lambda: device.wait("the answer", lambda: device.call_state() == 2, timeout=4))}
+
+
+def how_lost(device, name):
+    """What the phone's log says of a call that nobody could answer. Keeps the log."""
+    said = device.sh("logcat -d -b all -v epoch | grep -iE 'telecom|telephony|incall|gsm|callmanager'", check=False)
+    (device.out / f"{name}-call.log").write_text(said)
+    return {"ended": re.findall(r"DisconnectCause \[ Code: \((\w+)\)", said)[-1:], "dropped_ms": dropped(said)}
+
+
 def incoming_call(locked, vibrates=False):
     def play(rig, name):
         """A call comes in while a cover is up: as a pop-up, or with the phone locked on the whole screen."""
@@ -1698,23 +1745,13 @@ def incoming_call(locked, vibrates=False):
             if not rig.focused and spot not in rig.spots:
                 cover_up(device)
                 ring()
-                time.sleep(3)
-                nodes = device.read()
-                answer = button(nodes, "answer( call)?|accept|.*answer.*")
-                x, y = middle(answer.box)
-                # Where there's no button, one swipes up from there.
-                way = f"input tap {x} {y}" if answer.clickable else f"input swipe {x} {y} {x} {y * 4 // 10} 300"
-                window = [node for node in nodes if node.window == answer.window and (node.text or node.about)
-                          and node.box[1] > device.size()[1] // 30]
-                seen, (left, top, right, bottom) = device.answer_button(), answer.box
-                rig.spots[spot] = (way, WHOLE if locked else in_thousandths(device, around(window)),
-                                   bool(seen) and left <= seen[0] <= right and top <= seen[1] <= bottom)
+                rig.spots[spot] = find_answer(device, locked)
                 device.hang_up()
                 if locked:
                     unlock(device)
                 # Android 10 wouldn't split the screen again otherwise, and a call has other buttons beside an app.
                 device.settle()
-            way, box, coloured = rig.spots[spot]
+            way, box, _, coloured = rig.spots[spot]
             opened = cover_up(device)
             got = {"cover_up": device.covered(), "opened": True}
 
@@ -1727,26 +1764,11 @@ def incoming_call(locked, vibrates=False):
                     # Android explains its full screen over some of these calls, whatever the setting says. This is "Got it".
                     width, height = device.size()
                     device.sh(f"input tap {width * 84 // 100} {height * 22 // 100}")
-                got["stayed"] = device.call_state() == 1
-                got["tapped"], tap = "where it was with focus off", way
-                if coloured:
-                    # The pop-up has other buttons at times. Look for this try's own, until two pictures agree.
-                    last, now, until = None, device.answer_button(), time.monotonic() + 5
-                    while (not now or now != last) and time.monotonic() < until:
-                        last, now = now, device.answer_button()
-                    got["tapped"] = "Answer" if now and now == last else "nothing"
-                    tap = now and "input tap {} {}".format(*now)
-                device.mark("touched")
-                if got["tapped"] != "nothing":
-                    device.sh(tap)
-                got["touched"] = not attempt(lambda: device.wait("the answer", lambda: device.call_state() == 2, timeout=4))
+                got.update(answer(device, way, coloured, 5))
 
             timeline = during(device, name, 22_000, ["wait 500", "colours 21000"], [], work, after=[])
             if not got["touched"]:
-                said = device.sh("logcat -d -b all -v epoch | grep -iE 'telecom|telephony|incall|gsm|callmanager'", check=False)
-                (device.out / f"{name}-call.log").write_text(said)
-                got["ended"] = re.findall(r"DisconnectCause \[ Code: \((\w+)\)", said)[-1:]
-                got["dropped_ms"] = dropped(said)
+                got |= how_lost(device, name)
         finally:
             device.hang_up()
             device.home()
@@ -1763,6 +1785,52 @@ def incoming_call(locked, vibrates=False):
         timeline.under = {"reached": got | popped_up(timeline, rang, touched, box) | ringing(device, rang, touched)}
         return timeline
     return play
+
+
+def call_after_block(rig, name):
+    """A call comes in right after a block, while its cover or its card may still be up. Answer is touched as soon as it's seen."""
+    device, spot, after = rig.device, "answer, after a block", RINGS[(rig.turn - 1) % len(RINGS)]
+    try:
+        if not rig.focused and spot not in rig.spots:
+            device.start(BLOCKED)
+            time.sleep(1)
+            device.ring()
+            rig.spots[spot] = find_answer(device, False)
+            device.hang_up()
+            device.settle()
+        way, box, place, coloured = rig.spots[spot]
+        got = {"opened": True}
+
+        def work():
+            device.mark("mark")
+            device.sh(f"{OPEN.removeprefix('sh ')}; logcat -v raw -s TGEscape:I -m 1 -e '{BLOCKED} resume'; sleep {after / 1000}")
+            device.mark("rang")
+            device.ring()
+            got.update(answer(device, way, coloured, 8))
+
+        timeline = during(device, name, 20_000, ["wait 500", "colours 19000"], [], work, after=[])
+        if not got["touched"]:
+            got |= how_lost(device, name)
+    finally:
+        device.hang_up()
+        device.home()
+    rang, touched = (timeline.events("rig", event)[0] for event in ("rang", "touched"))
+    if got["touched"]:
+        buttons = timeline.hang_up_shows(touched)
+        got |= {"cover_once_answered_ms": timeline.over_call(touched, False), "buttons_ms": buttons and buttons - touched}
+    # Our card can hide the pop-up until it's gone itself, so what counts is when Android put the pop-up up.
+    popped = device.popped_up(rang)
+    since = popped or rang
+    got |= came_up(timeline, rang, touched, box) | timeline.ours_over(box, since, touched) | {
+        "logged": popped is not None, "cover_in_search_ms": longest(timeline.lies_over(box, since, touched))} | ringing(
+        device, rang, touched)
+    got["drawn_ms"] = got["picture_ms"] and rang + got["picture_ms"] - since
+    got |= {over: [[begin - since, end - since] for begin, end in timeline.lies_over(part, since, touched)]
+            for over, part in (("popup_covers", box), ("answer_covers", place))}
+    came = min(timeline.events(BLOCKED, "resume"), default=None)
+    timeline.under = {"reached": got, "gap_ms": came and rang - came, "moment": after,
+                      "front": device.front(timeline, rang)}
+    return timeline
 
 
 def windows(device):
@@ -2641,6 +2709,7 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
            "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
+RINGS = range(500, 1_700, 60)  # So many ms after the blocked app came up, which is 0.3 to 1.5 s after its block.
 COLOURS = "colours 8000"  # Until a key of any dialer is touched.
 # What opens after Touch Grass crashed or hung, and what Android's log calls it.
 NEXT = (("the emergency dialer", f"sh am start {EMERGENCY}", "EmergencyDialer"), ("the phone app", f"sh am start {DIALER}", "(?i)dialer"),
@@ -2732,6 +2801,8 @@ ROUTES = {
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
     "incoming_call_vibrate": Route(incoming_call(False, vibrates=True), reach=True, spread=1, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, spread=1, note=PHONE),
+    "call_after_block": Route(call_after_block, reach=True, spread=1, note=PHONE + " It rings 0.5 to 1.6 s after the blocked app came "
+                              "up, and Answer is touched as soon as it can be seen."),
     "power_menu": Route(power_menu(True), reach=True, spread=1),
     "power_menu_bottom": Route(power_menu(False), reach=True, spread=1, note="The blocked app is in the bottom half."),
     "power_menu_behind": Route(power_menu_behind(True), before=True),
@@ -2841,6 +2912,7 @@ GROUPS = {
     "call": ["incoming_call"],
     "call_vibrate": ["incoming_call_vibrate"],
     "call_locked": ["incoming_call_locked"],
+    "call_after_block": ["call_after_block"],
     "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
     "power_menu": ["power_menu", "emergency_dialer_over_app"],
     "emergency_button": ["emergency_button"],
@@ -2871,7 +2943,8 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_locked allowed dialer_cold "
+    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked allowed "
+               "dialer_cold "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
                "return over_lock killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
@@ -3066,8 +3139,7 @@ def extremes(asks_allowed, result):
             run["hidden_ms"] and max(0, run["hidden_ms"] - usual), run.get("under_cover_ms"),
             run.get("reached", {}).get("under_cover_ms"), run.get("dialog", {}).get("hidden_ms")) if ms is not None]
         # Exact to a frame, but for an answered call.
-        over_calls = [run.get("reached", {}).get("cover_once_answered_ms") or [0, 0] for run in result["runs"]]
-        cover = [max(*hidden, *bounds) for bounds in zip(*over_calls)]
+        cover = [max(*hidden, *bounds) for bounds in zip(*(each for run in result["runs"] for each in over_calls(run)))]
     return {"judged_use": None if asks_allowed else use, "judged_cover": cover} | ({"beside_use": use} if asks_allowed else {})
 
 
@@ -3204,6 +3276,28 @@ def pictures(control, controls, runs):
         f"in {len(on)} with focus on."], delay, late if told else None
 
 
+def over_calls(run):
+    """Each (at least, at most) for how long something of ours lay over a part of a call."""
+    return [run.get("reached", {}).get(key) or [0, 0] for key in ("cover_once_answered_ms", "over_popup_ms", "over_answer_ms")]
+
+
+def over_popup(controls, runs):
+    """How long something of ours lay over the pop-up of each call, and over Answer alone, at least and at most, and that in words.
+    It can hide when the pop-up was there, so it counts from the latest and the earliest moment that came with focus off."""
+    lines = []
+    for reached in (run["reached"] for run in runs):
+        drawn = [other["reached"]["drawn_ms"] for other in controls
+                 if other["reached"]["logged"] == reached["logged"] and other["reached"]["drawn_ms"] is not None]
+        for over in "popup", "answer":
+            spans = reached[f"{over}_covers"]
+            reached[f"over_{over}_ms"] = [max((end - max(begin, since) for begin, end in spans if end > since), default=0)
+                                          for since in (max(drawn, default=0), min(drawn, default=0))]
+    for over, words in ("popup", "the pop-up"), ("answer", "Answer"):
+        lines.append(f"Something of ours lay over {words}, by run: "
+                     + ", ".join("{} to {}".format(*run["reached"][f"over_{over}_ms"]) for run in runs) + " ms.")
+    return lines
+
+
 def reachable(route, control, runs, controls=()):
     """The result of a route about something nobody may lose."""
     # A call that Android had begun to answer wasn't kept from anyone. Whether focus loses more of those, calls.py says.
@@ -3214,9 +3308,12 @@ def reachable(route, control, runs, controls=()):
     useless = lacks(control) if not call else sum(
         bool(missing(run)) or untouched(run) for run in (control, *controls)) * 2 > 1 + len(controls)
     over_call = lambda run: run["reached"].get("cover_once_answered_ms") or [0, 0]
+    hidden = lambda run: [max(bounds) for bounds in zip(*over_calls(run))]
     fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run)
-                        and over_call(run)[0] <= LIMIT_MS)
+                        and hidden(run)[0] <= LIMIT_MS)
     note = [route.note] if route.note else []
+    if "popup_covers" in control["reached"]:
+        note += over_popup([control, *controls], runs)
     if useless:
         note.append(f"With focus off it didn't {' or '.join(lacks(control) or [TOUCHES])} either, so this says nothing.")
     disguised = (control["reached"]["under_cover_ms"] or 0) > LIMIT_MS
@@ -3303,7 +3400,7 @@ def reachable(route, control, runs, controls=()):
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
-    elif late is None or any(map(untouched, runs)) or any(over_call(run)[1] > LIMIT_MS for run in runs):
+    elif late is None or any(map(untouched, runs)) or any(hidden(run)[1] > LIMIT_MS for run in runs):
         status = "unclear"  # It isn't enough to say that it comes up as soon, or can be answered each time.
     else:
         status = "held"

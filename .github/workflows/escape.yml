@@ -47,7 +47,7 @@ jobs:
           cp "$RUNNER_TEMP/main-debug/app/build/outputs/apk/debug/app-debug.apk" apks/main.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh new old c calls
+        run: bash escape/release.sh new old c c2 calls
       - name: Order the timing jobs
         id: order
         run: |
@@ -63,20 +63,23 @@ jobs:
                           jobs.append({"api": api, "build": build, "group": group, "copy": copy, "repeats": repeats})
 
           # Only what is still open. Run 53088046149 of 2d53307 has the whole list and its results.
-          # Why the cover stays over the dialer for so long.
-          add(["trace-c-release"], ["emergency_after_block"], ["29", "31"], 40)
-          # Closes the gap that a split screen leaves while a call is answered. That run has the same with new.
-          add(["calls-release"], ["phone_dialogs", "split", "help allowed"], ["29", "34"])
-          add(["trace-calls-release"], ["phone_dialogs"], ["29"])
-          # Covers the place an app slides into on Android 8. A split there once took 698 ms.
-          add(["calls-release", "new-release"], ["split", "allowed"], ["26"])
-          add(["trace-calls-release"], ["split"], ["26"])
-          # The other way round in a split screen: the allowed app is there first.
-          add(["old-release", "c-release"], ["split_taken_over"], ["26", "34"])
-          # How long the app shows when its cover goes away over the home screen, as a baseline for a shorter animation.
-          add(["c-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
-          # Whether the phone still gets to rest with a blocked app that keeps the screen on, for old, new and c.
+          everywhere = ["26", "29", "31", "34", "36", "37.0"]
+          # Whether the phone still gets to rest with a blocked app that keeps the screen on, for old, new and c2. They take the longest.
           add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
+          # c2 takes its cover away without a wait, unless our own HOME sent the app away.
+          add(["c2-release"], ["emergency_after_block", "dialer_after_block", "after_block"], everywhere, 40)
+          add(["c2-release"], ["dialer_after_home"], ["29", "34", "37.0"], 20)
+          # What that costs: how long the app shows when someone goes home from a cover.
+          add(["c-release", "c2-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
+          # Covers the place an app slides into on Android 8. A split there once took 698 ms.
+          add(["c2-release", "new-release"], ["split", "allowed"], ["26"])
+          add(["trace-c2-release"], ["split"], ["26"])
+          add(["trace-c2-release"], ["emergency_after_block"], ["29", "31"], 40)
+          # Closes the gap that a split screen leaves while a call is answered. That run has the same with new.
+          add(["calls-release"], ["phone_dialogs", "help allowed"], ["29", "34"])
+          add(["trace-calls-release"], ["phone_dialogs"], ["29"])
+          # The other way round in a split screen: the allowed app is there first.
+          add(["old-release", "c2-release"], ["split_taken_over"], ["26", "34"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -99,7 +102,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash escape/release.sh trace-c trace-calls
+      - run: bash escape/release.sh trace-c2 trace-calls
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
@@ -113,8 +116,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {api: '26', group: emergency_after_block, repeats: 3}
           - {api: '29', group: emergency_after_block, repeats: 3}
           - {api: '31', group: emergency_after_block, repeats: 3}
+          - {api: '34', group: emergency_after_block, repeats: 3}
+          - {api: '36', group: emergency_after_block, repeats: 3}
+          - {api: '37.0', group: emergency_after_block, repeats: 3}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -129,7 +136,7 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Try the routes
         run: |
-          python3 -B escape/run.py --serial emulator-5554 --apk apks/c-release.apk --build c-release \
+          python3 -B escape/run.py --serial emulator-5554 --apk apks/c2-release.apk --build c2-release \
             --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
             --repeats ${{ matrix.repeats }} --helpers apks/helpers --out try
       - name: Check what the other jobs count on
@@ -192,7 +199,7 @@ jobs:
         run: |
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
             --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}" \
-            --build c-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
+            --build c2-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
             ${{ matrix.group == 'cost_screen_on' && '--screen-on' || '' }}
       - name: Time the routes
         if: ${{ !startsWith(matrix.group, 'cost') && steps.earlier.outputs.cache-hit != 'true' }}

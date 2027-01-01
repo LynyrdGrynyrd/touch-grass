@@ -276,6 +276,11 @@ class TimelineTest(unittest.TestCase):
         # Without a cover before it, a good run says nothing and a bad one still counts.
         self.assertEqual(judge(cover_up=False), "not_reproduced")
         self.assertEqual(judge(cover_up=False, touched=False), "broke_allowed")
+        # Without a HOME of ours under way a dialer after one says nothing either.
+        fine = {"hidden_ms": 0, "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 0}}
+        told = [reachable(ROUTES["emergency_dialer"], fine | {"sent_home": False}, [fine | {"sent_home": sent} for sent in tries])
+                ["status"] for tries in ((False, False), (False, True))]
+        self.assertEqual(told, ["not_reproduced", "held"])
         # A menu without such a button can't be touched.
         self.assertEqual(judge(touched=None), "held")
 
@@ -365,6 +370,8 @@ class TimelineTest(unittest.TestCase):
         timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME\n"
                        "F 9500,9500,1,0,-1,0,0,0")
         self.assertEqual(unasked(timeline, [500, 2400, 2600, 9300, 9900]), [2600])
+        # The log's clock can be a little ahead.
+        self.assertEqual(unasked(timeline, [1985, 2600, 8900, 9300]), [2600, 8900])
 
     def test_a_dropped_try_only_clears_touch_grass_with_a_recording_that_shows_nothing(self):
         clear = {"focus": True, "recorded": True, "cover_seen_ms": 0, "our_homes": 0, "longest_upper_ms": 500}

@@ -46,6 +46,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
+CLOCK_MS = 20  # Android's log and the recording have different clocks, and can be compared this well.
 OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
 TOUCHES = 3         # So often a route touches the blocked app behind a menu.
 BUSY_ATTEMPTS = 20  # At least this many attempts of a run have to meet a busy main thread.
@@ -133,7 +134,7 @@ class Device:
         for _ in range(20):
             up, wall, later = map(float, self.sh(
                 "read up idle < /proc/uptime; wall=$EPOCHREALTIME; read later idle < /proc/uptime; echo $up $wall $later").split())
-            if later - up <= 0.02:
+            if (later - up) * 1000 <= CLOCK_MS:
                 return round(up * 1000), round(wall * 1000)
         raise RigError("The phone's two clocks can't be read at the same moment")
 
@@ -585,6 +586,7 @@ def session(allow=False, active=True, **more):
 # focus off as the control, so a route that can't show the app never reads as a pass.
 
 OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
+GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
 OPEN_LOCKED = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"
 LOCK = ["sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500"]
 # As the button on the lock screen starts it: a new one each time, which no longer has what was typed before.
@@ -969,6 +971,11 @@ def unlock(device):
     time.sleep(1)
 
 
+def opening_with_sound(after, pauses):
+    return (f"sh am start --ei sound {GAME} --ei soundafter {after} --ez pauses {str(pauses).lower()} "
+            f"-n {BLOCKED}/{SCREEN}")
+
+
 def at(moment):
     event, ms = moment
     return f"{event} {BLOCKED} 3000", f"after {ms}"
@@ -1063,7 +1070,7 @@ def typed(nodes):
     return max((node.text.count("5") for node in nodes if node.name == "digits"), default=0)
 
 
-def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
+def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OPEN):
     def play(rig, name):
         """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
         device, begin = rig.device, f"sh am start {start}"
@@ -1082,7 +1089,7 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
         x, y = middle(key.box)
         touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
         timeline = device.probe(name, 12_000, [
-            "taps off", "wait 500", "mark", OPEN, *at(moment), begin, "wait 3000", touch, "wait 1500"], after=[])
+            "taps off", "wait 500", "mark", opening, *at(moment), begin, "wait 3000", touch, "wait 1500"], after=[])
         touched = device.call_state() == 0 if ends_call else typed(device.read()) == fives + 1
         if ends_call:
             device.hang_up()
@@ -1091,6 +1098,8 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
         reached(rig, timeline, screen, timeline.step(begin), timeline.step(touch), touched)
         timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment,
                            "front": device.front(timeline, timeline.step(begin))}
+        if opening != OPEN:
+            timeline.under["sent_home"] = any(timeline.start <= at <= timeline.step(begin) for at in device.homes())
         return timeline
     return play
 
@@ -1303,7 +1312,6 @@ def permission_dialog(rig, name):
 
 # ---- Sound
 
-GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
 # A build may tell who plays by what has started since the phone was last at rest.
 AT_REST = ["sh input keyevent HOME", "wait 2000", "mark"]
 MUSIC = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
@@ -1314,8 +1322,7 @@ def sound(after=0, pauses=False, music=False):
         """The blocked app plays a sound so many ms after it opened. Without a pause it never stops by itself."""
         return heard(rig, rig.device.probe(name, 30_000, [
             "taps off", "sounds", *([MUSIC, "wait 3000"] if music else []), *AT_REST,
-            f"sh am start --ei sound {GAME} --ei soundafter {after} --ez pauses {str(pauses).lower()} "
-            f"-n {BLOCKED}/{SCREEN}", "wait 300", "taps on"], after=[]))
+            opening_with_sound(after, pauses), "wait 300", "taps on"], after=[]))
     return play
 
 
@@ -1569,6 +1576,9 @@ PHONE = "The number is made up, and calls go no further than the emulator's mode
 # When something else opens: so many ms after the blocked app came up, or after it left the front for the home screen.
 SOON = [*(("comes", ms) for ms in (50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, *range(900, 1550, 50), 1600, 2000)),
         *(("leaves", ms) for ms in (0, 100, 200, *range(300, 850, 50)))]
+LEFT = [("leaves", ms) for ms in (0, 50, 100, 150, 200, 250, 300, 400, 500, 600)]
+LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds then go Home by themselves, and the dialer is "
+           "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
 CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -1615,6 +1625,10 @@ ROUTES = {
     "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),
     "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, spread=True, note=PHONE),
     "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True, spread=True),
+    "dialer_after_home": Route(phone(DIALER, "(?i)dialer", LEFT, opening=opening_with_sound(1_500, True)), reach=True,
+                               note=PHONE + LEAVING),
+    "emergency_dialer_after_home": Route(phone(EMERGENCY, "EmergencyDialer", LEFT, opening=opening_with_sound(1_500, True)),
+                                         reach=True, note=LEAVING),
     "incoming_call": Route(incoming_call(False), reach=True, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, note=PHONE),
     "power_menu": Route(power_menu, reach=True),
@@ -1663,6 +1677,7 @@ GROUPS = {
     "allowed": ["dialer", "emergency_dialer", "call"],
     "dialer_after_block": ["dialer_after_block"],
     "emergency_after_block": ["emergency_dialer_after_block"],
+    "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
              "emergency_dialer_over_app"],
     "obscured": ["shy_app", "permission_dialog"],
@@ -1816,8 +1831,8 @@ def telling(retry):
 def unasked(timeline, homes):
     """Each HOME in the recording that the rig didn't send itself."""
     homes = [at for at in homes if timeline.frames[0].stamp <= at <= timeline.last]
-    for sent in (at for at, step in timeline.steps if step.endswith("keyevent HOME")):
-        own = next((at for at in homes if sent <= at < sent + OWN_HOME_MS), None)
+    for sent in (at for at, step in timeline.steps if step.endswith("keyevent HOME") or step.startswith("sh input swipe")):
+        own = next((at for at in homes if sent - CLOCK_MS <= at < sent + OWN_HOME_MS), None)
         if own is not None:
             homes.remove(own)
     return homes
@@ -1899,6 +1914,8 @@ def reachable(route, control, runs):
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     if "lost_to" in control:
         note.append(losses(runs))
+    if "sent_home" in control:
+        note.append(f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries.")
     if "music_ms" in control:
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
                     + " after the blocked app was opened, by run. " + homes(runs))
@@ -1909,8 +1926,8 @@ def reachable(route, control, runs):
         status = "not_measured"
     elif not all(map(fine, runs)):
         status = "broke_allowed"
-    elif any(run["reached"].get("cover_up") is False for run in runs):
-        status = "not_reproduced"  # It is fine, but without a cover that says nothing.
+    elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
+        status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
     else:
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,

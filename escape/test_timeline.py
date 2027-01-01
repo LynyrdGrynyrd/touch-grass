@@ -131,6 +131,12 @@ class TimelineTest(unittest.TestCase):
         control = Timeline(f"X 9000 left\nM 1000,{nothing},{screen}\nM 3100,{nothing},{small}", log)
         run = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 3600,{small},{nothing}\nM 5300,{nothing},{nothing}", log)
         self.assertEqual(run.hidden(APP, control.places(APP), "own"), 600)
+        # Over the home screen it sits higher than over an app, and a tap makes it larger.
+        high, large = "0" * 140 + "000fff" * 10 + "0" * 88, "0" * 140 + "00ffff" * 10 + "0" * 88
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{screen}\nM 3050,{nothing},{high}\nM 3800,{nothing},{small}", log)
+        run = Timeline(f"X 9000 left\nM 3100,{high},{nothing}\nM 4000,{nothing},{large}\nM 4100,{large},{nothing}\n"
+                       f"M 5100,{nothing},{nothing}", log)
+        self.assertEqual(run.hidden(APP, control.places(APP), "own"), 100)
         # Touch Grass's own screen looks like a cover.
         opened = Timeline(f"X 9000 left\nM 1200,{screen},{nothing}\nM 2500,{nothing},{nothing}", "own resume 1100\nown stop 2400")
         self.assertEqual(opened.hidden(APP, control.places(APP), "own"), 100)

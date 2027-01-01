@@ -2,6 +2,8 @@
 
 from bisect import bisect_left, bisect_right
 from copy import copy
+from functools import reduce
+from operator import or_
 import re
 from statistics import median
 
@@ -13,6 +15,7 @@ NEARLY_ALL = 800    # Share of the screen from which an app counts as filling it
 FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
 STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
 QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
+REST_MS = 300       # Picture-in-picture that stays put this long has arrived.
 TOUCH_GAP_MS = 150  # Touches closer together than this are one stretch.
 COLUMNS, ROWS = 24, 48                      # The grid of cells the probe looks at.
 SCREEN = (1 << COLUMNS * ROWS) - 1          # A bit for every cell.
@@ -290,13 +293,18 @@ class Timeline:
         return changes
 
     def places(self, app):
-        """Where the app sat in each state: the cells it filled for at least half of the time it showed."""
+        """Where the app sat in each state: the cells it filled for at least half of the time it showed.
+
+        Picture-in-picture sits higher over the home screen than over an app, so each place it rested in counts."""
         states, places = self.states(app), {}
         for state in ("whole", "card", "pip"):
             shown = []
             for (at, _, blocked), (after, *_) in zip(self.cells, [*self.cells[1:], (self.end,)]):
                 if blocked and at < self.end and (value_at(states, at) or "whole") == state:
                     shown.append((after - at, blocked))
+            if state == "pip" and any(ms >= REST_MS for ms, _ in shown):
+                places[state] = grown(reduce(or_, (blocked for ms, blocked in shown if ms >= REST_MS)))
+                continue
             total = sum(ms for ms, _ in shown)
             places[state] = grown(sum(
                 1 << bit for bit in range(COLUMNS * ROWS)
@@ -307,14 +315,15 @@ class Timeline:
         """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
 
         That is any part of the cover outside the place where the app sat with focus off, or in this run,
-        since a split can end up elsewhere. While the app's own log says that it isn't open, it is all of it.
+        since a split can end up elsewhere and a tap makes picture-in-picture larger. A cover that missed the app
+        would leave it in sight, which counts as use. While the app's own log says that it isn't open, it is all of it.
         Touch Grass's own screen has the colour of a cover, so the time in which it is open doesn't count."""
         states, own_screen = self.states(app), self.states(own)
         for at, _, blocked in self.cells:
             # On its way into a window an app can fill the screen for a moment. That isn't its place.
-            if at < self.end and (value_at(states, at) or "whole") == "whole" and \
-                    blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:
-                places = places | {"whole": places.get("whole", 0) | grown(blocked)}
+            state = value_at(states, at) or "whole"
+            if at < self.end and state != "card" and blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:
+                places = places | {state: places.get(state, 0) | grown(blocked)}
         covers = [(at, cover) for at, cover, _ in self.cells]
         since, worst = None, 0
         for at in sorted({at for at, _ in covers + states + own_screen if at < self.end}) + [self.end]:

@@ -307,21 +307,28 @@ class Timeline:
             changes.append((t, now))
         return changes
 
+    def stays(self, app):
+        """For how long the app covered which cells of the screen in which state, in order.
+
+        It can log a new state after the last change of the picture."""
+        states, pictures = self.states(app), [(at, blocked) for at, _, blocked in self.cells]
+        turns = [at for (at, state), (_, before) in zip(states, [(0, None), *states]) if state not in (None, before)]
+        times = sorted({at for at in [*turns, *(at for at, _ in pictures)] if at < self.end}) + [self.end]
+        return [(after - at, value_at(pictures, at) or 0, value_at(states, at) or "whole")
+                for at, after in zip(times, times[1:])]
+
     def places(self, app):
         """Where the app sat in each state: the cells it filled for at least half of the time it showed.
 
         Picture-in-picture sits higher over the home screen than over an app, so each place it rested in counts."""
-        states, places = self.states(app), {}
+        places, stays = {}, self.stays(app)
         events = {event for name, event, _ in self.log if name == app}
         for state in ("whole", "card", "pip"):
             if state == "whole" and "resume" in events and events.isdisjoint(("windowed", "float")):
                 # It had the whole screen, even if it showed only for a moment, still small on its way in.
                 places[state] = SCREEN
                 continue
-            shown = []
-            for (at, _, blocked), (after, *_) in zip(self.cells, [*self.cells[1:], (self.end,)]):
-                if blocked and at < self.end and (value_at(states, at) or "whole") == state:
-                    shown.append((after - at, blocked))
+            shown = [(ms, blocked) for ms, blocked, during in stays if blocked and during == state]
             if state == "pip" and any(ms >= REST_MS for ms, _ in shown):
                 places[state] = grown(reduce(or_, (blocked for ms, blocked in shown if ms >= REST_MS)))
                 continue
@@ -331,18 +338,43 @@ class Timeline:
                 if 2 * sum(ms for ms, blocked in shown if blocked >> bit & 1) >= total)) if total else SCREEN
         return places
 
-    def hidden(self, app, places, own):
+    def homes(self):
+        """When the timed part pressed HOME."""
+        return [at for at, step in self.steps if self.start <= at < self.end and step.endswith("keyevent HOME")]
+
+    def leaves(self):
+        """How long after HOME the blocked app no longer filled the cells it had, at the earliest. None without a HOME."""
+        pictures = [(at, blocked) for at, _, blocked in self.cells]
+        return min((at - home for home in self.homes() if (full := value_at(pictures, home))
+                    for at, blocked in pictures
+                    if home < at < self.end and (full & ~blocked).bit_count() * 1000 >= COVERING * COLUMNS * ROWS), default=None)
+
+    def sent_away(self, app, leaves):
+        """The states of the app, but not whole anymore from this long after HOME until it is opened again."""
+        states = self.states(app)
+        for home in self.homes() if leaves is not None else []:
+            gone = home + leaves
+            back = min((at for at, step in self.steps if at > home and step.startswith("sh am start") and app in step),
+                       default=self.end)
+            if gone < back:
+                change = [(gone, None)] if value_at(states, gone) == "whole" else []
+                states = sorted([(at, state) for at, state in states if state != "whole" or not gone <= at < back]
+                                + change + [(back, value_at(states, back))], key=lambda change: change[0])
+        return states
+
+    def hidden(self, app, places, own, leaves=None):
         """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
 
         That is any part of the cover outside the place where the app sat with focus off, or in this run,
         since a split can end up elsewhere and a tap makes picture-in-picture larger. A cover that missed the app
         would leave it in sight, which counts as use. While the app's own log says that it isn't open, it is all of it.
+        So it is once HOME has made the app smaller, going by the time that took with focus off: until it is open again,
+        or only outside its picture-in-picture. Under the cover nobody can see it, and the app logs its stop later.
         Touch Grass's own screen has the colour of a cover, so the time in which it is open doesn't count."""
-        states, own_screen = self.states(app), self.states(own)
-        for at, _, blocked in self.cells:
+        states, own_screen = self.sent_away(app, leaves), self.states(own)
+        for _, blocked, state in self.stays(app):
             # On its way into a window an app can fill the screen for a moment. That isn't its place.
-            state = value_at(states, at) or "whole"
-            if at < self.end and state != "card" and blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:
+            if state != "card" and blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:
                 places = places | {state: places.get(state, 0) | grown(blocked)}
         covers = [(at, cover) for at, cover, _ in self.cells]
         since, worst = None, 0

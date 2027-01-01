@@ -591,6 +591,7 @@ OPEN_LOCKED = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScree
 LOCK = ["sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500"]
 # As the button on the lock screen starts it: a new one each time, which no longer has what was typed before.
 EMERGENCY = "--activity-clear-top -a com.android.phone.EmergencyDialer.DIAL"
+PHONE_SERVICE = "com.android.phone"  # Has the emergency dialer, and the calls. Never to be closed.
 NUMBER = "5551234"  # Made up.
 DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action in ("DIAL", "CALL"))
 WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
@@ -1070,20 +1071,32 @@ def typed(nodes):
     return max((node.text.count("5") for node in nodes if node.name == "digits"), default=0)
 
 
+def look(device, start, ends_call):
+    """What is on the screen once this has opened, and whose it is. Leaves it again."""
+    device.sh(f"am start {start}")
+    time.sleep(4)
+    nodes, app = device.read(), device.top()
+    device.hang_up() if ends_call else device.home()
+    time.sleep(1)
+    return nodes, app
+
+
 def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OPEN):
     def play(rig, name):
         """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
         device, begin = rig.device, f"sh am start {start}"
         # Before each try, a dialer also has to show that it opens without what was typed in an earlier one.
+        reset = False
         if not ends_call or start not in rig.spots:
-            device.sh(f"am start {start}")
-            time.sleep(4)
-            nodes = device.read()
-            device.hang_up() if ends_call else device.home()
-            time.sleep(1)
+            nodes, app = look(device, start, ends_call)
             if start not in rig.spots:
                 rig.spots[start] = button(nodes, "end.?call|hang.?up") if ends_call else five(nodes), typed(nodes)
-            elif typed(nodes) != rig.spots[start][1]:
+            elif typed(nodes) != rig.spots[start][1] and app != PHONE_SERVICE:
+                # Google's dialer sometimes ends itself in the background, and then brings back what was typed.
+                reset = True
+                device.sh(f"am force-stop {app}")
+                nodes, app = look(device, start, ends_call)
+            if typed(nodes) != rig.spots[start][1]:
                 raise RigError("The dialer still has what was typed in an earlier try")
         key, fives = rig.spots[start]
         x, y = middle(key.box)
@@ -1096,7 +1109,7 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
         device.home()
         came = min(timeline.events(BLOCKED, "resume"), default=None)
         reached(rig, timeline, screen, timeline.step(begin), timeline.step(touch), touched)
-        timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment,
+        timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment, "dialer_reset": reset,
                            "front": device.front(timeline, timeline.step(begin))}
         if opening != OPEN:
             timeline.under["sent_home"] = any(timeline.start <= at <= timeline.step(begin) for at in device.homes())
@@ -1696,7 +1709,7 @@ class Rig:
         self.focused = False
         self.turn = 1
         self.spots = {}  # Where a route found the buttons it needs, with focus off.
-        self.places = {}  # Where the blocked app sat in each route's control.
+        self.places = {}  # Where the blocked app sat in each route's control, and how long after HOME it got smaller.
         self.controls = {}  # More controls of a route, at other moments.
         self.retries = {}  # Each try of a route that didn't count, and why.
 
@@ -1756,9 +1769,10 @@ class Rig:
         add_own_screen(self.device, name, timeline)
         run = timeline.blocked(BLOCKED)
         if not self.focused:
-            self.places[key] = timeline.places(BLOCKED)
+            self.places[key] = timeline.places(BLOCKED), timeline.leaves()
         # Clips are filmed without a control, and nothing is judged by them.
-        run["hidden_ms"] = timeline.hidden(BLOCKED, self.places[key], TG) if key in self.places else None
+        places, leaves = self.places.get(key, (None, None))
+        run["hidden_ms"] = timeline.hidden(BLOCKED, places, TG, leaves) if places else None
         run["service"], run["processes"] = timeline.service, timeline.processes
         run["opened"] = timeline.happened and (
             bool(timeline.events(BLOCKED, route.opened)) if route.opened
@@ -1914,6 +1928,10 @@ def reachable(route, control, runs):
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     if "lost_to" in control:
         note.append(losses(runs))
+    resets = sum(run.get("dialer_reset", False) for run in runs)
+    if resets:
+        note.append(f"Before {resets} of {len(runs)} tries the dialer still had what was typed earlier. It was closed for good, "
+                    "and opened and left once more.")
     if "sent_home" in control:
         note.append(f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries.")
     if "music_ms" in control:
@@ -1931,7 +1949,7 @@ def reachable(route, control, runs):
     else:
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
-            "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "note": " ".join(note), "status": status}
+            "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "dialer_resets": resets, "note": " ".join(note), "status": status}
 
 
 def behind(tried):

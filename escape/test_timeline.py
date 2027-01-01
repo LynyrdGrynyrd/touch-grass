@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
+from run import DIALER, EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -130,6 +130,29 @@ class TimelineTest(unittest.TestCase):
         run = Timeline("X 5000 mark\nX 9000 left\nM 5000," + "f" * 144 + "0" * 144 + "," + "0" * 288, "")
         run.log = logged(f"--------- beginning of main\n{APP} resume 900") + run.log
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - (1 << 576)}, "own"), 0)
+
+    def test_an_app_can_say_that_it_shrank_after_it_did(self):
+        # As on Android 8, where it is whole for a moment again on its way into picture-in-picture.
+        small, screen, nothing = "0" * 276 + "f" * 12, "f" * 288, "0" * 288
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{screen}\nM 3000,{nothing},{small}",
+                           f"{APP} resume 900\n{APP} pip 2900\n{APP} unpip 2950\n{APP} pip 3100\n{APP} windowed 3100")
+        places = control.places(APP)
+        self.assertEqual([places[state].bit_count() for state in ("whole", "pip")], [1152, 72])
+
+    def test_a_cover_hides_the_home_screen_once_the_app_has_got_smaller(self):
+        small, screen, nothing = "0" * 276 + "f" * 12, "f" * 288, "0" * 288
+        steps = "X 0 mark\nX 3000 sh input keyevent HOME\nX 3500 sh am start -n allowed/it\nX 9000 left\n"
+        control = Timeline(f"{steps}M 1000,{nothing},{screen}\nM 3600,{nothing},{small}\nM 4000,{nothing},{nothing}",
+                           f"{APP} resume 900")
+        self.assertEqual(control.leaves(), 600)
+        cover = f"M 1000,{screen},{nothing}\nM 4000,{nothing},{nothing}"
+        for opens, hides in (("", 400), (f"X 3800 sh am start -n {APP}/it\n", 200)):
+            run = Timeline(steps + opens + cover, f"{APP} resume 900\n{APP} stop 4500")
+            self.assertEqual(run.hidden(APP, control.places(APP), "own", control.leaves()), hides)
+        # In a picture-in-picture the cover may stay.
+        run = Timeline(f"{steps}M 1000,{screen},{nothing}\nM 3700,{small},{nothing}",
+                       f"{APP} resume 900\n{APP} pip 3700\n{APP} unpip 3800")
+        self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1, "pip": control.stays(APP)[2][1]}, "own", 600), 100)
 
     def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
         half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288
@@ -281,6 +304,9 @@ class TimelineTest(unittest.TestCase):
         told = [reachable(ROUTES["emergency_dialer"], fine | {"sent_home": False}, [fine | {"sent_home": sent} for sent in tries])
                 ["status"] for tries in ((False, False), (False, True))]
         self.assertEqual(told, ["not_reproduced", "held"])
+        # How often the phone app had to be closed for good is told.
+        told = reachable(ROUTES["dialer"], fine, [fine | {"dialer_reset": reset} for reset in (False, True, True)])
+        self.assertEqual((told["dialer_resets"], "Before 2 of 3 tries" in told["note"]), (2, True))
         # A menu without such a button can't be touched.
         self.assertEqual(judge(touched=None), "held")
 
@@ -298,9 +324,12 @@ class TimelineTest(unittest.TestCase):
 
     @patch("run.time.sleep")
     def test_a_dialer_has_to_open_empty_and_type_one_more(self, _):
-        def tries(*fives):
+        closed = []
+
+        def tries(*fives, app="com.android.phone", start=EMERGENCY, resets=0):
             """Whether each try's touch counted. The number field holds so many fives each time it is read."""
             reads, scripts = iter(fives), []
+            closed.clear()
             nodes = lambda count: [Node("0", (0, 0, 9, 9), True, "digits", "5" * count, ""),
                                    Node("0", (10, 10, 20, 20), True, "five", "5", "")]
 
@@ -308,16 +337,23 @@ class TimelineTest(unittest.TestCase):
                 scripts.append(script)
                 return Timeline("\n".join(f"X {at} {step}" for at, step in enumerate(script, 1000)), "")
             rig = SimpleNamespace(focused=False, spots={}, turn=1, device=SimpleNamespace(
-                sh=lambda *_: "", home=lambda: None, read=lambda: nodes(next(reads)), probe=probe,
-                screens=lambda: [], lost_to=lambda _: [], front=lambda *_: []))
-            took = [phone(EMERGENCY, "Dialer")(rig, "").under["reached"]["touched"] for _ in range(len(fives) // 2)]
+                sh=lambda command, **_: closed.append(command) if "force-stop" in command else "", top=lambda: app,
+                home=lambda: None, read=lambda: nodes(next(reads)), probe=probe, screens=lambda: [], lost_to=lambda _: [], front=lambda *_: []))
+            took = [phone(start, "Dialer")(rig, "").under["reached"]["touched"] for _ in range((len(fives) - resets) // 2)]
             self.assertTrue(all("sh input tap 15 15" in script for script in scripts))
             return took
 
         self.assertEqual(tries(0, 1, 0, 1), [True, True])
         self.assertEqual(tries(0, 1, 0, 0), [True, False])
+        # The phone's own service has the emergency dialer, so that one is never closed for good.
         with self.assertRaises(RigError):
             tries(0, 1, 1, 2)
+        self.assertEqual(closed, [])
+        # The phone app is, once per try. Then it has to open empty.
+        self.assertEqual(tries(0, 1, 1, 0, 1, app="dialer", start=DIALER, resets=1), [True, True])
+        self.assertEqual(closed, ["am force-stop dialer"])
+        with self.assertRaises(RigError):
+            tries(0, 1, 1, 1, app="dialer", start=DIALER)
         # An earlier route may have left one. The key is found all the same.
         self.assertEqual(tries(1, 2), [True])
 

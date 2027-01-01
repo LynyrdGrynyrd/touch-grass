@@ -44,7 +44,7 @@ def called(after, cover=0):
 
 class TimelineTest(unittest.TestCase):
     def test_every_route_gets_recorded_once(self):
-        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side"})
+        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side", "call_turns"})
 
     def test_a_recording_comes_back_from_the_phone_as_it_was_made(self):
         """Through adb's own answers, where a text loses the end of its last line."""
@@ -1146,6 +1146,34 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(judge((popup, "36", "broke_allowed", 0, 300, 0, 300), (popup, "37.0", "unclear", 0, 300, 0, 300),
                                (locked, "36", "held", 0, 300, 0, 300), (popup, "34", "held", 9, 20, 0, 20))[0],
                          ["broke_allowed", "unclear", "held", "unclear"])
+
+    def test_calls_in_turns_are_judged_on_their_own(self):
+        def judge(blocks, *turns):
+            made = [{"route": route, "image": "37.0", "build": "new", "commit": "1", "runs": [1], "status": "unclear",
+                     "calls": {"alone": "held", "on": {"dropped": on, "tries": 100, "untouched": 0},
+                               "off": {"dropped": off, "tries": 100, "untouched": 0}}}
+                    for route, (on, off) in [("incoming_call", blocks), *(("call_turns", calls) for calls in turns)]]
+            said = calls.judge(made)
+            return [row["status"] for row in made], said
+
+        self.assertEqual(judge((20, 5), (1, 1), (1, 1))[0], ["broke_allowed", "held", "held"])
+        # Both jobs of a build together.
+        states, said = judge((1, 1), (7, 2), (7, 2))
+        self.assertEqual(states, ["held", "broke_allowed", "broke_allowed"])
+        self.assertIn("calls with focus off and on in turns on 37.0: answered, then dropped by the emulator's modem 14 of 200", said[-1])
+        self.assertEqual(judge((1, 1), (7, 7))[0], ["held", "held"])
+        self.assertEqual(judge((1, 1), (16, 12))[0], ["held", "unclear"])
+
+    def test_focus_goes_off_and_on_between_the_calls(self):
+        order, rig = [], Rig(SimpleNamespace(evidence=["something"]), None, "new", False, {})
+        rig.focused = True
+        rig.load = lambda: order.append("load")
+        rig.repeat = lambda key, turn, kind="": order.append((turn, rig.focused, kind)) or (turn, rig.focused)
+        control, runs = rig.in_turns("call_turns", 3)
+        off, on = [(turn, False, "control-at-") for turn in (1, 2, 3)], [(turn, True, "") for turn in (1, 2, 3)]
+        self.assertEqual(order, ["load", off[0], "load", on[0], on[1], "load", off[1], off[2], "load", on[2]])
+        self.assertEqual(([control, *rig.controls["call_turns"]], runs), ([(1, False), (2, False), (3, False)], [(1, True), (2, True), (3, True)]))
+        self.assertEqual((rig.focused, rig.device.evidence), (True, []))
 
     def test_the_answer_button_is_green_beside_a_red_one(self):
         def picture(*patches):

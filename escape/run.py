@@ -2923,7 +2923,7 @@ class Bare:
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
                  touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False, spread=None,
-                 before=False, behind=None, hushed=False):
+                 before=False, behind=None, hushed=False, turns=False):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -2939,6 +2939,7 @@ class Route:
         self.before = before        # The blocked app is open before the timed part.
         self.behind = behind        # What an escape is that the same runs show. It gets a row of its own.
         self.hushed = hushed        # Leaving the blocked app stops its sound, so a block has to stop it too.
+        self.turns = turns          # Focus goes off and on between the runs, or else all controls come first.
 
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
@@ -3054,6 +3055,7 @@ ROUTES = {
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
     "incoming_call_vibrate": Route(incoming_call(False, vibrates=True), reach=True, spread=1, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, spread=1, note=PHONE),
+    "call_turns": Route(incoming_call(False), reach=True, turns=True, note=PHONE + " Focus went off and on in turns: off, on, on, off and so on."),
     "call_after_block": Route(call_after_block, reach=True, spread=1, note=PHONE + " It rings 0.5 to 1.6 s after the blocked app came "
                               "up, and Answer is touched as soon as it can be seen."),
     "power_menu": Route(power_menu(True), reach=True, spread=1),
@@ -3130,7 +3132,7 @@ ROUTES = {
                               note=UPDATED + " The phone was restarted first."),
 }
 # Where an allowed app is in view beside the blocked one, so that nothing should go Home.
-BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phone_dialogs", "incoming_call", "incoming_call_vibrate",
+BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phone_dialogs", "incoming_call", "incoming_call_vibrate", "call_turns",
           "incoming_call_locked",
           "power_menu", "power_menu_bottom", "power_menu_behind", "power_menu_bottom_behind", "emergency_button_after_cover", "shade_split",
           "shade_split_full", "turned_split"}
@@ -3176,6 +3178,7 @@ GROUPS = {
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
     "call": ["incoming_call"],
     "call_vibrate": ["incoming_call_vibrate"],
+    "call_turns": ["call_turns"],
     "call_locked": ["incoming_call_locked"],
     "call_after_block": ["call_after_block"],
     "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
@@ -3369,6 +3372,23 @@ class Rig:
         step, controls = ROUTES[key].spread, self.controls.setdefault(key, [])
         for turn in range(first % step + 1, repeats + 1, step):
             controls.append(self.repeat(key, turn, "control-at-"))
+
+    def in_turns(self, key, repeats):
+        """As many runs with focus off as with it on, in the order off, on, on, off, so that what changes while the emulator
+        runs meets both alike. They differ in nothing but the session: what the probe asks for besides is left out of both."""
+        tries, self.device.evidence = {False: [], True: []}, []
+        for turn in range(1, repeats + 1):
+            for focused in ((False, True) if turn % 2 else (True, False)):
+                self.switch(focused)
+                tries[focused].append(self.repeat(key, turn, "" if focused else "control-at-"))
+        self.switch(True)
+        control, *self.controls[key] = tries[False]
+        return control, tries[True]
+
+    def switch(self, focused):
+        if focused != self.focused:
+            self.focused = focused
+            self.load()
 
     def results(self, key, control, runs):
         """The row of a route, and another one if its runs show an escape as well."""
@@ -4052,6 +4072,10 @@ def main():
             outcomes = {key: outcomes[key] if isinstance(outcomes.get(key), RigError) else failed for key in keys}
         for key in keys:
             if isinstance(outcomes.get(key), RigError):
+                continue
+            if ROUTES[key].turns:
+                if focused:
+                    outcomes[key] = attempt(lambda: rig.in_turns(key, args.repeats))
                 continue
             outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
                 outcomes[key], [rig.repeat(key, n + 1) for n in range(args.repeats)]))

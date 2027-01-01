@@ -4,6 +4,7 @@
 On Android 16 and 17 the emulator's modem drops a call now and then just after Android began to answer it, with focus off too.
 One row can't tell whether focus makes that more likely, so all rows of a build are taken together."""
 
+from itertools import product
 import json
 from math import comb, sqrt
 from pathlib import Path
@@ -11,7 +12,12 @@ import sys
 
 DROPS = "36", "37.0", "37.2"          # Where the modem does that.
 POPUPS, LOCKED = ("incoming_call", "incoming_call_vibrate", "call_after_block"), ("incoming_call_locked",)
-ROUTES = *POPUPS, *LOCKED
+BLOCKS, TURNS = (*POPUPS, *LOCKED), ("call_turns",)
+ROUTES = *BLOCKS, *TURNS
+# What is judged together: all of it first, and then its parts. In blocks the calls with focus off came first, on an emulator
+# that had run for less time. Those in turns are judged on their own.
+TOGETHER = ((("all calls", BLOCKS), ("pop-up calls", POPUPS), ("calls with the phone locked", LOCKED)),
+            (("calls with focus off and on in turns", TURNS),))
 LIKELY = 0.05                         # Below this the difference counts as real.
 MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.
 Z = 1.96                              # For an interval of 95 %.
@@ -69,9 +75,10 @@ def judge(results):
     lines = [*missed_buttons(results), *(
         f"Build {row['build']}, {row['route']} on {row['image']} wasn't measured, so its calls aren't counted here."
         for row in asked if not any(row is other for other in rows))]
-    for build in sorted({(row["build"], row["commit"]) for row in rows}):
-        mine, real = [row for row in rows if (row["build"], row["commit"]) == build], []
-        for name, routes in ("all calls", ROUTES), ("pop-up calls", POPUPS), ("calls with the phone locked", LOCKED):
+    for build, parts in product(sorted({(row["build"], row["commit"]) for row in rows}), TOGETHER):
+        every = parts[0][1]
+        mine, real = [row for row in rows if (row["build"], row["commit"]) == build and row["route"] in every], []
+        for name, routes in parts:
             chosen = [row for row in mine if row["route"] in routes]
             if not chosen:
                 continue
@@ -79,11 +86,11 @@ def judge(results):
             chance = fisher(*on, *off)
             if chance < LIKELY:
                 real += chosen
-            if routes == ROUTES:
+            if routes == every:
                 upper = most(*on, *off)
             lines.append(f"Build {build[0]}, {name} on {' and '.join(sorted({row['image'] for row in chosen}))}: answered, then dropped by the emulator's modem {on[0]} of "
                          f"{on[1]} with focus on and {off[0]} of {off[1]} with focus off, p = {chance:.3f}"
-                         + (f", at most {upper * 100:.1f} percentage points more with focus on." if routes == ROUTES else "."))
+                         + (f", at most {upper * 100:.1f} percentage points more with focus on." if routes == every else "."))
         for row in mine:
             if any(row is other for other in real):
                 row["status"] = "broke_allowed"

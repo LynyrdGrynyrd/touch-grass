@@ -42,7 +42,7 @@ jobs:
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh owner old trial inside-2 measure
+        run: bash escape/release.sh owner old
       - name: Order the timing jobs
         id: order
         run: |
@@ -63,15 +63,17 @@ jobs:
 
           # The build for the owner's own phone, on the two images of Android 17: what the first round left out. The short ones come
           # last, so that no long one is left running alone.
-          images, newest, old, inside = ["37.2", "37.0"], ["owner-release"], ["old-release"], ["inside-2-release"]
+          images, newest, old, inside = ["37.2", "37.0"], ["owner-release"], ["old-release"], ["inside-3-release"]
           # In the first round all calls with focus off came before those with focus on.
           for copy in "", " again":
               add(newest, ["call_turns"], images, 20, copy)
           add(old, ["call_turns"], images, 20)
-          # Only for measuring: the same build, but it does nothing when the phone rings.
-          add(["measure-release"], ["call_turns"], ["37.0"], 20)
+          # Only for measuring: the same build, but it does nothing when the phone rings, or never asks Android for the audio mode.
+          add(["measure-release", "measure-heard-release"], ["call_turns"], ["37.0"], 20)
           # Covers only inside the blocked app's window: do they still lie over a call, a dialer or an allowed app?
           add(inside, ["call"], ["37.0"], 20)
+          # In one of ten tries the emergency dialer never opened from the power menu, because a HOME of ours came first.
+          add(["trace-owner-release", "cold-start-release", *inside], ["power_menu"], ["37.2"], 20)
           add([*newest, *old], ["call_after_block"], images, 20)
           add(newest, ["website_stalled website_tabs"], images, 5)
           add(inside, ["dialer_after_block", "after_block"], ["37.0"], 40)
@@ -84,6 +86,7 @@ jobs:
           # Whether its cover stays over dialers too while its whole process stands still.
           add(old, ["frozen_dialer"], ["37.2"], 3)
           add(inside, ["dialer_cold"], ["37.0"], 10)
+          add(["cold-start-release"], ["dialer_cold"], images, 10)
           add([*newest, *old], ["allowed_cold"], images, 10)
           # Why a cover stays over the start window of the phone app: when Android told of it, and when its list of windows changed.
           add(["trace-owner-release"], ["dialer_cold"], ["37.0"], 3)
@@ -120,9 +123,33 @@ jobs:
           path: apks
           retention-days: 3
 
+  trials:
+    name: Build the trials
+    strategy:
+      matrix:
+        builds: [trial inside-3, measure measure-heard, cold-start]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash escape/release.sh ${{ matrix.builds }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: escape-apks-${{ strategy.job-index }}
+          path: apks
+          retention-days: 3
+
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
-    needs: [build, traces]
+    needs: [build, traces, trials]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
@@ -142,7 +169,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.earlier.outputs.cache-hit != 'true'
         with:
-          pattern: ${{ startsWith(matrix.build, 'trace') && 'escape-*' || 'escape-apks' }}
+          pattern: ${{ startsWith(matrix.build, 'trace') && 'escape-*' || 'escape-apks*' }}
           merge-multiple: true
           path: apks
       - name: Boot

@@ -2028,19 +2028,25 @@ def power_key_menu(rig):
 
 def power_menu(blocked_first):
     def play(rig, name):
-        """The menu behind a long press on the power key while a cover is up, and the way to emergency calls in it."""
+        """The menu behind a long press on the power key while a cover is up, and the way to emergency calls in it.
+        The blocked app has one half of the screen, or all of it if blocked_first is None."""
         device = rig.device
         menu, box, emergency = power_key_menu(rig)
-        opened = cover_up(device, blocked_first)
-        got = {"cover_up": device.covered()}
+        alone, opened, got = blocked_first is None, [], {}
+        if not alone:
+            opened = cover_up(device, blocked_first)
+            got["cover_up"] = device.covered()
 
         def work():
+            if alone:
+                device.start(BLOCKED)
+                time.sleep(MENU_AFTER[(rig.turn - 1) % len(MENU_AFTER)])
             device.mark("mark")
             device.hold_power()
             device.mark("held")
             time.sleep(1)
             got["opened"] = bool(menu & windows(device))
-            time.sleep(2)
+            time.sleep(0.5 if alone else 2)
             got["stayed"] = bool(menu & windows(device))
             device.mark("touched")
             if emergency:
@@ -2982,6 +2988,7 @@ AT_HOME = " It opens 4.4 to 6 s after the blocked app came up. Some builds go Ho
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
 RINGS = range(500, 1_700, 60)  # So many ms after the blocked app came up, which is 0.3 to 1.5 s after its block.
+MENU_AFTER = 0.3, 0.8, 1.3, 1.8, 2.3, 2.8
 COLOURS = "colours 8000"  # Until a key of any dialer is touched.
 # What opens after Touch Grass crashed or hung, and what Android's log calls it.
 NEXT = (("the emergency dialer", f"sh am start {EMERGENCY}", "EmergencyDialer"), ("the phone app", f"sh am start {DIALER}", "(?i)dialer"),
@@ -3088,6 +3095,9 @@ ROUTES = {
     "call_after_block": Route(call_after_block, reach=True, spread=1, note=PHONE + " It rings 0.5 to 1.6 s after the blocked app came "
                               "up, and Answer is touched as soon as it can be seen."),
     "power_menu": Route(power_menu(True), reach=True, spread=1),
+    "power_menu_alone": Route(power_menu(None), reach=True, spread=1, note="The blocked app had the whole screen. The power key went down "
+                              f"{', '.join(map(str, MENU_AFTER))} s after it was opened, by turns, and Emergency was touched about 3 s later. "
+                              "Some builds go Home by themselves around then."),
     "power_menu_bottom": Route(power_menu(False), reach=True, spread=1, note="The blocked app is in the bottom half."),
     "power_menu_behind": Route(power_menu_behind(True), before=True),
     "power_menu_bottom_behind": Route(power_menu_behind(False), before=True, note="The blocked app is in the bottom half."),
@@ -3214,6 +3224,7 @@ GROUPS = {
     "call_after_block": ["call_after_block"],
     "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
     "power_menu": ["power_menu"],
+    "power_menu_alone": ["power_menu_alone"],
     "emergency_button": ["emergency_button"],
     "emergency_button_after_cover": ["emergency_button_after_cover"],
     "obscured": ["shy_app", "permission_dialog"],
@@ -3244,7 +3255,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen recover busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled website_tabs words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
+    "every_2": "split shade power_menu power_menu_alone power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
                "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
                "emergency_at_home allowed_at_home allowed_cold split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
                "hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}

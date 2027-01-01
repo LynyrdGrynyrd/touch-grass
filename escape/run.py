@@ -2060,11 +2060,28 @@ def music(rig, name):
     return timeline
 
 
+def new_tab(rig):
+    """The step that touches "New tab" on the cover of a blocked site. None for a build that leaves the address bar free instead."""
+    device = rig.device
+    if rig.focused and "new tab" not in rig.spots:
+        device.sh(OPEN_SITE.removeprefix("sh "))
+        time.sleep(6)
+        found = [node for node in device.read() if node.text == "New tab" and node.clickable]
+        rig.spots["new tab"] = "sh input tap {} {}".format(*middle(found[0].box)) if found else None
+        device.home()
+    return rig.spots["new tab"] if rig.focused else None
+
+
 def website(rig, name):
-    """A blocked app's site in Chrome, then an allowed site typed into the address bar."""
-    return browse(rig.device, name, 24_000, [
-        "wait 500", "mark", OPEN_SITE, "wait 8000", "taps off", "wait 500", *typing(f"https://{ALLOWED_HOST}/"),
+    """A blocked app's site in Chrome, then an allowed site typed into the address bar, of a new tab if the cover offers one."""
+    if not rig.device.sites:
+        open_chrome(rig.device)
+    touch, away = new_tab(rig), typing(f"https://{ALLOWED_HOST}/")
+    timeline = browse(rig.device, name, 28_000, [
+        "wait 500", "mark", OPEN_SITE, "wait 8000", "taps off", "wait 500", *([touch, "wait 2500"] if touch else []), *away,
         ENTER, "opened", "wait 1500", "taps on"])
+    timeline.under = {"new_tab": {"cover_ms": timeline.covered(WHOLE, timeline.step(touch), timeline.step(away[0]), 10)} if touch else None}
+    return timeline
 
 
 def website_stalled(rig, name):
@@ -3405,6 +3422,9 @@ def verdict(route, control, runs):
         notes.append("Android kept this many surfaces of covers before the twenty openings, 10 s after the last one and with the app "
                      "closed, with focus off and then by run: "
                      + ", ".join("/".join(map(str, run["surfaces"].values())) for run in [control, *runs]) + ".")
+    if any(run.get("new_tab") for run in runs):
+        notes.append('After "New tab" on our cover was touched, a cover still lay there for '
+                     + ", ".join(f"{run['new_tab']['cover_ms']} ms" for run in runs) + ", by run.")
     if "homes" in control:
         notes.append(homes(runs))
     if "leaving" in control:

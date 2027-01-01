@@ -180,6 +180,8 @@ class BlockerServiceTickTest {
     private val resumed = mutableSetOf<String>()
     private var eventTime = System.currentTimeMillis() - 1_000
     private fun usageEvents(vararg apps: String) {
+        // Long enough ago to count as quiet, but never so long that the detector has read past it on a slow machine.
+        eventTime = maxOf(eventTime, System.currentTimeMillis() - 1_500)
         (resumed - apps.toSet()).forEach { shadowOf(usm).addEvent(it, ++eventTime, UsageEvents.Event.ACTIVITY_PAUSED) }
         (apps.toSet() - resumed).forEach { shadowOf(usm).addEvent(it, ++eventTime, UsageEvents.Event.ACTIVITY_RESUMED) }
         resumed.clear()

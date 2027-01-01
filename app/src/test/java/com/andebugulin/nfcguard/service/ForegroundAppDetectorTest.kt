@@ -22,7 +22,7 @@ class ForegroundAppDetectorTest {
     private val usm: UsageStatsManager
         get() = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     private val detector by lazy { ForegroundAppDetector(context) }
-    private val now = System.currentTimeMillis()
+    private val now get() = System.currentTimeMillis()
 
     private fun addEvent(app: String, at: Long, type: Int, activity: String = "Main") {
         shadowOf(usm).addEvent(EventBuilder.buildEvent().setPackage(app).setClass(activity)

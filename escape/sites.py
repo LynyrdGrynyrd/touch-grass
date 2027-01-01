@@ -63,7 +63,9 @@ class Sites:
         context.load_cert_chain(key)
         key.unlink()
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        # Each connection greets in its own thread. Chrome opens some that say nothing, and the others would wait for them.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+        self.address = server.server_address
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def log(self):

@@ -1,6 +1,8 @@
 """Host tests for the timing arithmetic: python3 -B escape/test_timeline.py"""
 
 from pathlib import Path
+import socket
+import ssl
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -9,7 +11,8 @@ from unittest.mock import patch
 import cost
 from faults import faults, stops
 from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
-                 changed, film, may_read_windows, phone, reachable, telling, telltale, typed, unasked, verdict)
+                 changed, film, may_read_windows, phone, reachable, telling, telltale, typed, typing, unasked, verdict)
+from sites import Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -641,6 +644,20 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
+    def test_an_address_is_typed_in_short_pieces(self):
+        pieces = [step.removeprefix("sh input text ") for step in typing("https://www.example.com/1234567890") if "text" in step]
+        self.assertEqual(pieces, ["https://www.", "example.com/", "1234567890"])
+
+    def test_the_sites_answer_beside_a_connection_that_says_nothing(self):
+        trusting = ssl.create_default_context()
+        trusting.check_hostname, trusting.verify_mode = False, ssl.CERT_NONE
+        with tempfile.TemporaryDirectory() as folder, patch("sites.PORT", 0):
+            sites = Sites(Path(folder), BLOCKED, APP)
+            with socket.create_connection(sites.address), trusting.wrap_socket(socket.create_connection(sites.address, 5)) as page:
+                page.sendall(b"POST /touch HTTP/1.0\r\nHost: www.instagram.com\r\n\r\n")
+                self.assertIn(b" 200 ", page.recv(40))
+        self.assertEqual([line[:2] for line in sites.lines], [(BLOCKED, "touch")])
+
     def test_the_old_page_under_an_address_that_never_answers_is_timed_for_15_s(self):
         def play(*asked, page=f"{BLOCKED} resume 12000"):
             """Entered at 20 s, and the page moves until 50 s. Chrome asks for an address at these moments."""
@@ -657,7 +674,11 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(play((1234, 20_300)), (True, 300, 15_000))
         # Chrome may ask while the address is being typed, but another try's address isn't this one.
         self.assertEqual(play((1200, 18_000), (1234, 19_600), (1234, 20_300)), (True, -400, 15_000))
-        self.assertEqual(play((1200, 20_300), (123, 20_300))[:2], (False, None))
+        self.assertEqual(play((1200, 20_300))[:2], (False, None))
+        # An address that lost its end is a fault of the rig. It's fine while it is still being typed.
+        with self.assertRaisesRegex(RigError, "/123 instead of /1234"):
+            play((1200, 20_300), (123, 20_300))
+        self.assertEqual(play((123, 19_600), (1234, 20_300)), (True, 300, 15_000))
         # Without the page there is nothing to stay.
         self.assertFalse(play((1234, 20_300), page="")[0])
 

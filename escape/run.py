@@ -1683,11 +1683,14 @@ def website_stalled(rig, name):
     As long as Chrome waits, it can show the new address above the old page."""
     # A new path each time, because Chrome holds back a second request for the same one.
     path = str(int(time.time()))
-    timeline = browse(rig.device, name, 34_000, [
+    timeline = browse(rig.device, name, 42_000, [
         "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{STALLED_HOST}/{path}"),
         "mark", ENTER, "wait 1000", "taps on"])
     # Chrome can ask while the address is still being typed, which is before the timed part.
     asked = [at for *said, at in timeline.log if said == ["stalled", path]]
+    lost = [said[1] for said in timeline.log if said[0] == "stalled" and path.startswith(said[1])]
+    if lost and not asked:
+        raise RigError(f"The address lost its end while it was typed: /{lost[-1]} instead of /{path}")
     timeline.happened = bool(asked) and any(said[:2] == (BLOCKED, "resume") for said in timeline.log)
     timeline.under = {"asked_ms": asked[0] - timeline.start if asked else None}
     timeline.end = min(timeline.end, timeline.start + 15_000)
@@ -1699,8 +1702,11 @@ ENTER = "sh input keyevent ENTER"
 
 
 def typing(address):
-    """The steps that type something into Chrome's address bar."""
-    return ["tapat 45 6", "wait 1500", f"sh input text {address}", "wait 500"]
+    """The steps that type something into Chrome's address bar.
+
+    In run 53142195058 each letter took about 0.4 s on API 31, and a command lost what it hadn't typed after 10 s."""
+    return ["tapat 45 6", "wait 1500",
+            *(f"sh input text {address[at:at + 12]}" for at in range(0, len(address), 12)), "wait 500"]
 
 
 def browse(device, name, ms, script):

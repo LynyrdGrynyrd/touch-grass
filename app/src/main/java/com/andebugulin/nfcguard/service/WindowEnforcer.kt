@@ -97,6 +97,18 @@ internal class WindowEnforcer(
     /** Since when the list has had no app, though one could be seen. */
     private var noAppSince: Long? = null
 
+    /**
+     * The last list that had an app. Below a window that takes all touches, such as "isn't responding", Android
+     * lists neither apps nor what lies between and above them. Until something [moved], they are where they were.
+     */
+    private class LastApps(val windows: List<AccessibilityWindowInfo>, val screen: Box) {
+        val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
+        var moved = false
+    }
+    private var lastApps: LastApps? = null
+    /** When an app reported a window that the list does not have yet. */
+    private val opened = HashMap<Int, Long>()
+
     /** A blocked app that was covered in place because it shared the screen with an allowed one. */
     private class Shared(val size: Long) {
         /** Once it is alone, the allowed app has until then to come back. */
@@ -161,6 +173,7 @@ internal class WindowEnforcer(
             home.overtakenBy(owner)
             // Another app may be opening, and the list can be 450 ms behind.
             quiet?.takeIf { it.app != owner }?.since = SystemClock.elapsedRealtime()
+            if (lastApps != null) opened[window] = SystemClock.elapsedRealtime()
         }
         val age = SystemClock.uptimeMillis() - at
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
@@ -177,6 +190,7 @@ internal class WindowEnforcer(
                 return
             }
             call = opening
+            lastApps?.moved = true
             clearedForPhoneApp = now
             covers.uncover()
             quiet = null
@@ -200,6 +214,7 @@ internal class WindowEnforcer(
         covers.uncover()
         home.overtakenBy(null)
         quiet = null
+        lastApps?.moved = true
     }
 
     fun contentChanged(window: Int) = pages.contentChanged(window)
@@ -220,21 +235,39 @@ internal class WindowEnforcer(
     ): Look? {
         // Android may have a newer list than the one it has told us about.
         if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
-        val listed = read()
+        val shown = read()
         val known = lastList.mapTo(HashSet()) { it.id }
-        lastList = listed
+        lastList = shown
         dialers = phone.dialers
-        if (listed.isEmpty()) {
+        if (shown.isEmpty()) {
             clear(forgetHome = false)
             return null
         }
         val now = SystemClock.elapsedRealtime()
+        val screen = screen()
         val exempt = phone.launchers + phone.essential
-        val seen = withoutShadows(listed, listed.map { window ->
-            window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
-        })
-        val hidingTheFocus = WindowPlanner.outOfFocus(seen, emptySet())
-        outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys))
+        fun AccessibilityWindowInfo.named() = toScreenWindow(owners[id]?.let { pages.appBehind(it, rule, exempt) })
+        // We close a blocked picture-in-picture window ourselves, so it does not stay where it was.
+        fun AccessibilityWindowInfo.isBlocked() = named().app?.let { BlockDecider.blocks(rule, it, exempt) } == true
+        val inList = shown.map { it.named() }
+        val noApp = inList.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
+        val hidden = noApp && WindowPlanner.isHidden(inList, screen, exempt)
+        val couldBeSeen = noApp && !locked && !hidden
+        noAppSince = if (couldBeSeen) noAppSince ?: now else null
+        val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
+        updateLastApps(shown, screen, noApp, locked, inFront, now)
+        val onTop = inList.find {
+            it.kind == ScreenWindow.Kind.SYSTEM && it.focused && it.display == ScreenWindow.MAIN_DISPLAY
+        }
+        val takesAllTouches = couldBeSeen && onTop != null && !WindowPlanner.isFilled(inList, screen)
+        val below = lastApps?.takeIf { takesAllTouches && !it.moved }?.windows.orEmpty()
+            .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
+        val listed = shown + below
+        val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })
+        // The window on top is no bar at the edge of the screen. It can hide an app that still has its place.
+        val around = if (below.isEmpty()) seen else seen.filterNot { it.id == onTop?.id }
+        val hidingTheFocus = WindowPlanner.outOfFocus(around, emptySet())
+        outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(around, outOfFocus.keys))
         for (id in outOfFocus.keys + hidingTheFocus) {
             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
         }
@@ -244,22 +277,18 @@ internal class WindowEnforcer(
             window.focused && opening.canBe(window.id) && isPhoneApp(owners[window.id]) && window.area.any { it.size > 0 }
         }
         if (callInFront || opening?.window == null &&
-            listed.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
+            shown.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
         val callFirst = opening != null && !opening.listed
         val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
-        val noApp = seen.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
-        val hidden = noApp && WindowPlanner.isHidden(seen, screen(), exempt)
-        val couldBeSeen = noApp && !locked && !hidden
-        noAppSince = if (couldBeSeen) noAppSince ?: now else null
-        val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
-        // Android leaves out every app below a window that takes all touches, such as "isn't responding".
-        val unlisted = inFront?.singleOrNull()?.takeIf { app -> askUsage && seen.none { it.app == app } }
-            ?.let { ScreenWindow(UNLISTED, it, listOf(screen()), layer = -1) }
-        val windows = listOfNotNull(unlisted) + seen.map { window ->
+        // Without a place for it, it counts as the whole screen. Not if it had another app beside it.
+        val unlisted = inFront?.singleOrNull()
+            ?.takeIf { app -> askUsage && seen.none { it.app == app } && !hadCompany(app, phone.launchers) }
+            ?.let { ScreenWindow(UNLISTED, it, listOf(screen), layer = -1) }
+        val windows = seen.map { window ->
             // Android makes a picture-in-picture window full size before it takes it away.
             closing[window.id]?.takeIf { !window.pip && !window.focused && now - it.at < CLOSE_WAIT_MS }
                 ?.let { window.copy(pip = true, area = it.area) } ?: window
-        }
+        } + listOfNotNull(unlisted)
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
         // It hides every app if it is the notification shade, but not if an app floats it.
         val hiding = seen.filter { hidden && !locked && it.kind == ScreenWindow.Kind.SYSTEM && it.focused }
@@ -272,7 +301,7 @@ internal class WindowEnforcer(
         val inView = apps.filter { it.id !in left }
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
-        fun fullPlan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen(),
+        fun fullPlan(stay: Set<Int> = stuck) = WindowPlanner.plan(windows, rule, screen,
             phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left,
             animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
         fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
@@ -357,6 +386,39 @@ internal class WindowEnforcer(
         )
     }
 
+    private fun updateLastApps(
+        shown: List<AccessibilityWindowInfo>, screen: Box, noApp: Boolean, locked: Boolean, inFront: List<String>?, now: Long
+    ) {
+        opened.values.removeAll { now - it >= CALL_WAIT_MS }
+        opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
+        if (!noApp) {
+            lastApps = LastApps(shown.filter { it.staysBelow() }, screen)
+            return
+        }
+        val last = lastApps ?: return
+        val anotherOpens = opened.keys.any { window -> last.windows.none { owners[it.id] == owners[window] } }
+        if (locked || last.screen != screen || anotherOpens || inFront != null && !last.agreesWith(inFront)) {
+            last.moved = true
+        }
+    }
+
+    /** The keyboard goes with the focus. */
+    private fun AccessibilityWindowInfo.staysBelow() = type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+        type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || displayId == ScreenWindow.MAIN_DISPLAY)
+
+    /** Up to Android 9 usage events name only the app in use, even in split screen. */
+    private fun LastApps.agreesWith(inFront: List<String>): Boolean {
+        val inUse = apps.find { it.isFocused } ?: apps.maxBy { it.layer }
+        return inFront.isNotEmpty() && apps.mapNotNull { owners[it.id] }.containsAll(inFront) &&
+            (owners[inUse.id] in inFront || windows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER })
+    }
+
+    private fun hadCompany(app: String, launchers: Set<String>): Boolean {
+        val apps = lastApps?.apps.orEmpty().mapNotNull { owners[it.id] }
+        return app in apps && apps.any { it != app && it !in launchers }
+    }
+
     /**
      * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
      * send it and closes whatever is in front by then, and nothing takes it back.
@@ -423,6 +485,8 @@ internal class WindowEnforcer(
         closing.clear()
         shared.clear()
         noAppSince = null
+        lastApps = null
+        opened.clear()
     }
 
     fun close() {
@@ -572,6 +636,8 @@ internal class WindowEnforcer(
         private const val NO_APP_WAIT_MS = 200L
         /** Stands for the window of an app that Android left out of the list. */
         private const val UNLISTED = -1
+        /** Puts an app that is not listed below every window that is. */
+        private const val BELOW_ALL = 1_000_000
         private const val MAX_CLOSE_TRIES = 3
     }
 }

@@ -195,8 +195,12 @@ object WindowPlanner {
     }
 
     /** The notification shade, the power menu or the like fills the main display, so nobody sees an app. */
-    fun isHidden(windows: List<ScreenWindow>, screen: Box, exempt: Set<String>): Boolean = windows
-        .filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY && !it.isFloatedByApp(exempt) }
+    fun isHidden(windows: List<ScreenWindow>, screen: Box, exempt: Set<String>): Boolean =
+        isFilled(windows.filterNot { it.isFloatedByApp(exempt) }, screen)
+
+    /** Like [isHidden], but by what apps float over others too. That may let an app show through. */
+    fun isFilled(windows: List<ScreenWindow>, screen: Box): Boolean = windows
+        .filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY }
         .fold(listOf(screen)) { left, above -> left.uncoveredBy(above) }.isEmpty()
 
     /**

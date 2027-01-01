@@ -95,10 +95,12 @@ class WebPagesTest {
         service.destroy()
     }
 
-    private fun look(vararg windows: AccessibilityWindowInfo = arrayOf(openWindow(1, screen))): WindowEnforcer.Look {
+    private fun look(
+        vararg windows: AccessibilityWindowInfo = arrayOf(openWindow(1, screen)), inFront: List<String>? = null
+    ): WindowEnforcer.Look {
         shadowOf(service.get()).setWindows(windows.toList())
         return requireNotNull(enforcer.enforce(
-            rule, PhonePackages.Found(setOf("example.home"), setOf(app.packageName)), false, null, visiting) { reason })
+            rule, PhonePackages.Found(setOf("example.home"), setOf(app.packageName)), false, inFront, visiting) { reason })
     }
 
     private fun shows(host: String?, editing: Boolean = false, window: Int = 1) {
@@ -246,6 +248,38 @@ class WebPagesTest {
         assertTrue(covered().isEmpty())
         shown[1] = null
         assertTrue("another window later must not inherit it", look().blocked.isEmpty())
+    }
+
+    /** Android lists no app below such a window. */
+    @Test fun `a blocked site stays covered below a window that takes every touch`() {
+        shows("instagram.com")
+        look()
+        settle()
+        look()
+        assertEquals(belowBar.toSet(), covered())
+        val dialog = openWindow(91, Rect(50, 300, 350, 500), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
+        val around = setOf(Rect(0, 0, 400, 24), Rect(0, 80, 400, 300), Rect(0, 300, 50, 500),
+            Rect(350, 300, 400, 500), Rect(0, 500, 400, 800))
+        look(dialog)
+        assertEquals(around, covered())
+        settle()
+        look(dialog, inFront = listOf(browser))
+        assertEquals(around, covered())
+        look()
+        assertEquals("nothing has to be read again first", belowBar.toSet(), covered())
+    }
+
+    @Test fun `no other window is asked for the address of a browser that is not listed`() {
+        val read = mutableSetOf<Int>()
+        enforcer.close()
+        enforcer = WindowEnforcer(service.get(), {}, {}) { window, _ -> null.also { synchronized(read) { read += window.id } } }
+        enforcer.observed(91, "android", null)
+        val dialog = openWindow(91, Rect(50, 300, 350, 500), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
+        look(dialog)
+        main.idleFor(Duration.ofMillis(200))
+        look(dialog, inFront = listOf(browser))
+        repeat(20) { main.idleFor(Duration.ofMillis(200)); Thread.sleep(1) }
+        assertEquals(emptySet<Int>(), synchronized(read) { read.toSet() })
     }
 
     @Test fun `content events are asked for only while a browser could show a blocked site`() {

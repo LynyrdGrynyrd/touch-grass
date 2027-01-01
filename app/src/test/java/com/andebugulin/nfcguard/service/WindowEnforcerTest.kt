@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.Region
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Looper
@@ -47,6 +48,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -752,6 +754,281 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
+    private val divider = openWindow(6, Rect(0, 395, 400, 405), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER, layer = 6)
+    /** The power menu of Android 8, or "isn't responding". The list ends there, and even the status bar is missing. */
+    private val takesAllTouches get() = takesAllTouches(dialog)
+    private fun takesAllTouches(bounds: Rect) =
+        arrayOf(openWindow(91, bounds, AccessibilityWindowInfo.TYPE_SYSTEM, layer = 0, focused = true))
+
+    private fun splitScreen(upper: Int = 1) {
+        opened(1, social)
+        opened(2, notes)
+        opened(90, "com.android.systemui")
+        look(system(90, statusBar), openWindow(upper, top, focused = true), openWindow(3 - upper, bottom), divider)
+        assertEquals(1, covers().size)
+    }
+
+    private fun Rect.without(vararg above: Rect) = Region(this).also { left -> above.forEach { left.op(it, Region.Op.DIFFERENCE) } }
+    private fun covered() = Region().also { all -> covers().forEach { all.op(it.bounds(), Region.Op.UNION) } }
+
+    /** Android 8 and 9 have only the half in use in front, later versions both. */
+    private val splitInFront = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) listOf(listOf(social), listOf(notes))
+        else listOf(listOf(social, notes))
+
+    @Test @Config(sdk = [26, 28, 34]) fun `below a window that takes every touch a split screen stays covered where it was`() {
+        for (upper in listOf(1, 2)) for (inFront in splitInFront) {
+            splitScreen(upper)
+            opened(91, "com.android.systemui")
+            val half = if (upper == 1) top else bottom
+            val first = requireNotNull(look(*takesAllTouches))
+            assertEquals("with the first list", half.without(statusBar, dialog), covered())
+            assertEquals(listOf(social), first.blocked)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(*takesAllTouches)).askUsage)
+            repeat(20) {
+                look(*takesAllTouches, inFront = inFront)
+                assertEquals(half.without(statusBar, dialog), covered())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            look(system(90, statusBar), openWindow(upper, top, focused = true), openWindow(3 - upper, bottom), divider)
+            assertEquals(half.without(statusBar), covered())
+            assertEquals(1, covers().size)
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `below a window that takes every touch an app alone stays covered around it`() {
+        opened(1, social)
+        opened(90, "com.android.systemui")
+        quiet(system(90, statusBar), openWindow(1, screen, focused = true))
+        main.idleFor(Duration.ofMillis(100))
+        val sent = homes()
+        look(*takesAllTouches)
+        assertEquals(screen.without(statusBar, dialog), covered())
+        assertEquals("HOME has just gone out", sent, homes())
+        look(system(90, statusBar), openWindow(1, screen, focused = true))
+        assertEquals(screen.without(statusBar), covered())
+    }
+
+    /** A cover may be wrong for no longer than it takes to hear of the next app. */
+    @Test @Config(sdk = [26, 28, 34]) fun `the places below such a window go as soon as another app opens`() {
+        for (app in listOf(notes, home, "com.android.phone", "example.emergency")) for (split in listOf(false, true)) {
+            fun below() {
+                if (split) splitScreen() else {
+                    opened(1, social)
+                    look(openWindow(1, screen, focused = true))
+                }
+                look(*takesAllTouches)
+                assertFalse(covered().isEmpty)
+            }
+            // The allowed half is no other app, unless it shows up in full.
+            if (!split || app != notes) {
+                below()
+                opened(20, app)
+                look(*takesAllTouches)
+                assertTrue("$app reports itself", covers().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+                look(*takesAllTouches)
+                assertTrue("$app is still there", covers().isEmpty())
+                startOver()
+
+                below()
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                look(*takesAllTouches, inFront = listOf(app))
+                assertTrue("usage events name $app", covers().isEmpty())
+                look(*takesAllTouches)
+                assertTrue(covers().isEmpty())
+                startOver()
+            }
+            below()
+            opened(20, app)
+            look(*takesAllTouches, openWindow(20, screen, layer = 5))
+            assertTrue("$app is listed", covers().isEmpty())
+            startOver()
+        }
+        splitScreen()
+        look(*takesAllTouches)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(*takesAllTouches, inFront = emptyList())
+        assertTrue("usage events know nothing", covers().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a call that the phone app opens from one half takes the places below such a window`() {
+        opened(1, social)
+        opened(2, "com.android.phone")
+        look(openWindow(1, top), openWindow(2, bottom, focused = true), divider)
+        look(*takesAllTouches)
+        assertEquals(top.without(dialog), covered())
+        opened(20, "com.android.phone")
+        assertTrue(covers().isEmpty())
+        repeat(5) {
+            look(*takesAllTouches)
+            assertTrue(covers().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a blocked pop-up stays covered below such a window while another app is in use`() {
+        val popUp = Rect(20, 60, 200, 260)
+        opened(1, social)
+        opened(2, notes)
+        look(openWindow(2, screen, layer = 1, focused = true), openWindow(1, popUp, layer = 2))
+        repeat(5) {
+            look(*takesAllTouches, inFront = listOf(notes).takeIf { _ -> it > 0 })
+            assertEquals(popUp.without(), covered())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `the places below such a window go with a ring, the lock screen and a turned display`() {
+        splitScreen()
+        look(*takesAllTouches)
+        enforcer.callStarts()
+        assertTrue(covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        look(*takesAllTouches, inFront = listOf(social))
+        assertTrue("it may be ringing there", covers().isEmpty())
+
+        splitScreen()
+        enforcer.clear()
+        look(*takesAllTouches)
+        assertTrue("another focus session", covers().isEmpty())
+
+        splitScreen()
+        look(*takesAllTouches)
+        look(*takesAllTouches, locked = true)
+        assertTrue(covers().isEmpty())
+        look(*takesAllTouches)
+        assertTrue(covers().isEmpty())
+
+        splitScreen()
+        look(*takesAllTouches)
+        RuntimeEnvironment.setQualifiers("+land")
+        look(*takesAllTouches)
+        assertTrue(covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(*takesAllTouches, inFront = listOf(social))
+        assertTrue("the allowed half is somewhere too", covers().isEmpty())
+        startOver()
+
+        look(openWindow(99, screen, layer = 1), openWindow(1, screen, layer = 2, focused = true))
+        look(*takesAllTouches)
+        RuntimeEnvironment.setQualifiers("+port")
+        look(*takesAllTouches)
+        assertTrue(covers().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(*takesAllTouches, inFront = listOf(social))
+        assertEquals("over the home screen it fills the display", screen.without(dialog), covered())
+    }
+
+    @Test fun `a window the blocked app opens itself does not take its cover away`() {
+        splitScreen()
+        look(*takesAllTouches)
+        opened(7, social)
+        look(*takesAllTouches)
+        assertEquals(top.without(statusBar, dialog), covered())
+    }
+
+    /** Up to Android 12L an app that starts reports a picture first, and that is never listed. */
+    @Test fun `a window that was never listed does not count as opening for ever`() {
+        opened(1, social)
+        opened(20, notes)
+        look(openWindow(1, screen, focused = true))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        look(*takesAllTouches)
+        assertEquals(screen.without(dialog), covered())
+    }
+
+    /** The list can be in the middle of a change when such a window opens. */
+    @Test @Config(sdk = [26, 28, 34]) fun `an app that was just leaving for the home screen does not stay covered below such a window`() {
+        opened(1, social)
+        // With the focus at home it gets the same half a second as in the list.
+        for ((homeInUse, looks) in listOf(false to 1, true to 3)) {
+            look(openWindow(99, screen, focused = homeInUse, layer = 1), openWindow(1, screen, focused = !homeInUse, layer = 2))
+            look(*takesAllTouches)
+            repeat(looks) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                look(*takesAllTouches, inFront = listOf(home))
+            }
+            assertTrue(covers().isEmpty())
+            startOver()
+        }
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a dialog over the half in use does not take the cover off the other half`() {
+        opened(1, notes)
+        opened(2, social)
+        look(openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+        repeat(10) {
+            look(*takesAllTouches(top))
+            assertEquals(bottom.without(), covered())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+    }
+
+    /** An allowed floating window keeps its place, and a keyboard that closes leaves none behind. */
+    @Test @Config(sdk = [26, 28, 34]) fun `below such a window covers keep off what lay over the app`() {
+        opened(1, social)
+        opened(92, "example.overlay")
+        opened(3, notes)
+        val timer = Rect(300, 600, 380, 680)
+        val videoCall = Rect(20, 40, 200, 140)
+        val keyboard = Rect(0, 550, 400, 800)
+        // Nothing has the focus while such a window opens.
+        look(openWindow(1, screen, layer = 1), system(92, timer), openWindow(3, videoCall, pip = true),
+            openWindow(95, keyboard, AccessibilityWindowInfo.TYPE_INPUT_METHOD))
+        assertEquals(screen.without(timer, videoCall, keyboard), covered())
+        look(*takesAllTouches)
+        assertEquals(screen.without(timer, videoCall, dialog), covered())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(*takesAllTouches, inFront = listOf(social))
+        assertEquals(screen.without(timer, videoCall, dialog), covered())
+        val moved = Rect(20, 600, 100, 680)
+        look(*takesAllTouches, system(92, moved))
+        assertEquals("only where it is now", screen.without(moved, videoCall, dialog), covered())
+    }
+
+    @Test fun `a closing picture-in-picture window leaves no place below such a window`() {
+        opened(1, social)
+        look(openWindow(99, screen, layer = 1), openWindow(1, Rect(200, 600, 380, 700), layer = 2, pip = true))
+        assertFalse(covers().isEmpty())
+        look(*takesAllTouches)
+        assertTrue(covers().isEmpty())
+    }
+
+    @Test @Config(sdk = [34]) fun `an app on another display has no place below a window on this one`() {
+        opened(1, social)
+        opened(2, notes)
+        assertEquals(listOf(social), look(openWindow(2, screen), openWindow(1, screen, display = 1))?.blocked)
+        assertEquals(emptyList<String>(), look(*takesAllTouches)?.blocked)
+    }
+
+    @Test fun `while one app makes way for another the old place is not covered`() {
+        opened(1, social)
+        opened(90, "com.android.systemui")
+        look(system(90, statusBar), openWindow(1, screen, focused = true))
+        look(system(90, statusBar))
+        assertTrue("nothing takes the touches", covers().isEmpty())
+    }
+
+    @Test fun `a full-screen window takes the cover down, and what stood below it is not guessed`() {
+        splitScreen()
+        look(system(92, screen, focused = true))
+        assertTrue(covers().isEmpty())
+    }
+
+    @Test fun `another app's window that takes every touch leaves a split screen covered where it was`() {
+        splitScreen()
+        opened(93, "example.overlay")
+        look(system(90, statusBar), system(93, dialog, focused = true))
+        assertEquals(top.without(statusBar, dialog), covered())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(system(90, statusBar), system(93, dialog, focused = true), inFront = splitInFront.last())
+        assertEquals(top.without(statusBar, dialog), covered())
+    }
+
     @Test fun `the notification shade, the power menu and the lock screen are left alone`() {
         opened(90, "com.android.systemui")
         for (id in listOf(90, 95)) for (locked in listOf(false, true)) {
@@ -780,6 +1057,18 @@ class WindowEnforcerTest {
         assertTrue(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(social))).sentHome)
         assertTrue(covers().isEmpty())
         assertFalse(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(home))).blocked.isNotEmpty())
+    }
+
+    /** HOME may close what floats there. So it waits until usage events have settled, wherever the app was before. */
+    @Test fun `below a floating window that fills the screen a last place is not enough for HOME`() {
+        opened(1, social)
+        opened(92, "example.overlay")
+        look(openWindow(1, screen, focused = true))
+        val look = requireNotNull(look(system(92, screen, focused = true)))
+        assertFalse(look.sentHome || look.askUsage)
+        assertEquals(200L, look.nextLook)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertTrue(requireNotNull(look(system(92, screen, focused = true), inFront = listOf(social))).sentHome)
     }
 
     /** A window without the focus takes the touches too. The notification shade always has the focus. */

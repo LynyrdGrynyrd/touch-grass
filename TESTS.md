@@ -296,9 +296,14 @@ the app beside it. So a blocked app that shared the screen with one stays covere
 half a second. It is covered in full at once if it grows, as when it takes over a split screen.
 
 Android leaves every app out of its list while a system dialog or another app's floating
-window takes all touches. When the list has had no app for 200 ms, usage events say which one
-is in front. If that is a single blocked app, it goes Home and is covered around the listed
-windows. Behind the notification shade, the power menu and the lock screen nothing is asked.
+window takes all touches. Until something moves there, the apps count as still in the last list's
+places, and covers stay up around the listed windows. That ends when another app reports a
+window or is in front according to usage events, with a ring or a phone app, on the lock screen
+and when the display turns. Without such a place usage events say which app is in front, once
+the list has had none for 200 ms. A single blocked app then counts as filling the screen, unless
+it had another app beside it. HOME waits for usage events either way.
+Behind the notification shade, the lock screen and the power menu since Android 9, which all
+fill the screen, nothing is covered or asked.
 
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
@@ -306,6 +311,7 @@ once every 200 ms, and the page below the bar is covered. A site never leads Hom
 so another address can be typed. The last address belongs to its window: it survives
 a hidden bar and goes away with the window. A web app installed by Chrome is covered
 like the app whose site it shows, but not sent Home, because usage events name the browser.
+Below a system dialog its cover goes after 200 ms for the same reason.
 
 Without accessibility, `BlockerService` reads usage events every 200 ms and covers
 the whole screen, or goes Home when an allowed app shares it. With accessibility on but no
@@ -354,8 +360,9 @@ Known limits:
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
   up or take one down. Until it is free, an app that opens is neither covered nor sent Home,
   and a focus session that starts then is not known yet.
-- **Below such a window, a split screen stays as it is.** Usage events name both apps but
-  not their places.
+- **Below a system dialog, a split screen that turns or changes stays uncovered** until the
+  dialog closes. Nothing tells where the apps went. If a blocked app crashes there, its half stays
+  covered while the message is up, though the other app may have taken it.
 - **A web app is recognized only while it opens.** If its page was already open when
   accessibility connected, or a browser not built from Chrome shows it, its site is
   not known.

@@ -47,10 +47,10 @@ index d8a0fd0..262962d 100644
      }
  
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-index c578566..24c5454 100644
+index 934398a..0d2d92b 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-@@ -80,6 +80,7 @@ class BlockerService : Service() {
+@@ -81,6 +81,7 @@ class BlockerService : Service() {
  
      override fun onCreate() {
          super.onCreate()
@@ -58,7 +58,7 @@ index c578566..24c5454 100644
          AppLogger.init(this)
          mutableIdle.value = false
          mutableRunning.value = true
-@@ -280,6 +281,7 @@ class BlockerService : Service() {
+@@ -314,6 +315,7 @@ class BlockerService : Service() {
           */
          internal fun ownScreenStarts() {
              ownScreenUntil = android.os.SystemClock.elapsedRealtime() + OWN_SCREEN_MS
@@ -66,7 +66,7 @@ index c578566..24c5454 100644
              ForegroundDetectorService.onWindowsChanged?.invoke()
          }
  
-@@ -450,7 +452,9 @@ class BlockerService : Service() {
+@@ -484,7 +486,9 @@ class BlockerService : Service() {
          // Decides who acts. Whichever of the two comes second does nothing.
          val taken = AtomicBoolean()
          // Not a child of this check, which would then have to wait for it.
@@ -76,7 +76,7 @@ index c578566..24c5454 100644
              // Events that came while Main was busy are still behind us in its queue. Until they are handled,
              // Android gives us the window list from before.
              if (!taken.compareAndSet(false, true)) return@async null
-@@ -488,6 +492,7 @@ class BlockerService : Service() {
+@@ -522,6 +526,7 @@ class BlockerService : Service() {
                  it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
          }
          val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)
@@ -179,10 +179,10 @@ index 0000000..93caef0
 +    private const val SLOW_MS = 30
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index a5c4885..2a6cdd5 100644
+index 3e9a2fd..cbd75dc 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -123,8 +123,12 @@ internal class WindowEnforcer(
+@@ -130,8 +130,12 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -195,7 +195,7 @@ index a5c4885..2a6cdd5 100644
              clear()
              return null
          }
-@@ -185,7 +189,20 @@ internal class WindowEnforcer(
+@@ -199,7 +203,20 @@ internal class WindowEnforcer(
              }
          }
  
@@ -216,7 +216,7 @@ index a5c4885..2a6cdd5 100644
          // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
          val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
              leaving = it.window
-@@ -300,6 +317,7 @@ internal class WindowEnforcer(
+@@ -347,6 +364,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -224,7 +224,7 @@ index a5c4885..2a6cdd5 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -314,7 +332,10 @@ internal class WindowEnforcer(
+@@ -361,7 +379,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {

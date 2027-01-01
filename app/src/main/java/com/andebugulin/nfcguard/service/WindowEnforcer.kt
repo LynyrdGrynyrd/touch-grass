@@ -61,7 +61,7 @@ internal class WindowEnforcer(
         val applied: Boolean,
         /** HOME was sent for an app that has only just come into view, so nobody has read the cover yet. */
         val sentHome: Boolean,
-        /** An allowed app is in view, not counting home screens. */
+        /** An allowed app is in view, not counting home screens, or a call is opening, rings or is on. */
         val otherApp: Boolean,
         /** Look again after this long, even if no window changes. */
         val nextLook: Long,
@@ -539,7 +539,7 @@ internal class WindowEnforcer(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1 && !rested,
-            otherApp = otherApp,
+            otherApp = otherApp || opening != null || service.isCallOn(),
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
             askUsage = askUsage || ask || callMissing

@@ -259,6 +259,9 @@ another 4 seconds for its buttons. A mode with short visits leaves it there: the
 and starts with a wait of 10 seconds. While a screen reader is on it stays too, because listening to the cover takes
 longer.
 
+The card on the home screen lies where a call pops up. So it goes when a call is opening, rings or is on, as it does
+for an allowed app, and doesn't come up over one.
+
 When the blocked app leaves the list, its cover goes at once, because a call or an allowed app can be next.
 If the person went to the home screen instead, the app can be seen for the rest of Android's closing
 animation, about a quarter of a second. Only after our own HOME the cover waits for that.
@@ -394,6 +397,9 @@ Known limits:
   website, in a mode with short visits, with a screen reader, without usage access, and in an app that keeps
   opening windows or changing its own. It can also keep the screen on, because the cover leaves the status bar
   free. It stops when the person leaves the app or turns the screen off.
+- **When the person opens the dialer right after a block, the card can lie over the top of it, up to 781 ms on the
+  emulators with Android 14 to 17.** It goes once the window list has the dialer. It hides no key and lets touches
+  through.
 - **While a call is answered or dialled, a blocked app beside it can be open for up to 0.8 seconds, and up to
   Android 12L for 1.3.** The covers go for 300 ms when Android reports the call and for half a second with the
   phone app's window, or with two of them up to Android 12L. Each wait ends sooner once the list has the call.

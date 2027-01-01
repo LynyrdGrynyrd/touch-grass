@@ -911,6 +911,50 @@ class BlockerServiceTickTest {
         assertNull("the rule no longer blocks it", card())
     }
 
+    /** It lies where a call pops up, and would hide the button that answers it. */
+    @Test @Config(sdk = [28, 34]) fun `the card goes for a call and does not come up over one`() {
+        val service = service()
+        val audio = app.getSystemService(AudioManager::class.java)
+        fun see(vararg apps: String) {
+            if (apps.isNotEmpty()) windowsOf(*apps)
+            tick(service)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        }
+        val calls = mapOf<String, () -> Unit>(
+            "it rings" to { audio.mode = AudioManager.MODE_RINGTONE },
+            "a dialled call is opening, and the list does not have it yet" to {
+                requireNotNull(accessibility).get().onAccessibilityEvent(windowEvent(500, "com.android.phone"))
+            },
+            "a call is on" to { audio.mode = AudioManager.MODE_IN_COMMUNICATION }
+        )
+        for ((what, call) in calls) {
+            fun block() {
+                videoStarts()
+                openUntilHome(service)
+                assertTrue(what, sentHome())
+            }
+            fun over() {
+                audio.mode = AudioManager.MODE_NORMAL
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+                see()
+            }
+            block()
+            see(launcher)
+            assertNotNull(what, card())
+            call()
+            see()
+            assertNull(what, card())
+            over()
+
+            block()
+            call()
+            see(launcher)
+            assertNull("$what before it comes", card())
+            over()
+            assertNull("$what, and is over", card())
+        }
+    }
+
     @Test fun `no card follows when the person has had five seconds to read the cover`() {
         silence()
         val service = service()

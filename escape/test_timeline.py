@@ -2,7 +2,7 @@
 
 import unittest
 
-from run import ROUTES, button, Node, reachable
+from run import ROUTES, Device, Node, button, reachable
 from timeline import Timeline, longest, merged, taken_by
 
 APP = "blocked"
@@ -211,6 +211,12 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(judge(cover_up=False, touched=False), "broke_allowed")
         # A menu without such a button can't be touched.
         self.assertEqual(judge(touched=None), "held")
+
+    def test_the_last_thing_on_the_screen_may_lack_names(self):
+        device = Device.__new__(Device)
+        device.hidden_api, device.sh = "", lambda *_: "INSTRUMENTATION_RESULT: tg_result=ok"
+        device.run = lambda *_, binary: b"1\t10\t20\t30\t40\t1\t\tPower off\t\n"
+        self.assertEqual(device.read(), [Node("1", (10, 20, 30, 40), True, "", "Power off", "")])
 
     def test_a_button_is_found_by_any_of_its_names(self):
         label = Node("0", (0, 0, 9, 9), False, "label", "Answer", "")

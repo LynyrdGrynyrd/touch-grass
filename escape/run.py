@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from xml.sax.saxutils import escape as xml
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
@@ -250,8 +251,9 @@ class Device:
         said = self.sh(f"am instrument -w -r {self.hidden_api} -e read yes {PROBE}/.Probe")
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in said:
             raise RigError("The screen couldn't be read: " + said[-1000:])
+        # As bytes, because text loses the empty fields at its end.
         rows = (line.split("\t") for line in
-                self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt").splitlines())
+                self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt", binary=True).decode().splitlines())
         return [Node(window, tuple(map(int, box)), clickable == "1", name.rpartition("/")[2], text, about)
                 for window, *box, clickable, name, text, about in rows]
 
@@ -1375,10 +1377,13 @@ def came_back(timeline, life, start, end):
 
 
 def attempt(work):
+    """A fault of the rig costs one route and not the others of its group, which still get their results."""
     try:
         return work()
     except RigError as error:
         return error
+    except Exception:
+        return RigError(traceback.format_exc())
 
 
 class Bare:

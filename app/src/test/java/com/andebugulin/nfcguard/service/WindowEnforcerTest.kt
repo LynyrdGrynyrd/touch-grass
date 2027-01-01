@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -140,6 +142,21 @@ class WindowEnforcerTest {
         assertTrue(cover.isAttachedToWindow)
         look(openWindow(2, screen))
         assertFalse(cover.isAttachedToWindow)
+    }
+
+    /**
+     * A process has one render thread for all its windows. On a busy phone it takes seconds to start, and
+     * a main thread that waits for it can't cover anything. Our screens need it, covers and cards don't.
+     */
+    @Test fun `only our screens are drawn by the render thread`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        val flags = (covers().single().layoutParams as WindowManager.LayoutParams).flags
+        assertEquals(0, flags and WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        val screens = requireNotNull(app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_ACTIVITIES).activities)
+            .filter { it.name.startsWith("com.andebugulin") }
+        assertTrue(screens.isNotEmpty())
+        for (screen in screens) assertTrue(screen.name, screen.flags and ActivityInfo.FLAG_HARDWARE_ACCELERATED != 0)
     }
 
     /** Android drops the window from its list first, and then slides it down for 225 ms. */

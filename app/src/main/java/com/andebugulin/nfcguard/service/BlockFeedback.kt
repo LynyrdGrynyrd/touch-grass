@@ -86,7 +86,6 @@ internal class BlockSplash(
         }
         dismiss()
         return try {
-            val margin = (16 * context.resources.displayMetrics.density).roundToInt()
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -94,7 +93,6 @@ internal class BlockSplash(
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = margin
             }
             val view = BlockSplashCard(context, gentle)
             windows().addView(view, params)
@@ -112,7 +110,6 @@ internal class BlockSplash(
     fun dismiss() {
         val view = card ?: return
         card = null
-        view.animate().cancel()
         view.visibility = android.view.View.GONE
         // Android may have already detached the window when accessibility disconnects.
         runCatching { windows().removeViewImmediate(view) }

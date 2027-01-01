@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -60,10 +59,12 @@ internal class GentlePauseView @JvmOverloads constructor(
         typeface = Typeface.DEFAULT_BOLD
         minHeight = dp(52)
         setTextColor(GrassPalette.Night.toArgb())
-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(GrassPalette.Lime.toArgb())
-        }, null)
+        background = pressable {
+            GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(GrassPalette.Lime.toArgb())
+            }
+        }
         visibility = GONE
         setOnClickListener {
             val current = pause ?: return@setOnClickListener
@@ -86,11 +87,13 @@ internal class GentlePauseView @JvmOverloads constructor(
         minHeight = dp(52)
         setPadding(dp(14), dp(12), dp(14), dp(12))
         setTextColor(GrassPalette.Lime.toArgb())
-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(GrassPalette.Night.toArgb())
-            setStroke(dp(1), GrassPalette.Lime.toArgb())
-        }, null)
+        background = pressable {
+            GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(GrassPalette.Night.toArgb())
+                setStroke(dp(1), GrassPalette.Lime.toArgb())
+            }
+        }
         setOnClickListener { advance() }
     }
 

@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -11,7 +13,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.graphics.toArgb
 import com.andebugulin.nfcguard.R
+import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.MainActivity
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class BlockerPanelTest {
@@ -103,6 +108,45 @@ class BlockerPanelTest {
         assertTrue(panel.descendants.filterIsInstance<TextView>().any {
             it.text == app.getString(R.string.tg_block_fallback)
         })
+    }
+
+    private fun View.picture() = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }
+
+    private fun BlockerPanel.laidOut(width: Int, height: Int) = apply {
+        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        layout(0, 0, width, height)
+    }
+
+    /** From Android 12 on, a ripple shows nothing in a window that is drawn without the render thread. */
+    @Test @Config(sdk = [29, 34], qualifiers = "w320dp-h900dp-mdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun everyButtonShowsThatItIsPressed() {
+        val panel = BlockerPanel(app)
+        panel.showReason(BlockReason("example.news", false, listOf(BlockReason.Cause("Study")), gentle = true))
+        panel.laidOut(320, 900)
+        for (label in listOf(R.string.tg_block_home, R.string.tg_block_open, R.string.gentle_visit_begin)) {
+            val button = panel.button(label)
+            val before = button.picture()
+            button.isPressed = true
+            button.jumpDrawablesToCurrentState()
+            assertFalse(app.getString(label), before.sameAs(button.picture()))
+            button.isPressed = false
+            button.jumpDrawablesToCurrentState()
+            assertTrue(app.getString(label), before.sameAs(button.picture()))
+        }
+    }
+
+    /** Nobody else cuts the picture to the corners of the panel. */
+    @Test @Config(qualifiers = "w320dp-h900dp-xxxhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun thePictureStaysInsideThePanelsRoundCorners() {
+        val panel = BlockerPanel(app).laidOut(1280, 3600)
+        val meadow = panel.descendants.filterIsInstance<BlockerMeadow>().single()
+        val corner = android.graphics.Rect(0, 0, meadow.width, meadow.height)
+        panel.offsetDescendantRectToMyCoords(meadow, corner)
+        // A corner of 28 dp leaves 32.8 pixels free along the diagonal, one of 26 dp only 30.5.
+        val picture = panel.picture()
+        assertEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 31, corner.bottom - 1 - 31))
+        assertNotEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 35, corner.bottom - 1 - 35))
     }
 
     @Test @Config(qualifiers = "w320dp-h400dp-mdpi")

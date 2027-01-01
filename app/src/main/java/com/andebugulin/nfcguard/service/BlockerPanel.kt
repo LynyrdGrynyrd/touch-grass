@@ -3,10 +3,10 @@ package com.andebugulin.nfcguard.service
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 
 /** Only the service dismisses this window, including after a gentle visit is approved. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
-    private val meadow = BlockerMeadow(context)
+    private val meadow = BlockerMeadow(context, CORNER_DP)
     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
         visibility = GONE
@@ -66,8 +66,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         }.apply { orientation = LinearLayout.VERTICAL }
         column.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(GrassPalette.Panel, 28)
-            clipToOutline = true
+            background = rounded(GrassPalette.Panel, CORNER_DP)
             setPadding(0, dp(24), 0, 0)
             addView(label(R.string.tg_block_eyebrow, 14f, GrassPalette.Lime, 0, true))
             ViewCompat.setAccessibilityHeading(title, true)
@@ -119,7 +118,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         setPadding(dp(16), dp(12), dp(16), dp(12))
         setTextColor(if (primary) GrassPalette.Night.toArgb() else GrassPalette.Cream.toArgb())
         val fill = if (primary) GrassPalette.Lime else GrassPalette.Moss
-        background = RippleDrawable(ColorStateList.valueOf(0x26000000), rounded(fill, 18), null)
+        background = pressable { rounded(fill, 18) }
         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             topMargin = dp(if (primary) 18 else 12)
         }
@@ -153,4 +152,15 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private companion object {
+        const val CORNER_DP = 28
+    }
+}
+
+/** Darker while it is pressed. From Android 12 on, a ripple needs the render thread, which our windows do without. */
+internal fun pressable(shape: () -> GradientDrawable) = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_pressed),
+        LayerDrawable(arrayOf(shape(), shape().apply { setColor(0x26000000) })))
+    addState(intArrayOf(), shape())
 }

@@ -2,7 +2,7 @@
 
 import unittest
 
-from run import ROUTES, Device, Node, button, reachable, telling, unasked
+from run import ROUTES, Device, Node, button, reachable, telling, unasked, verdict
 from timeline import Timeline, longest, merged, taken_by
 
 APP = "blocked"
@@ -232,6 +232,15 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])
         self.assertEqual(timeline.left_behind("allowed"), {
             "home_ms": 80, "allowed_ms": 200, "looks": 4, "allowed_shows": 900, "allowed_touched": True})
+
+    def test_use_over_the_limit_needs_no_control_to_count(self):
+        def judge(*shares, **changes):
+            made = lambda *shares, **more: run(*shares).blocked(APP) | {
+                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
+            return verdict(ROUTES["cold_open"], made(0, 0), [made(*shares, **changes)])["status"]
+
+        self.assertEqual(judge(*[900] * 20, opened=False), "escaped")
+        self.assertEqual(judge(0, 0), "not_reproduced")
 
     def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
         timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME")

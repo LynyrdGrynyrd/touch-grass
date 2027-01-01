@@ -28,7 +28,7 @@ The [escape rig](.github/workflows/escape.yml) times how long a blocked app stay
 - A try doesn't count, and is done again up to two times, when the app never opened this way or the rig itself failed. One column counts these tries, and the JSON has each with its reason. If one with focus on showed a cover, a HOME of ours or use over 500 ms, or has no recording to rule that out, the row can't say `held`. Its recording is kept under a name with `dropped`.
 - `not_measured` means that the emulator can't show this, for example because its power key opens no menu.
 - `not_offered` means that this version of Android doesn't have what the route needs.
-- `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker.
+- `not_reproduced` means that the route didn't work with focus off either, or that the app never opened this way. It says nothing about the blocker. Use over 500 ms with focus on counts as `escaped` even then.
 
 An escape is a result, so it doesn't fail the job. The job fails only if the rig couldn't measure something.
 

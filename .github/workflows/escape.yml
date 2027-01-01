@@ -58,9 +58,11 @@ jobs:
           new, old, main, a2, c = ("new-release", "old-release", "main-release", "a2-release", "c-release")
           # Results of the old build that an earlier run has already, with the same script. They don't change.
           known = {(api, "old-release", group) for group, images in (
+              ("pip", "37.0"),
               ("popup", "29"),
               ("reopen", "29 34 37.0"),
               ("restart", "29 34 37.0"),
+              ("return", "29"),
               ("split", "29 34 37.0"),
               ("website", "34"),
           ) for api in images.split()}

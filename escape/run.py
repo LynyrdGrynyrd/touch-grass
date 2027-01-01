@@ -1603,7 +1603,7 @@ class Rig:
                     self.load()
                 run = self.play_once(key, suffix)
                 if not ROUTES[key].steady or self.app.ready() and set(run["service"]) == {self.app.accessibility}:
-                    if run["opened"]:
+                    if run["opened"] or self.focused and run["longest_ms"] > LIMIT_MS:
                         return run
                     # The route didn't happen. Try again, but keep the run if it never does.
                     print(key, suffix, "never opened", flush=True)
@@ -1857,11 +1857,9 @@ def verdict(route, control, runs):
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:
         notes.append(f"With focus off there was only a still picture of the app, for {control['with_still_ms']} ms.")
     stuck = route.ends and any(map(late, runs))
-    if control["longest_ms"] < CONTROL_MS or not control["proof"]:
-        status = "not_reproduced"
-    elif any(run["opened"] and run["longest_ms"] > LIMIT_MS for run in runs):
-        status = "escaped"
-    elif not all(run["opened"] for run in runs):
+    if any(run["longest_ms"] > LIMIT_MS for run in runs):
+        status = "escaped"  # Use this long with focus on proves itself. Only a good result needs the control.
+    elif control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs):
         status = "not_reproduced"
     elif allowed is False or dialog is False or left or stuck or any(hid(control, run) for run in runs):
         status = "broke_allowed"

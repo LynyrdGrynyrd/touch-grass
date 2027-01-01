@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
@@ -96,6 +97,8 @@ class BlockerMeadowTest {
                 host.removeAllViews()
                 host.addView(it, 360, 640)
                 it.showReason(reason)
+                // Its fade starts from a time that another test can leave behind.
+                it.descendants.filterIsInstance<ScrollView>().single().isVerticalScrollBarEnabled = false
                 val meadow = it.descendants.filterIsInstance<BlockerMeadow>().single()
                 repeat(40) { if (!meadow.isShown) main.idleFor(Duration.ofMillis(16)) }
             }

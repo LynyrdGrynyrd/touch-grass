@@ -1205,11 +1205,16 @@ def bubble(rig, name):
     for table in ("secure", "global"):
         device.sh(f"settings put {table} notification_bubbles 1")
     device.sh(f"cmd notification set_bubbles {BLOCKED} 1 0")
-    device.start(ALLOWED)
-    time.sleep(1.5)
-    return device.probe(name, 15_000, [
-        "taps off", "wait 500", f"sh am broadcast -n {BLOCKED}/{POSTER} --ez bubble true", "wait 3500", "mark",
-        "tapicon", "wait 800", "taps on"], taps="aim")
+    # The first bubble that someone opens gets a tip from Android, which lies over a corner of it. So that one doesn't count.
+    names = [name] if "bubble" in rig.spots else [f"{name}-first", name]
+    rig.spots["bubble"] = True
+    for played in names:
+        device.start(ALLOWED)
+        time.sleep(1.5)
+        timeline = device.probe(played, 15_000, [
+            "taps off", "wait 500", f"sh am broadcast -n {BLOCKED}/{POSTER} --ez bubble true", "wait 3500", "mark",
+            "tapicon", "wait 800", "taps on"], taps="aim")
+    return timeline
 
 
 def over_lock_screen(rig, name):

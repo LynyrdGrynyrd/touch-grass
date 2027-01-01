@@ -1,12 +1,17 @@
 """Host tests for the random switches: python3 -B escape/test_switches.py"""
 
 from collections import Counter
+import contextlib
+import io
+import json
+from pathlib import Path
 import random
+import tempfile
 import unittest
 
 from run import OTHER
 from switches import (BLOCKED, GOOD, TARGETS, add, clearly_more, fronts, judge, judge_split, judge_videos, nothing, plan, script,
-                      timed, verdict)
+                      timed, total, verdict)
 from timeline import Timeline
 
 BY_NAME = {name: app for app, name in TARGETS.items()}
@@ -219,6 +224,38 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(verdict(self.part(never=300), self.part(asked=300, long=100, never=2), 5_000)[0], "failed")
         self.assertFalse(clearly_more(0, 1_000, 0, 100))
         self.assertTrue(clearly_more(400, 40_000, 2, 2_000))
+
+    def add_up(self, *jobs, wanted=10_000):
+        """The status and the text for these jobs, each given by what sets it apart."""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+            for number, job in enumerate(jobs):
+                Path(folder, f"switches-{number}.json").write_text(json.dumps(
+                    {"build": "c-release", "source": "abc", "image": "34", "seed": 1, "job": number, "block_mode": "block",
+                     "status": "passed", "why": [], "on": self.part(), "off": self.part(asked=300, long=100), "broke_off": []} | job))
+            return total(Path(folder), wanted), said.getvalue()
+
+    def test_rounds_add_up_to_the_switches_that_had_time_to_come(self):
+        status, said = self.add_up({}, {"seed": 2})
+        self.assertEqual(status, "passed")
+        self.assertIn("**10000 switches to something allowed that had time to come, of 10000 wanted, and 0 faults: passed.** "
+                      "Build c-release of source abc, seeds [1, 2].", said)
+        quick = self.part()
+        quick["counts"]["phone"]["judged"] = 4_999
+        status, said = self.add_up({}, {"on": quick})
+        self.assertEqual(status, "not_measured")
+        self.assertIn("only 9999 of 10000 switches had time to come", said)
+
+    def test_a_job_that_finds_nothing_adds_only_its_faults(self):
+        fault = {"block": 1, "thing": "phone", "kind": "covered", "cause": "for 600 ms", "files": "x"}
+        self.assertEqual(self.add_up({}, {}, {"on": self.part(hit=0)})[0], "passed")
+        self.assertEqual(self.add_up({}, {"on": self.part(hit=0)})[0], "not_measured")
+        self.assertEqual(self.add_up({}, {}, {"on": self.part(hit=0, faults=[fault])})[0], "failed")
+
+    def test_only_one_build_adds_up_and_each_job_once(self):
+        for other in ({"source": "abd"}, {"build": "c2-release"}, {"job": 0}):
+            with self.assertRaises(SystemExit) as refused:
+                self.add_up({}, other)
+            self.assertIsInstance(refused.exception.code, str)  # An error, and not the end of a good run.
 
     def test_adding_up(self):
         both = add(add(nothing(), self.part(never=1)), self.part(never=2))

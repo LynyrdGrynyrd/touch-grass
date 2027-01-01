@@ -274,8 +274,9 @@ def tally(part, key, *things):
     return sum(counted.get(key, 0) for thing, counted in part["counts"].items() if not things or thing in things)
 
 
-def verdict(on, off, wanted):
-    """What these switches show, and why it isn't a pass if it isn't."""
+def verdict(on, off, wanted, counted="asked"):
+    """What these switches show, and why it isn't a pass if it isn't. There have to be this many that were asked for, or
+    that had the time to come."""
     if not on["blocked_app"]["hit"]:
         return "not_measured", ["it finds no fault even where the blocked app counts as allowed"]
     why = [f"{len(on['faults'])} faults"] if on["faults"] else []
@@ -284,8 +285,9 @@ def verdict(on, off, wanted):
                    f"and with focus off in {tally(off, 'never came')} of {tally(off, 'long')}")
     if why:
         return "failed", why
-    if tally(on, "asked") < wanted:
-        return "not_measured", [f"only {tally(on, 'asked')} of {wanted} switches were recorded in full"]
+    if tally(on, counted) < wanted:
+        return "not_measured", [f"only {tally(on, counted)} of {wanted} switches "
+                                f"{'were recorded in full' if counted == 'asked' else 'had time to come'}"]
     return "passed", []
 
 
@@ -371,8 +373,8 @@ class Switcher:
         steps, asks = script(plan(rng), self.key)
         timeline, rows = self.record(name, steps)
         said = self.device.sh("logcat -d -b system -v epoch | grep -F 'START u0'", check=False)
-        up, wall = self.device.clocks()
-        asks, homes = timed(asks, rows, [(round(float(at) * 1000 - wall + up), "cat=[android.intent.category.HOME]" in what)
+        booted = self.device.booted()
+        asks, homes = timed(asks, rows, [(round(float(at) * 1000 - booted), "cat=[android.intent.category.HOME]" in what)
                                          for at, what in re.findall(r"^ *(\d+\.\d+) (.*)", said, re.M)])
         seen, covers = fronts(timeline.log, self.device.screens()), timeline.covers(WHOLE, timeline.start, timeline.last, 10)
         opened = [ask for ask in asks if ask[1] not in ("video", "close")]
@@ -429,7 +431,7 @@ def play(switcher, args):
                   json.dumps(result | {"broke_off": gone}), flush=True)
             number += 1
     status, why = verdict(on, off, 0 if args.blocks else args.switches)
-    return {"build": args.build, "commit": args.commit, "image": args.image, "block_mode": "allow" if args.allow else "block",
+    return {"build": args.build, "source": args.source, "commit": args.commit, "image": args.image, "block_mode": "allow" if args.allow else "block",
             "seed": args.seed, "job": args.job, "status": status, "why": why, "on": on, "off": off, "broke_off": broken,
             "minutes": round((time.monotonic() - began) / 60)}
 
@@ -446,22 +448,33 @@ def cells(on, off, broken):
 
 
 def total(folder, wanted):
-    """All jobs as a Markdown table, with their sum, and then each fault."""
+    """All jobs as a Markdown table, with their sum, and then each fault. They can come from several rounds."""
     jobs = sorted((json.loads(path.read_text()) for path in folder.rglob("switches-*.json")),
-                  key=lambda job: (job["image"], job["job"]))
+                  key=lambda job: (job["image"], job["seed"], job["job"]))
+    builds = {(job["build"], job["source"]) for job in jobs}
+    if len(builds) != 1:
+        sys.exit(f"Only jobs of one and the same build add up, not of {sorted(builds)}")
+    twice = [played for played, times in Counter((job["seed"], job["job"]) for job in jobs).items() if times > 1]
+    if twice:
+        sys.exit(f"The same switches are there twice, by seed and job: {twice}")
     sums = nothing(), nothing()
-    row("API", "Job", "List", "Result", "Switches to something allowed", "Had time to come", "Emergency dialer",
+    for job in jobs:
+        # A job that can't find a fault adds nothing to the sum but the faults it found all the same.
+        works = job["on"]["blocked_app"]["hit"]
+        add(sums[0], job["on"] if works else nothing() | {"faults": job["on"]["faults"]})
+        add(sums[1], job["off"] if works else nothing())
+    status, why = verdict(*sums, wanted, "judged")
+    (build, source), = builds
+    rounds = sorted({job["seed"] for job in jobs})
+    print(f"**{tally(sums[0], 'judged')} switches to something allowed that had time to come, of {wanted} wanted, and "
+          f"{len(sums[0]['faults'])} faults: {status}.** Build {build} of source {source}, seeds {rounds}.\n")
+    row("API", "Seed/job", "List", "Result", "Switches to something allowed", "Had time to come", "Emergency dialer",
         "Had time to come", "Faults", "Faults with focus off", "Never came", "Never came with focus off",
         "Cover over home or Recents", "Blocked app was blocked", "Recordings that broke off")
     row(*["---"] * 15)
     for job in jobs:
-        row(job["image"], job["job"], job["block_mode"], "; ".join([job["status"], *job["why"]]),
+        row(job["image"], f"{job['seed']}/{job['job']}", job["block_mode"], "; ".join([job["status"], *job["why"]]),
             *cells(job["on"], job["off"], len(job["broke_off"])))
-        # A job that can't find a fault doesn't count towards the sum either.
-        if job["on"]["blocked_app"]["hit"]:
-            add(sums[0], job["on"])
-            add(sums[1], job["off"])
-    status, why = verdict(*sums, wanted)
     row("All", len(jobs), "both", "; ".join([status, *why]), *cells(*sums, sum(len(job["broke_off"]) for job in jobs)))
     for job in jobs:
         for fault in job["on"]["faults"]:
@@ -477,6 +490,7 @@ def main():
     parser.add_argument("--apk", type=Path)
     parser.add_argument("--build")
     parser.add_argument("--commit")
+    parser.add_argument("--source", help="What release.sh says of the code in the build. Only jobs with the same one add up")
     parser.add_argument("--image")
     parser.add_argument("--allow", action="store_true", help="Allow only the listed apps, instead of blocking them")
     parser.add_argument("--helpers", type=Path, help="Folder with the target and probe APKs")
@@ -484,7 +498,7 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--job", type=int, default=0)
     parser.add_argument("--switches", type=int, default=5_000,
-                        help="Go on until so many to something allowed are recorded in full")
+                        help="Go on until so many to something allowed are recorded in full. For a total, so many that had time to come")
     parser.add_argument("--minutes", type=int, default=240, help="Begin no block after this time")
     parser.add_argument("--off", type=int, default=8, help="How many blocks to play with focus off first")
     parser.add_argument("--first", type=int, default=0, help="The number of the first block")

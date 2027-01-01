@@ -3,7 +3,7 @@ name: Escape rig
 on:
   push:
     branches: [claude/determined-mendel-4hn1vy]
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', '.github/workflows/switches.yml']
   workflow_dispatch:
 
 permissions:
@@ -225,7 +225,7 @@ jobs:
           python3 -B escape/run.py --serial emulator-5554 \
             ${{ matrix.build != 'none' && format('--apk apks/{0}.apk', matrix.build) || '' }} \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
-            --before apks/old-release.apk \
+            --before apks/${{ startsWith(matrix.build, 'trace') && 'trace-' || '' }}old-release.apk \
             --group ${{ matrix.group }} --repeats ${{ matrix.repeats }} --controls-from ${{ strategy.job-index }} \
             --helpers apks/helpers --out results
       - name: Mark the trace

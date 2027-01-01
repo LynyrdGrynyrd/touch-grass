@@ -23,6 +23,9 @@ for build in "$@"; do
     case "$patch" in new | old) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
     [ "$patch" = "$build" ] && break
   done
+  # The same for the same code, whatever it is called and whenever it is built.
+  (cd "$tree" && find app/src/main domain/src/main gradle ./*.gradle.kts ./*/build.gradle.kts -type f ! -path ./settings.gradle.kts |
+    LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c 1-16) > "apks/$build-release.source"
   (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
   "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
     --out "apks/$build-release.apk" "$tree/app/build/outputs/apk/release/app-release-unsigned.apk"

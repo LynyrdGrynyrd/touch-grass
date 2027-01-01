@@ -165,7 +165,10 @@ jobs:
       fail-fast: false
       matrix:
         api: ['26', '29', '31', '34', '36', '37.0']
-        group: [emergency_button, emergency_after_block]
+        group: [emergency_button, emergency_after_block, dialogs popup website_stalled]
+        # On 31 a pop-up fills the screen with focus off too, and has no title bar.
+        exclude: [{api: '31', group: dialogs popup website_stalled}]
+        include: [{api: '31', group: dialogs website_stalled}]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -180,14 +183,13 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Try the routes
         run: |
-          # The other jobs count on a control that works, and on Android logging each HOME. One more go if the rig missed
-          # something, such as the button. What the build itself does wrong is a result, and stops nothing.
+          # The other jobs count on a rig that works. One more go if it missed something, such as a button. What the build
+          # itself does wrong is a result, and stops nothing.
           for turn in 1 2; do
-            if python3 -B escape/run.py --serial emulator-5554 --apk apks/c4-release.apk --build c4-release \
-                --commit "$(cat apks/c4-release.commit)" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
-                --repeats 3 --helpers apks/helpers --out "try/$turn" \
-                && ! grep '"status": "not_measured"' "try/$turn"/*.json && grep '"notes_home": true' "try/$turn"/*.json
-            then exit 0; fi
+            python3 -B escape/run.py --serial emulator-5554 --apk apks/c4-release.apk --build c4-release \
+              --commit "$(cat apks/c4-release.commit)" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
+              --repeats ${{ startsWith(matrix.group, 'dialogs') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
+            python3 -B escape/faults.py "try/$turn" && exit 0
           done
           exit 1
       - uses: actions/upload-artifact@v4

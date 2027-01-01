@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, film,
-                 may_read_windows, phone, reachable, telling, telltale, typed, unasked, verdict)
+from faults import faults
+from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
+                 changed, film, may_read_windows, phone, reachable, telling, telltale, typed, unasked, verdict)
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -642,6 +643,21 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([judge(100), judge(3)], ["escaped", "held"])
         # Nothing counts unless the old page stays and takes touches with focus off, and the address was entered.
         self.assertEqual([judge(100, longest_ms=900), judge(100, proof=False), judge(100, opened=False)], ["not_reproduced"] * 3)
+
+    def test_a_try_fails_by_faults_of_the_rig_only(self):
+        good = {"longest_ms": 9_000, "proof": True}
+        dialog = lambda **changes: good | {"dialog": {"hidden_ms": 0, "taken": True} | changes}
+        found = lambda control, status="escaped", note="", notes_home=True, route="popup": len(faults(
+            {"control": control, "status": status, "note": note, "notes_home": notes_home, "route": route}))
+        for status in "held", "escaped", "broke_allowed", "unclear", "not_reproduced":
+            self.assertEqual(found(good, status, notes_home=False), 0)
+        self.assertEqual([found(good | {"longest_ms": 2_999}), found(good | {"proof": False})], [1, 1])
+        self.assertEqual([found(dialog()), found(dialog(taken=False)), found(dialog(hidden_ms=501))], [0, 1, 1])
+        gone = {"longest_ms": 0, "proof": False}
+        self.assertEqual([found(gone | {"opened": opened}, route="website_stalled") for opened in (True, False)], [0, 1])
+        self.assertEqual([found({"reached": {}}), found({"reached": {}}, notes_home=False)], [0, 1])
+        self.assertEqual([found(None, "rig_error", "No crash dialog"), found(None, "not_measured", "No button"),
+                          found(None, "rig_error", UNBLOCKED)], [1, 1, 0])
 
     def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
         def popup(blocked, allowed):

@@ -69,6 +69,10 @@ LEAVE = [SERVICE, "activities", "left", "taps off", "sh input keyevent HOME", f"
          f"watch {TG} 2500", f"sh am start -n {ALLOWED}/{SCREEN}", "tapping 50,15", "taps on", f"watch {TG} 3000"]
 
 
+# Touch Grass's own doing, unlike every other error of the rig.
+UNBLOCKED = "With focus on, the first app opened wasn't blocked within 20 s"
+
+
 class RigError(Exception):
     status = "rig_error"
 
@@ -607,7 +611,7 @@ class TouchGrass:
             if waited > 20:
                 self.device.first_blocks.append(None)
                 self.explain(f"{name}-missed")
-                raise RigError("With focus on, the first app opened wasn't blocked within 20 s")
+                raise RigError(UNBLOCKED)
             time.sleep(0.3)
         self.device.first_blocks.append(round(time.monotonic() - began, 1))
         time.sleep(2)

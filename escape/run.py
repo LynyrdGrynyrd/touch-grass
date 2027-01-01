@@ -4,7 +4,7 @@
 import argparse
 import base64
 from collections import Counter, namedtuple
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -1023,6 +1023,11 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
 def incoming_call(locked):
     def play(rig, name):
         """A call comes in while a cover is up: as a pop-up, or with the phone locked on the whole screen."""
+        # Without a PIN Android 10 still wakes up unlocked after 2 s.
+        with pin(rig.device) if locked else nullcontext():
+            return answered(rig, name)
+
+    def answered(rig, name):
         device, spot = rig.device, f"answer, locked {locked}"
 
         def ring():
@@ -1045,7 +1050,8 @@ def incoming_call(locked):
                           and node.box[1] > device.size()[1] // 30]
                 rig.spots[spot] = way, WHOLE if locked else in_thousandths(device, around(window))
                 device.hang_up()
-                device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
+                if locked:
+                    unlock(device)
                 device.home()
                 time.sleep(2)
             way, box = rig.spots[spot]
@@ -1065,7 +1071,6 @@ def incoming_call(locked):
             timeline = during(device, name, 22_000, [], [], work, after=[])
         finally:
             device.hang_up()
-            device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
             device.home()
         rang, touched = (timeline.events("rig", event)[0] for event in ("rang", "touched"))
         if locked:

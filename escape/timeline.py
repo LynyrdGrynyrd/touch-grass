@@ -34,6 +34,7 @@ COVERED = 150       # Least share of the screen, in thousandths, that a cover ta
 BLACK = 3           # No channel of a black screen is above this. A cover fading to black has 2, 3.45 and 2.7 when LEFT of it is left.
 TELLING = 23        # Least difference from the cover's colour, of 255, for a colour to show how much of it is left. Black has that.
 FILLS_MS = 100      # A colour that fills the screen for this long is no passing stage of something else.
+WAKES_MS = 1_000    # A screen that was off shows a new picture within this time after the wake key. One that stayed on needn't.
 SAME = 3            # Two colours are the same up to this much of 255 in every channel.
 DOES = "sh ", "tapat", "tapicon", "recents", "takeback"  # How the steps of a script begin that do something to the phone.
 # The cells whose colours the probe keeps when a cover goes.
@@ -231,7 +232,8 @@ class Timeline:
                                 for at, points in (row.split(",") for row in rows[kind])] for kind in "KD")
         # What filled the screen with focus off is no cover. What filled it in this recording can become such a colour.
         self.others = [bytes.fromhex(row) for row in rows["O"]]
-        self.cells = self._fading(colours)
+        self.asleep = self._asleep()
+        self.cells = self._dark(self._fading(colours))
         self.cells_by_last = self._fading(colours, raw=True)
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
@@ -305,6 +307,28 @@ class Timeline:
         other.cells = self.cells_by_last
         return other
 
+    def _asleep(self):
+        """Each stretch from the last picture after the sleep key to the wake key. The screen is off then, and the recording just
+        keeps that picture."""
+        presses, stretches = [(at, step) for at, step in self.steps if step.endswith((" SLEEP", " WAKEUP"))], []
+        for (slept, key), (woke, wake) in zip(presses, presses[1:]):
+            if key.endswith(" SLEEP") and wake.endswith(" WAKEUP") and any(woke <= f.stamp <= woke + WAKES_MS for f in self.frames):
+                stretches.append([max([slept, *(f.stamp for f in self.frames if slept < f.stamp < woke)]), woke])
+        return stretches
+
+    def _dark(self, cells):
+        """The cells without anything in them while the screen is off."""
+        for slept, woke in self.asleep:
+            shown = next(((cover, blocked) for at, cover, blocked in reversed(cells) if at <= woke), (0, 0))
+            cells = [*(cell for cell in cells if cell[0] < slept), (slept, 0, 0), (woke, *shown), *(cell for cell in cells if cell[0] > woke)]
+        return cells
+
+    def _awake(self, spans):
+        """The stretches without the time in which the screen is off."""
+        for slept, woke in self.asleep:
+            spans = [part for start, end in spans for part in ([start, min(end, slept)], [max(start, woke), end]) if part[0] < part[1]]
+        return spans
+
     def _fading(self, colours, raw=False):
         """The cells again, with the cover still where it was until less than LEFT of it is left there."""
         cells, kept = list(self.solid), []
@@ -337,7 +361,7 @@ class Timeline:
                 # A picture without colours is the same as the last one only while the route records them.
                 later = (stamp for stamp in frames[bisect_left(frames, at + 1):] if not self.keeps_colours(stamp, stamp))
                 spans.append(([at, min(after, next(later, after))], on_allowed(row)))
-        return joined([span for span, _ in spans]), joined([span for span, allowed in spans if allowed])
+        return tuple(self._awake(joined(spans)) for spans in ([span for span, _ in spans], [span for span, allowed in spans if allowed]))
 
     def keeps_colours(self, start, end):
         """Whether this stretch has the colours of every picture, and not only of those right after a cover."""
@@ -823,8 +847,8 @@ class Timeline:
                    and any(map(covering, row))) for at, row in self.drawn]
         # Where the recording doesn't keep the colours, a picture of them holds only until the next change.
         holds = lambda at: next((changed for changed, *_ in self.cells if changed > at and not self.keeps_colours(at, changed)), self.last)
-        return joined(merged(plain + clipped([[at, min(after, holds(at))] for (at, hides), (after, _) in
-                                              zip(worded, [*worded[1:], (self.last, 0)]) if hides], start, end)))
+        worded = [[at, min(after, holds(at))] for (at, hides), (after, _) in zip(worded, [*worded[1:], (self.last, 0)]) if hides]
+        return joined(merged(plain + clipped(self._awake(worded), start, end)))
 
     def lies_over(self, box, start, end):
         """Each stretch in which something of Touch Grass, its cover or its card after a block, lay over a tenth of a box or more."""

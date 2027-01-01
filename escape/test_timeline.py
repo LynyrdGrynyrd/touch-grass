@@ -254,6 +254,31 @@ class TimelineTest(unittest.TestCase):
                        f"{APP} resume 900\n{APP} pip 3700\n{APP} unpip 3800")
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1, "pip": control.stays(APP)[2][1]}, "own", 600), 100)
 
+    def test_a_picture_that_stays_while_the_screen_is_off_hides_nothing(self):
+        full, nothing, frame = "f" * 288, "0" * 288, ",0,1,0,-1,0,0,0\n"
+
+        def hides(pictures=(1_170, 1_580, 2_640), keys=("SLEEP", "WAKEUP")):
+            """As recorded on Android 17: a cover, the sleep key at 1000, both apps gone at 2140 and the wake key at 2570."""
+            run = Timeline(f"X 0 mark\nX 1000 sh input keyevent {keys[0]}\nX 2570 sh input keyevent {keys[1]}\nX 9000 left\n"
+                           f"M 100,{full},{nothing}\nM 2640,{nothing},{nothing}\n" + "".join(f"F {at}{frame}" for at in pictures),
+                           f"{APP} resume 90\n{APP} stop 2140")
+            return tuple(tried.hidden(APP, {"whole": (1 << 1152) - 1}, "own") for tried in (run, run.raw()))
+
+        # Without the screen's black picture after the wake key it may have stayed on, and other keys don't turn it off.
+        self.assertEqual(hides(), (70, 500))
+        self.assertEqual(hides(pictures=(1_170, 1_580, 3_600)), (500, 500))
+        for keys in ("HOME", "BACK"), ("WAKEUP", "WAKEUP"), ("SLEEP", "HOME"):
+            self.assertEqual(hides(keys=keys), (500, 500))
+        # As long as pictures come, the cover was in sight.
+        self.assertEqual(hides(pictures=(1_170, 1_580, 2_540, 2_640)), (400, 500))
+
+        # The same for the card and for the words of a cover, whose colours the recording has.
+        looks = "0d1712" * 8 + "1b3024" * 64, "".join("1b3024" if at // 6 < 2 and 0 < at % 6 < 5 else "14ff14" for at in range(72))
+        for look, colour in zip(looks, ("ours", "card")):
+            run = Timeline("X 0 mark\nX 0 colours 8000\nX 1000 sh input keyevent SLEEP\nX 2570 sh input keyevent WAKEUP\nX 9000 left\n"
+                           + f"D 100,{look}\nD 2640,{'000000' * 72}\n" + "".join(f"F {at}{frame}" for at in (100, 1_580, 2_640)))
+            self.assertEqual(run.lies_over((0, 0, 1000, 1000), 0, 9_000), [[100, 1_580], [2_570, 2_640]], colour)
+
     def test_a_cover_stays_until_less_than_15_percent_of_it_is_left(self):
         night, full, nothing = (0x0D, 0x17, 0x12), "f" * 288, "0" * 288
 

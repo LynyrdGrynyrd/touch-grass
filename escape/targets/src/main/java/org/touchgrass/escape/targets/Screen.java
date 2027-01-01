@@ -26,10 +26,13 @@ public class Screen extends Activity {
     /** Keep the main thread busy for so many ms after the first picture, once or for as long as it is open. */
     private int hang;
     private boolean again;
+    /** The one that someone opened last, for Ring. */
+    static Screen open;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        open = this;
         fill = new Fill(this);
         fill.still = getIntent().getBooleanExtra("still", false);
         setContentView(fill);
@@ -129,6 +132,12 @@ public class Screen extends Activity {
     protected void onPause() {
         super.onPause();
         log("pause");
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (open == this) open = null;
     }
 
     @Override

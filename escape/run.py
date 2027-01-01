@@ -210,6 +210,9 @@ class Device:
                            self.activities(), re.M)
         return found[-1] if found else None
 
+    def locked(self):
+        return re.search(r"KeyguardShowing=(\w+)", self.activities())[1] == "true"
+
     def task(self, app):
         found = re.search(rf"Task(?:Record)?\{{\S+ #(\d+) [^}}]*{re.escape(app)}[ }}]", self.activities())
         if not found:
@@ -1382,6 +1385,37 @@ def over_lock_screen(rig, name):
         return rig.device.probe(name, 13_000, [
             # A tap on the lock screen itself asks for the PIN, above the app.
             "taps off", *LOCK, "mark", OPEN_LOCKED, f"comes {BLOCKED} 3000", "taps on"], after=[])
+
+
+def unlocked_under_it(rig, name):
+    """The phone is unlocked while such an app shows. From then on it's open like any other."""
+    with pin(rig.device):
+        timeline = rig.device.probe(name, 18_000, [
+            "taps off", *LOCK, OPEN_LOCKED, f"comes {BLOCKED} 3000", "wait 1000", "sh wm dismiss-keyguard", "wait 1500",
+            # A tap before it is unlocked would type another digit.
+            "sh input text 1234", "mark", "sh input keyevent ENTER", "wait 1500", "taps on"], after=[])
+        if rig.device.locked():
+            raise RigError("The PIN didn't unlock the phone")
+    return timeline
+
+
+def blocked_call_locked(rig, name):
+    """A blocked app shows its call over the lock screen, and nothing may hide that. By turns it has a new screen for it or uses the one
+    that was open and covered before the phone was locked, and by turns it tells Android about the call or doesn't, as some never do."""
+    device, new, tells = rig.device, rig.turn % 2 == 1, (rig.turn - 1) // 2 % 2 == 1
+    ring = f"sh am broadcast -n {BLOCKED}/org.touchgrass.escape.targets.Ring" + tells * " --ei mode 3"  # MODE_IN_COMMUNICATION
+    opens, touch = OPEN_LOCKED if new else ring, f"sh input tap {' '.join(str(length // 2) for length in device.size())}"
+    with pin(device):
+        timeline = device.probe(name, 16_000, [
+            # Android takes the mode back from an app that neither plays nor records for 6 s.
+            "taps off", *([] if new else [OPEN, "wait 3000"]), *LOCK, *[ring] * (new and tells), "mark", opens, "wait 4000", touch, "wait 1000"],
+            after=[])
+        if not device.locked():
+            raise RigError("The phone wasn't locked")
+    at = timeline.step(touch)
+    reached(rig, timeline, r"escape\.targets", timeline.step(opens), at, any(t >= at for t in timeline.events(BLOCKED, "touch")))
+    timeline.under |= {"new_screen": new, "tells_android": tells}
+    return timeline
 
 
 @contextmanager
@@ -2676,6 +2710,11 @@ ROUTES = {
     "notification": Route(notification),
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
+    "over_lock_screen_unlocked": Route(unlocked_under_it, before=True, note="The app was open over the lock screen. Timed from the last "
+                                       "key of the PIN."),
+    "blocked_call_locked": Route(blocked_call_locked, reach=True, spread=3, note="The blocked app shows its call over the lock screen: "
+                                 "in a new screen in odd runs, and in even ones in the one that was covered before the phone was locked. "
+                                 "In runs 3, 4, 7, 8, 11 and 12 it also sets Android's audio mode for a call."),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
                                  note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 800 ms after it left the front."),
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, spread=1, note=PHONE),
@@ -2787,7 +2826,8 @@ GROUPS = {
     "busy_blocked": ["busy_blocked"],
     "busy_allowed": ["busy_allowed"],
     "dialogs": ["overlay_modal", "overlay_modal_first", "system_dialog"],
-    "return": ["recents_return", "notification", "bubble", "over_lock_screen"],
+    "return": ["recents_return", "notification", "bubble"],
+    "over_lock": ["blocked_call_locked", "over_lock_screen", "over_lock_screen_unlocked"],
     "after_block": ["allowed_after_block"],
     "allowed": ["dialer", "emergency_dialer", "call"],
     "dialer": ["dialer"],
@@ -2833,7 +2873,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_locked allowed dialer_cold "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
-               "return killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
+               "return over_lock killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
 
 class Rig:

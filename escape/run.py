@@ -2103,9 +2103,9 @@ def power_menu_behind(blocked_first):
     return play
 
 
-def shade(beside, way):
+def shade(beside, way, after=(0,)):
     def play(rig, name):
-        """The shade pulled down over the blocked app, closed, and pulled down again at once.
+        """The shade pulled down over the blocked app, closed, and pulled down again at once or after one of these times.
 
         Then touches where the app is, of which the first closes the shade, and one on something in the shade itself. On
         Android 8 and 10 a pull right after a touch often does nothing, so the last one waits."""
@@ -2131,10 +2131,13 @@ def shade(beside, way):
         nothing = isinstance(item, RigError)
         touch = "wait 0" if nothing else "sh input tap {} {}".format(*item)
         opening = halves(device, False)[0] if beside else [OPEN]
+        pause = after[(rig.turn - 1) % len(after)]
         try:
             timeline = device.probe(name, 32_000, [
                 "taps off", "wait 500", "mark", *opening, "wait 3000",
-                pull, "wait 3000", "sh cmd statusbar collapse", pull, "wait 3000", "taps on", "wait 4000", "taps off",
+                pull, "wait 3000", "sh cmd statusbar collapse", *([f"wait {pause}"] if pause else []),
+                "colours 11000",  # Until the end. In half of the screen a cover is mostly words.
+                pull, "wait 3000", "taps on", "wait 4000", "taps off",
                 "wait 500", pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
         finally:
             device.sh(f"am force-stop {OTHER}")
@@ -2142,14 +2145,14 @@ def shade(beside, way):
         # From when the command was through, to the next step. The shade slides in for some of that time.
         pulls = [(after[0], end[0]) for (_, step), after, end in
                  zip(timeline.steps, timeline.steps[1:], timeline.steps[2:]) if step == pull]
-        # Android ignores a pull for the quick settings right after closing them, and then a cover belongs there.
-        open_for = [timeline.lost_focus(BLOCKED, *each) for each in pulls]
-        if open_for[0] is None:
+        if timeline.lost_focus(BLOCKED, *pulls[0]) is None:
             raise RigError("The shade never opened")
-        controls = rig.spots.setdefault(("behind the shade", beside, way), [])
+        controls = rig.spots.setdefault(("behind the shade", beside, way, pause), [])
         if not rig.focused:
             controls.append(timeline.behind_shade(BLOCKED, box, before, pulls))
         hidden, from_pull = timeline.over_shade(BLOCKED, box, pulls, controls)
+        # Android ignores a pull for the quick settings right after closing them, and then a cover belongs there.
+        open_for = timeline.shade_open(BLOCKED, pulls, controls)
         touched = timeline.step(touch)
         came = (any(at > touched for at in timeline.events(OTHER, "resume")) if way == "notifications" else
                 any(event == "resume" and touched < at < timeline.end and re.search("(?i)settings", screen)
@@ -3105,6 +3108,8 @@ ROUTES = {
     "shade_full": Route(shade(False, "settings"), spread=1, note=SHADE),
     "shade_split": Route(shade(True, "notifications"), proof="windowed", opened="windowed", spread=1, note=SHADE),
     "shade_split_full": Route(shade(True, "settings"), proof="windowed", opened="windowed", spread=1, note=SHADE),
+    "shade_later": Route(shade(False, "notifications", (300, 450, 600)), spread=1, note="The shade is closed and then opened again "
+                         "300, 450 or 600 ms later, by turns, which a person can do too. The rest is as in `shade`."),
     "emergency_button": Route(emergency_button(False), reach=True, spread=1, note=BUTTON),
     "emergency_button_after_cover": Route(emergency_button(True), reach=True, spread=1, note=BUTTON),
     "emergency_dialer_over_app": Route(emergency_dialer_over_app, reach=True, spread=1),
@@ -3216,6 +3221,7 @@ GROUPS = {
     "power_menu_bottom": ["power_menu_bottom"],
     "power_menu_behind": ["power_menu_behind", "power_menu_bottom_behind"],
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
+    "shade_later": ["shade_later"],
     "call": ["incoming_call"],
     "call_vibrate": ["incoming_call_vibrate"],
     "call_turns": ["call_turns"],
@@ -3255,8 +3261,8 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen recover busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled website_tabs words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_alone power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
-               "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
+    "every_2": "split shade shade_later power_menu power_menu_alone power_menu_bottom power_menu_behind recents_live call call_vibrate "
+               "call_after_block call_locked allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
                "emergency_at_home allowed_at_home allowed_cold split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
                "hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
@@ -3984,7 +3990,7 @@ def verdict(route, control, runs):
         status = "still_heard"
     elif route.hushed and control["played_ms"] <= HEARD_MS:
         status = "not_reproduced"
-    elif unproven:
+    elif unproven and dialog is not False:
         status = "not_reproduced"
     elif "leaving" in control and not all(any(map(from_a_cover, run["leaving"])) for run in runs):
         status = "not_reproduced"  # Nobody left a cover.

@@ -89,7 +89,7 @@ class TimelineTest(unittest.TestCase):
         def seen(*pictures):
             return Timeline("X 0 mark\nX 9500 left\n" + "\n".join(f"M {at},{cover},{app}" for at, cover, app in pictures), log)
         off = lambda place, gone: seen((0, none, place), (gone, none, none), (5_100, none, place)).behind_shade(APP, box, 900, pulls)
-        self.assertEqual(off(whole, 1_400), (int(whole, 16), 0, [400, None]))
+        self.assertEqual(off(whole, 1_400), (int(whole, 16), 0, [400, None], [False, False]))
         over = lambda cover, until, *controls: seen((0, cover, none), (until, none, none), (5_100, cover, none)).over_shade(
             APP, box, pulls, controls)
         # The earliest control says when, and what it is from the pull on is kept.
@@ -99,6 +99,44 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(over(whole, 1_700, off(top, 1_600)), (700, 700))
         self.assertEqual(over(bottom, 1_700, off(top, 1_600)), (700, 700))
         self.assertEqual(over(top, 1_700, off(top, 1_600)), (100, 700))
+
+    def test_a_shade_over_an_app_that_keeps_the_focus_is_open(self):
+        """An update of Android 17 gives the app the focus back although the second pull opened the shade."""
+        none, whole, half = "0" * 288, "f" * 288, "f" * 144 + "0" * 144
+        box, pulls = (0, 0, 1000, 1000), [(1_000, 5_000), (6_000, 9_000)]
+
+        def seen(*pictures, focus=(5_200,)):
+            return Timeline("X 0 mark\nX 9500 left\n" + "\n".join(f"M {at},{cover},{app}" for at, cover, app in pictures),
+                            "\n".join([f"{APP} focus 500", f"{APP} unfocus 1100", *(f"{APP} focus {at}" for at in focus)]))
+        open_ = seen((0, none, whole), (1_400, none, none)).behind_shade(APP, box, 900, pulls)
+        shut = seen((0, none, whole), (1_400, none, none), (5_100, none, whole)).behind_shade(APP, box, 900, pulls)
+        lost = seen((0, none, whole), (1_400, none, none), focus=()).behind_shade(APP, box, 900, pulls)
+        late = seen((0, none, whole), (1_400, none, none), (5_100, none, whole), (6_300, none, none)).behind_shade(APP, box, 900, pulls)
+        self.assertEqual([each[2:] for each in (open_, late, shut, lost)], [
+            ([400, 0], [False, True]), ([400, 300], [False, True]), ([400, None], [False, False]), ([400, 0], [False, False])])
+        on = seen((0, whole, none), (1_200, none, none), (6_300, whole, none), (9_400, none, none))
+        self.assertEqual(on.over_shade(APP, box, pulls, [open_, open_]), (2_700, 2_700))
+        self.assertEqual(on.shade_open(APP, pulls, [open_, open_]), [(1_000, 5_000), (6_000, 9_000)])
+        # If Android ever ignored this pull with focus off, or took the focus away as it should, this one may have been ignored too.
+        for other in shut, lost:
+            self.assertEqual(on.over_shade(APP, box, pulls, [open_, other]), (0, 200))
+        # A shade that lets the app show through still takes most of it away.
+        thin = seen((0, none, whole), (1_400, none, half)).behind_shade(APP, box, 900, pulls)
+        self.assertEqual(thin[2:], ([400, 0], [False, True]))
+
+    def test_a_shade_out_of_reach_breaks_a_row_whose_escape_was_not_reproduced(self):
+        """With focus off the app can only be used for 2 s, because the shade then stays open over it."""
+        weak, strong = (run(*[900] * part).blocked(APP) for part in (20, 100))
+        found = lambda control, taken: verdict(ROUTES["shade_full"], *(
+            each | {"hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+                    "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "taken": took},
+                    "shade_start": {"hidden_from_pull_ms": 0, "controls": 3}} for each, took in ((control, True),)),
+            [run(0, 0).blocked(APP) | {"hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0,
+             "load": [0, 0], "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "taken": taken},
+             "shade_start": {"hidden_from_pull_ms": 0, "controls": 3}}])["status"]
+        self.assertLess(weak["longest_ms"], 3_000)
+        self.assertEqual([found(weak, True), found(weak, False), found(strong, False)],
+                         ["not_reproduced", "broke_allowed", "broke_allowed"])
 
     def test_a_shade_row_that_only_holds_by_the_later_start_takes_three_controls(self):
         def made(shares, hid, from_pull, controls):

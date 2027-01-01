@@ -880,12 +880,21 @@ class Timeline:
 
     def behind_shade(self, app, box, before, pulls):
         """With focus off: the cells the app had before the shade came down over it, those that show it through the open shade, and
-        for each pull how long it was still seen elsewhere in this box. None for a pull that Android ignored."""
-        through, gone = self.seen_at(pulls[0][1]), []
+        for each pull how long it was still seen elsewhere in this box. None for a pull that Android ignored. Last, for each pull
+        whether the app kept the focus although the shade lay over it at the end, as on an update of Android 17."""
+        whole, through, gone, kept = self.seen_at(before), self.seen_at(pulls[0][1]), [], []
         for start, end in pulls:
             seen = self._fills([(at, blocked & ~through) for at, _, blocked in self.cells], box, start, end, 10)
-            gone.append(self.lost_focus(app, start, end) and (seen[0][1] - start if seen and seen[0][0] == start else 0))
-        return self.seen_at(before), through, gone
+            lost = self.lost_focus(app, start, end)
+            kept.append(not lost and (self.seen_at(end) & whole).bit_count() < (1 - LEFT) * whole.bit_count())
+            gone.append((seen[0][1] - start if seen and seen[0][0] == start else 0) if lost or kept[-1] else None)
+        return whole, through, gone, kept
+
+    def shade_open(self, app, pulls, controls):
+        """For each pull from when to when the shade was open, or None if Android ignored it. The picture decides if the app kept
+        the focus. With focus on a cover hides what that shows, so every control has to show it."""
+        return [self.lost_focus(app, *pull) or (pull if all(kept) else None)
+                for pull, *kept in zip(pulls, *(kept for *_, kept in controls))]
 
     def over_shade(self, app, box, pulls, controls):
         """The longest time a cover hid this box of the open shade: as it counts, and all of it from the pull on.
@@ -893,8 +902,8 @@ class Timeline:
         Until the app is gone there with focus off, a cover in its place hides nothing. The earliest control says when that is."""
         place, through = (reduce(and_, cells) for cells in list(zip(*controls))[:2])
         hid, whole = [], []
-        for (start, end), *gone in zip(pulls, *(gone for *_, gone in controls)):
-            if (shade := self.lost_focus(app, start, end)) is None:
+        for (start, _), shade, *gone in zip(pulls, self.shade_open(app, pulls, controls), *(gone for *_, gone, _ in controls)):
+            if shade is None:
                 continue
             slid = min(shade[1], start + min((ms for ms in gone if ms is not None), default=0))
             whole += self.covers(box, *shade, 10, through)

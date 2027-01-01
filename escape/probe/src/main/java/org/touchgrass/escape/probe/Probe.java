@@ -552,7 +552,7 @@ public final class Probe extends Instrumentation {
                 }
                 case "taps": tapping = rest.equals("on"); break;
                 case "colours":
-                    drawing = SystemClock.elapsedRealtime() + Long.parseLong(rest);
+                    drawing = Math.max(drawing, SystemClock.elapsedRealtime() + Long.parseLong(rest));
                     // What shows now stays until the next picture comes.
                     if (!drawn.isEmpty()) write("D " + SystemClock.elapsedRealtime() + ',' + drawn);
                     break;

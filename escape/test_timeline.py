@@ -13,7 +13,7 @@ from unittest.mock import patch
 import calls
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
+from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
                  answer_button, astray, button, came_up, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
                  popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS)
@@ -42,6 +42,9 @@ def called(after, cover=0):
 
 
 class TimelineTest(unittest.TestCase):
+    def test_every_route_gets_recorded_once(self):
+        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed"})
+
     def test_bounds_run_from_known_shown_to_known_gone(self):
         result = run(0, 900, 900, 900, 0, 0).blocked(APP)
         self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (100, 150 + 17 + 17))
@@ -109,6 +112,9 @@ class TimelineTest(unittest.TestCase):
         result = run(0, *[900] * 14, 0, 0, still=True).blocked(APP)
         self.assertEqual(result["longest_ms"], 0)
         self.assertEqual(result["with_still_ms"], 700 + 17 + 17)
+
+    def test_the_picture_of_an_app_that_hangs_is_use(self):
+        self.assertEqual(run(*[900] * 41, 0, 0, still=True, log=f"{APP} hang 1020").blocked(APP)["longest_ms"], 2_000)
 
     def test_an_app_still_showing_at_the_end_counts_to_the_end(self):
         self.assertEqual(run(0, 900, 900, extra="T 1300,9,500,500").blocked(APP)["longest_ms"], 250)

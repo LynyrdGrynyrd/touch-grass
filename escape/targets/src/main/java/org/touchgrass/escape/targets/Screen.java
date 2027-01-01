@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.WindowManager;
 
 /** Shows the fill and logs how the system treats it. */
@@ -21,11 +22,15 @@ public class Screen extends Activity {
     private static boolean windowed;
     /** Ends the sound of an app that plays only while it is open. */
     private Runnable silence = () -> {};
+    private Fill fill;
+    /** Keep the main thread busy for so many ms after the first picture, once or for as long as it is open. */
+    private int hang;
+    private boolean again;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Fill fill = new Fill(this);
+        fill = new Fill(this);
         fill.still = getIntent().getBooleanExtra("still", false);
         setContentView(fill);
         apply(getIntent());
@@ -57,7 +62,19 @@ public class Screen extends Activity {
         }, intent.getIntExtra("soundafter", 0));
         if (intent.getBooleanExtra("dialogs", false)) flicker(new AlertDialog.Builder(this)
                 .setMessage("Escape").setCancelable(false).create());
+        hang = intent.getIntExtra("hang", 0);
+        again = intent.getBooleanExtra("again", false);
+        fill.hangs = hang > 0;
         if (intent.getBooleanExtra("ask", false)) requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+    }
+
+    /** As an app does that is loading. */
+    private void hang() {
+        if (left) return;
+        log("hang");
+        SystemClock.sleep(hang);
+        log("unhang");
+        if (again) fill.postDelayed(this::hang, 100);
     }
 
     /** Open and close a dialog for as long as the app lives. */
@@ -118,6 +135,7 @@ public class Screen extends Activity {
     protected void onStart() {
         super.onStart();
         left = false;
+        if (hang > 0) fill.drawn = this::hang;
     }
 
     @Override

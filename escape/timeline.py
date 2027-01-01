@@ -204,6 +204,7 @@ class Timeline:
         self.happened = True  # Whether what the route needed besides the blocked app was there.
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = logged(log)
+        self.hangs = any(event == "hang" for _, event, _ in self.log)  # It stands still itself then, and not just a picture of it.
         self.under = {}  # What a route found out about other windows by itself.
         self.covers_from = 0  # A route can say that what a cover hid until then doesn't count.
         self.nothing = 0  # The cells in which a route found nothing but the wallpaper with focus off.
@@ -242,7 +243,7 @@ class Timeline:
                 groups[-1].append(index)
             else:
                 groups.append([index])
-        if not still:
+        if not still and not self.hangs:
             groups = [part for group in groups for part in self._moving(group)]
         lower, upper = [], []
         for group in groups:

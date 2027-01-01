@@ -103,6 +103,7 @@ class Device:
         self.adb = [str(Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"), "-s", serial]
         self.out = out
         self.clips = False
+        self.traced = False
         self.sites = None
         self.restarts = 0
         self.others = set()  # The colours that filled the screen with focus off.
@@ -515,8 +516,10 @@ class Device:
         if not keep_log:
             self.sh("logcat -c", check=False)
         self.sh(f"run-as {PROBE} rm -f files/evidence.txt files/missing.txt files/windows.txt")
+        # Whoever replays a trace has to know what was really in sight, such as a call.
+        seen = [f"colours {ms + LEAVE_MS}"] if self.traced else []
         code, then, evidence, missing = (base64.b64encode("\n".join(steps).encode()).decode()
-                                         for steps in ([SERVICE, *script], after, self.evidence, MISSING))
+                                         for steps in ([SERVICE, *seen, *script], after, self.evidence, MISSING))
         extra = (f"-e evidence {evidence} " if evidence else "") + (f"-e focusends {focus_ends} " if focus_ends else "")
         process = self.sh(f"pidof {TG}", check=False)
         if self.clips:
@@ -742,6 +745,14 @@ def words(usage_access):
         timeline.under = {"plain_ms": plain, "plain_until": "HOME" if ended == "gone" and homes else ended, "homes": homes}
         return timeline
     return play
+
+
+def hanging(again):
+    """A blocked app that keeps its own main thread busy right after its first picture, opened fresh and once more from the home
+    screen. What draws in its window or asks it something may have to wait for it."""
+    opens = f"sh am start --ei hang 2000 --ez again {str(again).lower()} -n {BLOCKED}/{SCREEN}"
+    return lambda rig, name: rig.device.probe(name, 20_000, [
+        "wait 500", "mark", opens, "seen 3000", "wait 6000", HOME, "wait 1500", opens])
 
 
 def quick_reopen(rig, name):
@@ -2421,6 +2432,8 @@ BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main th
 HIDDEN_BAR = "Focus starts with Chrome's address bar scrolled away. Timed from the planned start, or from when Chrome comes back."
 SWIPE_OUT = ("Android's gesture from the edge leads out of a blocked site, by turns in 300 ms and over 3 s with a pause before "
              "letting go. The time under the cover counts from letting go, and the first tap comes 500 ms after that.")
+HANGS = ("The app's main thread is busy for 2 s{} right after its first picture. That picture stands still, which counts here, and "
+         "touches count from when they were made, not from when the app got to them.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. Then the place of the app is touched for 4 s, which "
@@ -2430,6 +2443,8 @@ ROUTES = {
     "words": Route(words(True), touch=False),
     "words_without_home": Route(words(False), touch=False, own_state=True, note="Touch Grass has no usage access."),
     "phone_changed": Route(phone_changed, touch=False, note="For the rig alone. The next route has to find the phone as it was."),
+    "app_hangs": Route(hanging(False), note=HANGS.format("")),
+    "app_keeps_hanging": Route(hanging(True), note=HANGS.format(", again and again with 100 ms in between,")),
     "quick_reopen": Route(quick_reopen),
     "reopen_from_home": Route(reopen_from_home),
     "home_from_cover": Route(home_from_cover("button"), touch=False),
@@ -2537,6 +2552,7 @@ GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "put_back": ["phone_changed", "cold_open"],
     "from_home": ["reopen_from_home"],
+    "hang": ["app_hangs", "app_keeps_hanging"],
     "home_from_cover": ["home_from_cover", "home_from_cover_gesture"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "split_taken_over": ["split_taken_over"],
@@ -2585,6 +2601,15 @@ GROUPS = {
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
 }
+# Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first.
+GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] for name, groups in {
+    "every_1": "shade reopen from_home hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover floating own_screen "
+               "busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back website_swipe_out website_stalled "
+               "words turned obscured",
+    "every_2": "split split_taken_over power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
+               "dialer_after_block emergency_after_block dialer_after_home after_block emergency_button "
+               "emergency_button_after_cover phone_dialogs dialogs return killed_then_over killed clock after_update "
+               "after_update_restart restart"}.items()}
 
 
 class Rig:
@@ -3241,6 +3266,7 @@ def main():
 
     device.dialogs = device.close_dialogs()
     rig.before = args.before
+    device.traced = args.build.startswith("trace")
     if args.clips:
         device.clips = rig.focused = True
         if attempt(rig.load):
@@ -3267,7 +3293,7 @@ def main():
                 continue
             outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
                 outcomes[key], [rig.repeat(key, n + 1) for n in range(args.repeats)]))
-            if not focused and ROUTES[key].spread and not isinstance(outcomes[key], RigError):
+            if not focused and ROUTES[key].spread and args.repeats > 1 and not isinstance(outcomes[key], RigError):
                 attempt(lambda: rig.spread(key, args.controls_from, args.repeats))
                 rig.turn = 1
         if focused and args.apk:

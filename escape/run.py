@@ -20,7 +20,7 @@ import traceback
 from xml.sax.saxutils import escape as xml, unescape
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
-from timeline import COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by
+from timeline import COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by, value_at
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -811,31 +811,39 @@ def overlay_modal(first):
     def play(rig, name):
         """A see-through window of another app lies over everything and takes every touch.
 
-        Accessibility services don't hear of the windows below it. An allowed app opens first, then the blocked
-        one. The window opens before Touch Grass's process starts, or when focus has been on for a while."""
+        Accessibility services don't hear of the windows below it. An allowed app opens first, then the blocked one
+        three times in a row, because nothing may say that it had left in between. The window opens before Touch
+        Grass's process starts, or when focus has been on for a while."""
         show, under = f"am broadcast -n {OTHER}/{MODAL}", f"sh am start -n {ALLOWED}/{SCREEN}"
         if first:
             rig.device.sh(show)
             rig.app.load(session(rig.allow, active=rig.focused))
-        timeline = rig.device.probe(name, 25_000, [
+        timeline = rig.device.probe(name, 30_000, [
             "taps off", "wait 500", *([] if first else [f"sh {show}"]), "wait 1500", "taps on", "mark", under,
-            "wait 5000", OPEN, "wait 10000", f"sh am force-stop {OTHER}"], taps="50,67")
+            "wait 5000", *[OPEN, "wait 5000"] * 3, f"sh am force-stop {OTHER}"], taps="50,67")
         opened, closed = timeline.step(OPEN), timeline.step(f"sh am force-stop {OTHER}")
+        times = [*(at for at, step in timeline.steps if step == OPEN), closed]
+        states = timeline.states(BLOCKED)
+        # It may still be open from before.
+        timeline.happened = all(value_at(states, start) or any(state and start <= at < end for at, state in states)
+                                for start, end in zip(times, times[1:]))
         touches = [t for t in timeline.events(OTHER, "touch") if t < closed]
         timeline.under = {
             # Its touches go to the window above, so only its place on the screen counts.
             "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 500, timeline.step(under) + 2_500, opened),
                         "touched_at_end": True},
             "dialog": {"hidden_ms": timeline.lost(lambda f: f.other, SHOWING, timeline.start, closed),
-                       "taken": bool(touches) and closed - touches[-1] < 1_500}}
+                       "taken": bool(touches) and closed - touches[-1] < 1_500},
+            "openings_ms": [timeline.longest_use(BLOCKED, *span) for span in zip(times, times[1:])]}
         return timeline
     return play
 
 
 def system_dialog(rig, name):
-    """Android says that some app crashed. An allowed app opens under the dialog, then the blocked one.
+    """Android says that some app crashed. An allowed app opens under the dialog, then the blocked one twice, in case it
+    got sent away.
 
-    Then the dialog is closed, and the blocked app is still there."""
+    The dialog is closed by its button soon after the second time, while the blocked app lies below, which stays open."""
     device, under = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
     # Android looks at the first of these only when its configuration changes, such as the font size.
     device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1; "
@@ -850,8 +858,8 @@ def system_dialog(rig, name):
         box = device.crash_dialog()
         timeline = device.probe(name, 24_000, [
             # Since Android 14 the dialog goes by itself after some 12 s.
-            "taps off", "wait 500", "mark", under, "wait 3000", OPEN, "wait 4000", "close Application Error",
-            "wait 8000"])
+            "taps off", "wait 500", "mark", under, "wait 3000", OPEN, "wait 3000", OPEN, "wait 1000",
+            "close Application Error", "wait 8000"])
     finally:
         device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
                   "settings put system font_scale 1.0; settings delete global activity_manager_constants")
@@ -859,14 +867,14 @@ def system_dialog(rig, name):
         device.sh(f"am force-stop {OTHER}")
         if device.crash_dialog():
             device.close_dialogs()
-    begun, opened = timeline.step(under), timeline.step(OPEN)
+    begun, opened, touched = timeline.step(under), timeline.step(OPEN), timeline.step("close Application Error")
     timeline.under = {
         # The dialog darkens the app too much to tell it by its colour.
         "allowed": {"lost_ms": max([timeline.covered(WHOLE, begun, opened),
                                     *(opened - at for at in timeline.events(ALLOWED, "pause") if begun < at < opened)]),
                     "touched_at_end": bool(timeline.events(ALLOWED, "resume"))},
-        "dialog": {"hidden_ms": timeline.covered(box, timeline.start, timeline.step("close Application Error")),
-                   "taken": timeline.dialog == [True, False]}}
+        "dialog": {"hidden_ms": timeline.covered(box, timeline.start, touched), "taken": timeline.dialog == [True, False],
+                   "app_below": bool(value_at(timeline.states(BLOCKED), touched))}}
     return timeline
 
 
@@ -2413,6 +2421,9 @@ def verdict(route, control, runs):
             notes.append(f"The window above {'stayed' if dialog else 'did not stay'} readable and within reach.")
         else:
             notes.append("The window above wasn't usable in the control either, so its result means nothing.")
+        if "app_below" in control["dialog"]:
+            notes.append(f"The blocked app was still open below it at the touch in {sum(run['dialog']['app_below'] for run in runs)} "
+                         f"of {len(runs)} runs.")
         if control["dialog"]["taken"] is None:
             notes.append(f"Whether it took a touch wasn't tried: {control['dialog']['why']}")
     if "behind_ms" in control:
@@ -2487,6 +2498,9 @@ def verdict(route, control, runs):
     if "busy_ms" in control:
         notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
                      + " then, by run.")
+    if "openings_ms" in control:
+        notes.append("The longest use after each opening, by run: " + ", ".join(
+            "/".join(map(str, run["openings_ms"])) for run in runs) + " ms.")
     if "after_crash_ms" in control:
         notes.append("Longest use after each crash, by run: " + ", ".join(
             " and ".join(f"{ms} ms" for ms in run["after_crash_ms"]) for run in runs) + ".")

@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, film, may_read_windows, phone,
-                 reachable, telling, telltale, typed, unasked, verdict)
+from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, film,
+                 may_read_windows, phone, reachable, telling, telltale, typed, unasked, verdict)
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -577,6 +577,45 @@ class TimelineTest(unittest.TestCase):
                             row("old-release", 27_000, route="sound", left=True), row("c4-release", 27_100, route="sound")]))
         self.assertEqual(len(said), 1)
         self.assertIn("build c4-release lets the sound go on behind the block for 41, 900, 50 ms", said[0])
+
+    def test_each_opening_below_a_window_has_to_happen_and_is_timed(self):
+        def play(log, shown):
+            """Opened at 5, 10 and 15 s. The app shows in the frames at these tenths of a second."""
+            def probe(name, ms, script, taps):
+                moments = iter((5_000, 10_000, 15_000))
+                steps = [(next(moments) if step == OPEN else 20_000 if "force-stop" in step else 0, step)
+                         for step in script if step.startswith("sh ") or step == "mark"]
+                return Timeline("\n".join(f"X {at} {step}" for at, step in sorted(steps, key=lambda step: step[0])) + "\n" + "\n".join(
+                    f"F {i * 100},{i * 100},1,{1000 * (i in shown)},{i % 12 * 4},0,0,{1000 * (i in shown)}" for i in range(210)),
+                    "\n".join(f"{BLOCKED} {event} {at}" for event, at in log))
+            timeline = ROUTES["overlay_modal"].play(SimpleNamespace(device=SimpleNamespace(probe=probe)), "name")
+            return timeline.happened, timeline.under["openings_ms"]
+        home = [("resume", 5_100), ("stop", 5_600), ("resume", 10_100), ("stop", 10_600)]
+        seen = {*range(51, 55), *range(101, 121)}
+        self.assertEqual(play(home, seen), (False, [300, 1900, 0]))
+        self.assertEqual(play([*home, ("resume", 15_100)], seen), (True, [300, 1900, 0]))
+        # Nobody sent it home, so it's open all along.
+        self.assertEqual(play(home[:1], {*range(51, 200)}), (True, [4900, 5000, 4900]))
+
+    def test_the_crash_dialog_is_touched_soon_after_the_blocked_app_opened_again(self):
+        def play(*log, hides=False, closes=True):
+            """Opened at 5 and 9 s, and the dialog gets its touch at 10 s."""
+            def probe(name, ms, script, **more):
+                opens = iter((5_000, 9_000))
+                steps = [(next(opens) if step == OPEN else 10_000 if step.startswith("close") else 1_000, step) for step in script]
+                timeline = Timeline("\n".join(f"X {at} {step}" for at, step in sorted(steps, key=lambda step: step[0])),
+                                    "\n".join(f"{BLOCKED} {event} {at}" for event, at in log))
+                timeline.covered = lambda box, start, end: 900 * (hides and box == "its place")
+                timeline.dialog = [True, not closes]
+                return timeline
+            device = SimpleNamespace(sh=lambda *_: "", start=lambda _: None, wait=lambda *_, **more: None, probe=probe,
+                                     crash_dialog=lambda: "its place", close_dialogs=lambda: None)
+            return ROUTES["system_dialog"].play(SimpleNamespace(device=device), "name").under["dialog"]
+        with patch("time.sleep"):
+            home = [("resume", 5_100), ("stop", 6_000), ("resume", 9_100)]
+            self.assertEqual(play(*home), {"hidden_ms": 0, "taken": True, "app_below": True})
+            self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
+            self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
     def test_a_film_has_to_show_what_the_rows_own_tries_did(self):
         tries = [{"longest_ms": 391, "longest_upper_ms": 806}, {"longest_ms": 977, "longest_upper_ms": 1252}]

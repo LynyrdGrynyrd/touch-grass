@@ -435,7 +435,11 @@ Known limits:
   10 seconds ahead. Without exact-alarm access it can come much later.
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
   up or take one down. Until it is free, an app that opens is neither covered nor sent Home,
-  and a focus session that starts then is not known yet.
+  and a focus session that starts then is not known yet. A cover over the whole screen then also lies
+  over calls, and over the dialog in which Android offers to close Touch Grass.
+- **While focus is on, Android isn't told when Touch Grass crashes.** Its own way is to show a dialog first and end our
+  process after that, up to 5 minutes later, with our cover over everything until then. So our process ends itself, and
+  Android starts the service again. No crash appears in the system's or the store's reports. The log has the stack trace.
 - **Up to Android 10 an update from a version that could not read the window list leaves it without one** until
   Android binds the accessibility service anew. Until then usage events find a blocked app and HOME closes it,
   as before the update, but not during a call. Split halves, pop-ups, picture-in-picture and

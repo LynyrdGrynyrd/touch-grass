@@ -66,6 +66,7 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowProcess
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowUsageStatsManager
@@ -299,6 +300,37 @@ class BlockerServiceTickTest {
         assertTrue(sentHome())
         assertTrue(covered())
         assertFalse("an ordinary overlay can interfere with accessibility", overlayShowing(service))
+    }
+
+    /** Android answers a crashed process only once its dialog is closed, up to 5 minutes later. Our cover lies over it. */
+    @Config(sdk = [26, 29, 34])
+    @Test fun `a crash ends the process before Android shows its dialog below the cover`() {
+        val own = Thread.getDefaultUncaughtExceptionHandler()
+        var dialogs = 0
+        Thread.setDefaultUncaughtExceptionHandler { _, _ -> dialogs++ }
+        fun killedByCrash(onMain: Boolean): Boolean {
+            ShadowProcess.clearKilledProcesses()
+            val crash = IllegalStateException("crash")
+            if (onMain) Thread.currentThread().run { uncaughtExceptionHandler?.uncaughtException(this, crash) }
+            else Thread { throw crash }.run { start(); join() }
+            return ShadowProcess.wasKilled(Process.myPid())
+        }
+        try {
+            windowsOf(blocked)
+            tick(service())
+            assertTrue(covered())
+            assertTrue(killedByCrash(onMain = true))
+            assertTrue(killedByCrash(onMain = false))
+            assertEquals(0, dialogs)
+
+            controller?.destroy()
+            controller = null
+            assertFalse(covered())
+            assertFalse("with nothing in the way Android hears of it", killedByCrash(onMain = false))
+            assertEquals(1, dialogs)
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(own)
+        }
     }
 
     @Test fun `without accessibility a blocked app gets the overlay instead`() {

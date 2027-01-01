@@ -82,8 +82,19 @@ class BlockerService : Service() {
     /** An [AudioManager.OnModeChangedListener], which Android has had since version 12. */
     private var ringing: Any? = null
 
+    private val androidsCrashHandler: Thread.UncaughtExceptionHandler? = Thread.getDefaultUncaughtExceptionHandler()
+
     override fun onCreate() {
         super.onCreate()
+        // Android's handler first waits up to 5 minutes for an answer to its dialog. Our cover would stay over that and
+        // over every app, calls included. When our process ends, its windows go and Android restarts the service.
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            try {
+                android.util.Log.e("BLOCKER_SERVICE", "Crashed", e)
+            } finally {
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+        }
         AppLogger.init(this)
         mutableIdle.value = false
         mutableRunning.value = true
@@ -733,6 +744,7 @@ class BlockerService : Service() {
         mutableIdle.value = true
 
         scheduleServiceRestart()
+        Thread.setDefaultUncaughtExceptionHandler(androidsCrashHandler)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

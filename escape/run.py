@@ -337,7 +337,7 @@ class Device:
     def life(self, processes):
         """What Android's log says about Touch Grass's process, as (uptime in ms, text): its starts and ends, what
         it was started for, and frames it drew late."""
-        said = self.sh("logcat -d -b main -b system -b events -v threadtime -v uptime | grep -E '"
+        said = self.sh("logcat -d -b main -b system -b events -v threadtime -v monotonic | grep -E '"
                        f"(Start proc|Killing|ANR in|Scheduling restart|am_(anr|crash|kill|proc_died|create_service|"
                        f"schedule_service_restart|process_|service_crashed|foreground_service_start)).*{TG}"
                        "|Choreographer: Skipped|Davey!'", check=False)

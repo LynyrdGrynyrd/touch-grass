@@ -1730,6 +1730,34 @@ class WindowEnforcerTest {
         assertTrue(cards.attached.isEmpty())
     }
 
+    /** One cover from outside hides all of them. One inside a window hides only that window. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `every window of a blocked app gets its own cover`() {
+        val popUp = Rect(50, 100, 350, 300)
+        for (id in listOf(1, 3, 11, 13)) opened(id, social)
+        opened(2, notes)
+        look(openWindow(3, popUp, focused = true), openWindow(1, screen))
+        assertEquals("on its way Home", setOf(1, 3), cards.inside())
+        look(openWindow(13, popUp, focused = true), openWindow(11, top), openWindow(2, bottom))
+        assertTrue("beside an allowed app: ${cards.inside()}", cards.inside().containsAll(setOf(11, 13)))
+        assertTrue(2 !in cards.inside())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `what a blocked app floats over its own window is covered from outside`() {
+        val head = Rect(320, 300, 400, 380)
+        opened(5, social)
+        look(system(5, head), openWindow(99, screen, layer = 0, focused = true))
+        assertEquals(head, covers().single().bounds())
+        opened(1, social)
+        opened(2, notes)
+        for (window in listOf(openWindow(1, screen, focused = true), openWindow(1, top, focused = true))) {
+            look(system(5, head), window, openWindow(2, bottom, layer = 0))
+            assertEquals(setOf(1), cards.inside())
+            assertEquals(head, covers().single().bounds())
+        }
+    }
+
     @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `of an app that the list leaves out only the last windows get a cover inside`() {
         opened(93, "example.overlay")

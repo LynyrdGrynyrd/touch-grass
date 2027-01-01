@@ -453,19 +453,21 @@ internal class WindowEnforcer(
         }
 
         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && apps.none { it.app == null } && (locked || !noApp)
-        // That can be see-through, and may lie over a call.
-        fun isFloated(window: Int) = windows.any { it.id == window && it.kind == ScreenWindow.Kind.SYSTEM }
-        // From Android 14 on an app is only covered inside its own window.
-        fun List<WindowPlan.Cover>.fromOutside() = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) this
-            else filter { it.host != null || isFloated(it.window) }
+        // From Android 14 on an app is covered inside its own windows, which hides nothing but them. So what it floats over
+        // them needs its cover as if they were not there.
+        fun fromOutside(stay: Set<Int> = stuck, of: List<ScreenWindow> = windows) = fullPlan(stay, of).let { all ->
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) all
+            else fullPlan(stay, of.filterNot { it.id in all.inside })
+        }.covers
         // The notification shade and the power menu can be see-through, and only they know where. A dialog has round
         // corners and a margin.
         val belowSystem = if (!coverBelow || callFirst) emptyList() else below.mapTo(hashSetOf(UNLISTED)) { it.id }
-            .let { ids -> fullPlan(stay = ids, of = windows.filter { it.id in ids }).covers }.fromOutside()
+            .let { ids -> fromOutside(stay = ids, of = windows.filter { it.id in ids }) }
         if (hidden) noAppSince = if (belowSystem.isEmpty()) null else noAppSince ?: now
         // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
-        val next = (if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) fullPlan().covers.filterNot { it.leaving }
-            else plan.covers).fromOutside()
+        val next = if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O ||
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) fromOutside().filterNot { it.leaving }
+            else plan.covers
         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
             sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
         val outside = cover()
@@ -473,14 +475,15 @@ internal class WindowEnforcer(
         // Not in this look: whoever started focus waits for it.
         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
         // An app that the list leaves out can be in any of the windows it has reported. Or it has not reported one yet.
-        val toCover = plan.covers.filter { it.host == null && !isFloated(it.window) }.groupBy({ it.app }) { cover ->
-            if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
-            else listOf(cover.window)
+        val toCover = plan.inside.entries.groupBy({ it.value }) { (window, app) ->
+            if (window == UNLISTED) owners.filterValues { it == app }.keys.toList().takeLast(CardCovers.MAX)
+            else listOf(window)
         }.mapValues { it.value.flatten() }
         val inside = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || cards?.show(
             blocked = toCover.flatMap { (app, windows) -> windows.map { it to app } }.toMap(),
             keep = { id ->
-                !isFloated(id) &&
+                // What an app floats can be see-through, and may lie over a call.
+                windows.none { it.id == id && it.kind == ScreenWindow.Kind.SYSTEM } &&
                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
             }
         ) == true && toCover.values.none { it.isEmpty() }

@@ -624,11 +624,15 @@ class WindowPlanTest {
             val windows = listOf(a, b, c).mapIndexed { i, (app, box) -> window(i, app, box, i) } + statusBar
             val plan = plan(*windows.toTypedArray())
             val inFront = points.groupBy { (x, y) -> windows.lastOrNull { it.at(x, y) } }
+            assertTrue("$windows", plan.inside.keys.all { windows[it].app in blockList.apps })
             for ((front, visible) in inFront) {
                 if (front == null) continue
                 val covered = visible.count { (x, y) -> plan.covers(x, y) }
                 when {
-                    front.app in blockList.apps -> assertEquals("$windows", visible.size, covered)
+                    front.app in blockList.apps -> {
+                        assertEquals("$windows", visible.size, covered)
+                        assertEquals("$windows", front.app, plan.inside[front.id])
+                    }
                     // The launcher and an app that is all but gone are covered on the way Home.
                     plan.home == null -> assertEquals("$windows", 0, covered)
                     front.kind == Kind.SYSTEM -> assertEquals("$windows", 0, covered)

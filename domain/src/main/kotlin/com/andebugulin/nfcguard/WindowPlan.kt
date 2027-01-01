@@ -74,7 +74,12 @@ data class WindowPlan(
     /** Picture-in-picture windows to close. */
     val dismiss: List<Int> = emptyList(),
     /** Every blocked app in view, the one in use first. */
-    val blocked: List<String> = emptyList()
+    val blocked: List<String> = emptyList(),
+    /**
+     * Every window of a blocked app in view, and whose it is. A cover inside a window hides only that one, so each needs
+     * its own. One of [covers] can stand for several.
+     */
+    val inside: Map<Int, String> = emptyMap()
 ) {
     data class Cover(
         val window: Int,
@@ -155,6 +160,7 @@ object WindowPlanner {
         val covers = mutableListOf<WindowPlan.Cover>()
         val dismiss = mutableListOf<Int>()
         val seen = mutableListOf<Pair<ScreenWindow, String>>()
+        val inside = mutableMapOf<Int, String>()
         var home: WindowPlan.Home? = null
 
         for ((display, unordered) in onScreen.groupBy { it.display }) {
@@ -182,6 +188,7 @@ object WindowPlanner {
 
                 val app = site?.app ?: requireNotNull(window.app)
                 seen += window to app
+                if (isBlocked && window.kind == ScreenWindow.Kind.APP) inside[window.id] = app
                 if (window.pip) dismiss += window.id
                 if (isBlocked && !window.pip && window.kind == ScreenWindow.Kind.APP && window.id !in stuck) {
                     leavable[window] = behindFloated
@@ -226,7 +233,7 @@ object WindowPlanner {
 
         val inUseFirst = seen.sortedWith(compareByDescending<Pair<ScreenWindow, String>> { it.first.focused }
             .thenByDescending { it.first.layer })
-        return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct())
+        return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct(), inside)
     }
 
     /** The notification shade, the power menu or the like fills the main display, so no cover may lie there. */

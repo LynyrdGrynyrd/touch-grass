@@ -118,6 +118,9 @@ public final class Probe extends Instrumentation {
 
     private volatile Look latest = new Look();
     private volatile boolean tapping = true;
+    /** The colours of the latest picture, and until when each new one is written down. */
+    private volatile String drawn = "";
+    private volatile long drawing;
     private volatile long blockedGoneAt;
     /** Where the blocked app last showed, in thousandths. */
     private volatile int aimX = -1, aimY;
@@ -371,6 +374,9 @@ public final class Probe extends Instrumentation {
             if (previous != null && look.uncovers(previous)) going = stamp + GOING_MS;
             String colours = Look.colours(pixels, stride, across, down), fills = Look.fills(colours);
             if (stamp <= going) write("K " + stamp + ',' + colours);
+            // The first picture is the home screen.
+            if (drawn.isEmpty() || stamp <= drawing && !colours.equals(drawn)) write("D " + stamp + ',' + colours);
+            drawn = colours;
             if (!fills.equals(filled)) write("U " + stamp + ',' + fills);
             filled = fills;
             previous = look;
@@ -534,6 +540,11 @@ public final class Probe extends Instrumentation {
                     break;
                 }
                 case "taps": tapping = rest.equals("on"); break;
+                case "colours":
+                    drawing = SystemClock.elapsedRealtime() + Long.parseLong(rest);
+                    // What shows now stays until the next picture comes.
+                    if (!drawn.isEmpty()) write("D " + SystemClock.elapsedRealtime() + ',' + drawn);
+                    break;
                 case "resumed": {
                     String[] app = rest.split(" ");
                     boolean open = app.length > 2;

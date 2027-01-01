@@ -20,8 +20,8 @@ import traceback
 from xml.sax.saxutils import escape as xml, unescape
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
-from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by,
-                      value_at)
+from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, logged, longest, merged,
+                      taken_by, value_at)
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -247,6 +247,8 @@ class Device:
         # The install check asks Google first and can hang on an emulator.
         self.sh("settings put global verifier_verify_adb_installs 0; settings put global package_verifier_enable 0")
         self.sh("settings put system screen_off_timeout 1800000")
+        # Android's own note about the full screen lay over the phone app and its buttons on 37.
+        self.sh("settings put secure immersive_mode_confirmations confirmed")
         self.sh("svc power stayon true")
         for apk in helpers:
             self.install(apk)
@@ -1316,10 +1318,26 @@ def reached(rig, timeline, screen, since, touched_at, touched):
     timeline.under = {"reached": {
         "opened": bool(came), "touched": touched, "stayed": left is None,
         "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10),
-        # It resumes before anyone can see it. Both of these count from when it was asked for.
-        "cover_gone_ms": gone and gone - since, "ready_ms": ready - since if ready else None},
+        # It resumes before anyone can see it. All of these count from when it was asked for.
+        "cover_gone_ms": gone and gone - since, "ready_ms": ready - since if ready else None
+        } | (came_up(timeline, since, touched_at) if came and any(step == COLOURS for _, step in timeline.steps) else {}),
         "lost_to": rig.device.lost_to((timeline.start, since, left, touched_at))}
     return timeline
+
+
+def came_up(timeline, since, until, box=WHOLE):
+    """What someone sees of a dialer or a call: when its first picture came, and our cover before and after that."""
+    picture = timeline.first_picture(box, since, until)
+    return {"picture_ms": picture and picture - since,
+            "covers": [[begin - since, end - since] for begin, end in timeline.covers(box, since, until, 10)]}
+
+
+def popped_up(timeline, rang, touched, box):
+    """What someone sees of a call. Nothing hides it before it's there, so the cover counts from its first picture on, or from the
+    ring if that can't be told."""
+    shown = came_up(timeline, rang, touched, box)
+    return shown | {"under_cover_ms": timeline.covered(box, rang + (shown["picture_ms"] or 0), touched, 10),
+                    "cover_from_ring_ms": timeline.covered(box, rang, touched, 10)}
 
 
 def five(nodes):
@@ -1366,7 +1384,7 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
         x, y = middle(key.box)
         touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
         timeline = device.probe(name, 12_000, [
-            "taps off", "wait 500", "mark", opening, *at(moment), begin, "wait 3000", touch, "wait 1500"], after=[])
+            "taps off", "wait 500", "mark", opening, *at(moment), COLOURS, begin, "wait 3000", touch, "wait 1500"], after=[])
         touched = device.call_state() == 0 if ends_call else typed(device.read()) == fives + 1
         if ends_call:
             device.hang_up()
@@ -1477,7 +1495,7 @@ def incoming_call(locked):
                     device.sh(tap)
                 got["touched"] = not attempt(lambda: device.wait("the answer", lambda: device.call_state() == 2, timeout=4))
 
-            timeline = during(device, name, 22_000, [], [], work, after=[])
+            timeline = during(device, name, 22_000, ["wait 500", "colours 21000"], [], work, after=[])
             if not got["touched"]:
                 said = device.sh("logcat -d -b all -v epoch | grep -iE 'telecom|telephony|incall|gsm|callmanager'", check=False)
                 (device.out / f"{name}-call.log").write_text(said)
@@ -1490,7 +1508,7 @@ def incoming_call(locked):
         if locked:
             got["opened"] = any(event == "resume" and rang <= at < touched and re.search("(?i)incall", screen)
                                 for screen, event, at in device.screens())
-        timeline.under = {"reached": got | {"under_cover_ms": timeline.covered(box, rang, touched, 10)}}
+        timeline.under = {"reached": got | popped_up(timeline, rang, touched, box)}
         return timeline
     return play
 
@@ -1543,7 +1561,7 @@ def power_menu(blocked_first):
                 # The package only says whose screen it is.
                 got["package"] = device.top()
 
-        timeline = during(device, name, 16_000, [], [], work)
+        timeline = during(device, name, 16_000, ["wait 500", "colours 15000"], [], work)
         timeline.log = opened + timeline.log
         held, touched = (timeline.events("rig", event)[0] for event in ("held", "touched"))
         through = timeline.seen_at(touched)
@@ -1563,6 +1581,7 @@ def power_menu(blocked_first):
             got["touched"] = bool(came) and got["screen"] == rig.spots["emergency screen", blocked_first]
             if came:
                 under = max(under, timeline.covered(WHOLE, came[1], timeline.end, 10))
+                got |= came_up(timeline, touched, timeline.end)
         timeline.under = {"reached": got | {"under_cover_ms": under}}
         return timeline
     return play
@@ -1652,7 +1671,7 @@ def emergency_dialer_over_app(rig, name):
             device.home()
         key, fives = rig.spots["over a locked app"]
         touch = "sh input tap {} {}".format(*middle(key))
-        timeline = device.probe(name, 20_000, ["taps off", *LOCK, "mark", OPEN_LOCKED, "wait 2500", way, "wait 3000",
+        timeline = device.probe(name, 20_000, ["taps off", *LOCK, "mark", OPEN_LOCKED, "wait 2500", COLOURS, way, "wait 3000",
                                                touch, "wait 1500"], after=[])
         touched = typed(device.read()) == fives + 1
         device.sh("input keyevent BACK")
@@ -1678,7 +1697,7 @@ def emergency_button(after_cover):
             touch = "sh input tap {} {}".format(*middle(key))
             opened = cover_up(device) if after_cover else []
             got = {"cover_up": device.shows(TG)} if after_cover else {}
-            timeline = device.probe(name, 24_000, ["taps off", *ask_pin, way, "wait 4000", touch, "wait 1500"], after=[])
+            timeline = device.probe(name, 24_000, ["taps off", *ask_pin, COLOURS, way, "wait 4000", touch, "wait 1500"], after=[])
             timeline.log = opened + timeline.log
             nodes = device.read()
             touched, by = typed(nodes) == fives + 1, "number field"
@@ -2288,9 +2307,11 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
            "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
+COLOURS = "colours 4000"  # Long enough for any dialer to open.
 BUTTON = "The button's place is read before each try. Only what Android's own lock screen opens counts."
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
+LATER_MS = 250  # A call or a dialer may usually come up this much later than with focus off.
 ENOUGH = 3  # Controls with the same delay that it takes to say when Recents came into sight.
 TAKEN_BACK = (f"The swipe for Recents came {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and was taken back "
               "before the finger let go.")
@@ -2341,29 +2362,29 @@ ROUTES = {
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
                                  note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 800 ms after it left the front."),
-    "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, note=PHONE),
-    "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True),
-    "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),
-    "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, spread=8, note=PHONE),
-    "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True, spread=8),
+    "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, spread=1, note=PHONE),
+    "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True, spread=1),
+    "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, spread=1, note=PHONE),
+    "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, spread=4, note=PHONE),
+    "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True, spread=4),
     "dialer_after_home": Route(phone(DIALER, "(?i)dialer", LEFT, opening=opening_with_sound(1_500, True)), reach=True,
-                               note=PHONE + LEAVING),
+                               spread=2, note=PHONE + LEAVING),
     "emergency_dialer_after_home": Route(phone(EMERGENCY, "EmergencyDialer", LEFT, opening=opening_with_sound(1_500, True)),
-                                         reach=True, note=LEAVING),
+                                         reach=True, spread=2, note=LEAVING),
     "incoming_call": Route(incoming_call(False), reach=True, spread=1, before=True, note=PHONE, behind=Route(
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
     "incoming_call_locked": Route(incoming_call(True), reach=True, spread=1, note=PHONE),
-    "power_menu": Route(power_menu(True), reach=True),
-    "power_menu_bottom": Route(power_menu(False), reach=True, note="The blocked app is in the bottom half."),
+    "power_menu": Route(power_menu(True), reach=True, spread=1),
+    "power_menu_bottom": Route(power_menu(False), reach=True, spread=1, note="The blocked app is in the bottom half."),
     "power_menu_behind": Route(power_menu_behind(True), before=True),
     "power_menu_bottom_behind": Route(power_menu_behind(False), before=True, note="The blocked app is in the bottom half."),
     "shade": Route(shade(False, "notifications"), note=SHADE),
     "shade_full": Route(shade(False, "settings"), note=SHADE),
     "shade_split": Route(shade(True, "notifications"), proof="windowed", opened="windowed", note=SHADE),
     "shade_split_full": Route(shade(True, "settings"), proof="windowed", opened="windowed", note=SHADE),
-    "emergency_button": Route(emergency_button(False), reach=True, note=BUTTON),
-    "emergency_button_after_cover": Route(emergency_button(True), reach=True, note=BUTTON),
-    "emergency_dialer_over_app": Route(emergency_dialer_over_app, reach=True),
+    "emergency_button": Route(emergency_button(False), reach=True, spread=1, note=BUTTON),
+    "emergency_button_after_cover": Route(emergency_button(True), reach=True, spread=1, note=BUTTON),
+    "emergency_dialer_over_app": Route(emergency_dialer_over_app, reach=True, spread=1),
     "shy_app": Route(shy_app, reach=True),
     "permission_dialog": Route(permission_dialog, reach=True),
     "silent": Route(silent),
@@ -2705,12 +2726,49 @@ def lacks(run):
             if run["reached"][key] is False]
 
 
+def since_picture(reached, near):
+    """(at least, at most) how long our cover lay over what had been asked for. At most from when that came into sight with focus
+    off, because a cover hides when the picture was there. Unless something else was in sight between the two."""
+    picture, covers = reached["picture_ms"], reached["covers"]
+    after = lambda since: max((end - max(begin, since) for begin, end in covers if end > since), default=0)
+    if picture is not None and all(picture - end > 2 * STAMP_MS for _, end in covers):
+        return [0, 0]
+    low = after(picture) if picture is not None else 0
+    return [low, max(low, after(near))]
+
+
+def later(off, on):
+    """(the usual try, the worst one): how much later something nobody may lose comes up than with focus off, in ms."""
+    return [round(median(on) - median(off)), max(on) - max(off)] if off and on else None
+
+
+def pictures(control, controls, runs):
+    """What a person sees of a dialer or a call: words for the note, how much later it comes than with focus off, and whether
+    that's too late. That is None with too few tries with focus off, or a try in which its first picture can't be told."""
+    came = lambda tries: sorted(run["reached"]["picture_ms"] for run in tries if run["reached"].get("picture_ms") is not None)
+    off, on = came([control, *controls]), came(runs)
+    spread = lambda times: f"{times[0]} to {times[-1]} ms, half of them within {round(median(times))} ms" if times else "unknown"
+    opened = [run["reached"] for run in runs if "covers" in run["reached"]]
+    for reached in opened:
+        reached["cover_from_picture_ms"] = since_picture(reached, min(off, default=0))
+    early = sum(reached["cover_from_picture_ms"] == [0, 0] for reached in opened)
+    delay = later(off, on)
+    late = bool(delay) and (delay[0] > LATER_MS or delay[1] > LIMIT_MS)
+    told = len(off) >= 3 if late else len(off) >= 10 and len(on) == len(opened)
+    low, high = (max((reached["cover_from_picture_ms"][bound] for reached in opened), default=0) for bound in (0, 1))
+    return ([f"Our cover was gone before it appeared in {early} of {len(opened)} tries."] if early else []) + (
+        [f"It lay over its picture for {low} to {high} ms at the longest."] if high else []) + [
+        f"From the press or the ring to its first picture it took {spread(off)}, in {len(off)} tries with focus off, and {spread(on)}, "
+        f"in {len(on)} with focus on."], delay, late if told else None
+
+
 def reachable(route, control, runs, controls=()):
     """The result of a route about something nobody may lose."""
     # Android's own phone app can miss a call too. As often as it does with focus off says nothing about Touch Grass.
     lost, usual = (sum(bool(lacks(run)) for run in tries) for tries in (runs, [control, *controls]))
-    excused = route.spread == 1 and lost * (1 + len(controls)) <= usual * len(runs)
-    useless = lacks(control) and (route.spread != 1 or usual * 2 > 1 + len(controls))
+    call = "tapped" in control["reached"]
+    excused = call and lost * (1 + len(controls)) <= usual * len(runs)
+    useless = lacks(control) and (not call or usual * 2 > 1 + len(controls))
     fine = lambda run: ((excused or not lacks(run)) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS
                         and not hid(control, run))
     note = [route.note] if route.note else []
@@ -2722,7 +2780,7 @@ def reachable(route, control, runs, controls=()):
     if "cover_up" in control["reached"]:
         note.append("A cover was up before it, by run: "
                     + ", ".join("yes" if run["reached"]["cover_up"] else "no" for run in runs) + ".")
-    if "tapped" in control["reached"]:
+    if call:
         note.append(f"The call was lost in {lost} of {len(runs)} tries with focus on, and in {usual} of {1 + len(controls)} "
                     "with focus off.")
         for name, tries in ("on", runs), ("off", [control, *controls]):
@@ -2743,6 +2801,12 @@ def reachable(route, control, runs, controls=()):
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     if "lost_to" in control:
         note.append(losses(runs))
+    delay, late = None, False
+    if "covers" in control["reached"]:
+        said, delay, late = pictures(control, controls, runs)
+        note += said
+        if late:
+            note.append(f"It usually comes up {delay[0]} ms later, and the slowest try {delay[1]} ms after the slowest with focus off.")
     resets = sum(run.get("dialer_reset", False) for run in runs)
     if resets:
         note.append(f"Before {resets} of {len(runs)} tries the dialer still had what was typed earlier. It was closed for good, "
@@ -2758,17 +2822,19 @@ def reachable(route, control, runs, controls=()):
                     + ", ".join(str(run["our_windows"]) for run in runs) + ".")
     if useless or disguised or stray(control):
         status = "not_measured"
-    elif not all(fine(run) for run in runs if not stray(run)):
+    elif late or not all(fine(run) for run in runs if not stray(run)):
         status = "broke_allowed"
     elif any(map(stray, runs)):
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
+    elif late is None:
+        status = "unclear"  # It isn't enough to say that it comes up as soon.
     else:
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
             "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "dialer_resets": resets,
-            "note": " ".join(note), "status": status}
+            "later_ms": delay, "note": " ".join(note), "status": status}
 
 
 def from_a_cover(tried):

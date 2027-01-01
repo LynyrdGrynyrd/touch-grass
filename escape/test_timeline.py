@@ -13,8 +13,8 @@ from unittest.mock import patch
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
-                 answer_button, astray, button, changed, film, may_read_windows, nothing_there, phone, reachable, recents_open,
-                 starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar)
+                 answer_button, astray, button, changed, film, may_read_windows, nothing_there, phone, pictures, popped_up,
+                 reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar)
 from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
@@ -374,6 +374,83 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(hidden(*shown[:5], (8100, card), (8300, full)), 500)
         # On the home screen there is no card.
         self.assertEqual(hidden((1400, full), (2400, card), (3000, card), (4300, full), (7500, card), (8300, full)), 1_000)
+
+    def test_the_first_picture_of_a_dialer_is_what_was_not_there_before(self):
+        home, app, cover, grey, dialer, allowed = "000000", "ff14ff", "0d1712", "303030", "252e53", "14ff14"
+        mix = lambda over, under, share: "".join(f"{round(int(over[i:i + 2], 16) * share + int(under[i:i + 2], 16) * (1 - share)):02x}"
+                                                 for i in (0, 2, 4))
+
+        def came(*pictures):
+            """The dialer is asked for at 2000. Each picture: when, and its colours from top to bottom."""
+            rows = "".join(f"D {at},{''.join(colour * (72 // len(colours)) for colour in colours)}\n" for at, *colours in pictures)
+            return Timeline(rows + "F 9000,0,0,0,0,0,0,0\n").first_picture((0, 0, 1000, 1000), 2_000, 5_000)
+        # Over the app. The start window is its first picture, and a third of it is enough.
+        self.assertEqual(came((100, home), (2_000, app), (2_300, app, app, grey), (2_400, grey), (2_700, dialer)), 2_300)
+        # Under a cover that fades.
+        self.assertEqual(came((100, home), (2_000, cover), (2_300, mix(cover, dialer, .95)), (2_350, mix(cover, dialer, .7)),
+                              (2_400, dialer)), 2_350)
+        # The home screen comes first, or the app again below the cover.
+        faded = mix(app, home, .5)
+        self.assertEqual(came((100, home), (2_000, app), (2_200, faded), (2_300, home), (2_600, dialer)), 2_600)
+        self.assertEqual(came((100, home), (2_000, cover), (2_200, mix(cover, "ffffff", .6)), (2_300, app), (2_600, dialer)), 2_600)
+        # It was there before the cover came over it.
+        self.assertEqual(came((100, home), (2_000, app), (2_200, dialer), (2_400, cover), (2_900, dialer)), 2_200)
+        # On the lock screen, where the button that was touched changes its colour first.
+        lock = ["404a5c"] * 11
+        self.assertEqual(came((100, home), (2_000, *lock, "404a5c"), (2_050, *lock, "ffffff"), (2_400, dialer)), 2_400)
+        # The menu in front of a split screen goes before the dialer comes.
+        dark = mix(home, allowed, .6), mix(home, cover, .6)
+        self.assertEqual(came((100, home), (2_000, *dark), (2_200, mix(home, allowed, .3), cover), (2_300, allowed, cover),
+                              (2_700, dialer)), 2_700)
+        self.assertEqual([came((100, home), (2_000, app)), came((2_500, dialer)), came()], [None, None, None])
+
+    def test_a_cover_only_hides_a_call_that_is_there(self):
+        def call(*pictures):
+            """It rings at 1000 and is touched at 5000. Each picture: when, and the colours of its box and of the rest."""
+            rows = "".join(f"D {at},{box * 12 + rest * 60}\nM {at},{('ffffff' if box == night else '000000') * 8}{'0' * 240},"
+                           f"{'0' * 288}\nF {at},0,0,0,0,0,0,0\n" for at, box, rest in pictures)
+            told = popped_up(Timeline(rows + "F 9000,0,0,0,0,0,0,0\n"), 1_000, 5_000, (0, 0, 1000, 166))
+            return told["picture_ms"], told["under_cover_ms"], told["cover_from_ring_ms"]
+        night, app, white, green, words = "0d1712", "ff14ff", "f0f0f8", "14ff14", "c8f36c"
+        # The words of a cover aren't in its colour, and go at 1400.
+        self.assertEqual(call((100, words, green), (1_400, night, green), (2_300, white, green)), (1_300, 0, 900))
+        # Something looked just like the call before, so its first picture can't be told.
+        self.assertEqual(call((100, white, green), (1_400, night, green), (2_300, white, green)), (None, 900, 900))
+        # A cover that comes over it, and one with no call.
+        self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, night, green), (2_700, white, green)), (500, 700, 700))
+        self.assertEqual(call((100, app, green), (1_500, night, green)), (None, 3_500, 3_500))
+
+    def test_a_dialer_row_says_what_a_person_sees_of_it(self):
+        reached = lambda picture, *covers: {"reached": {"picture_ms": picture, "covers": [list(cover) for cover in covers]}}
+        # It goes before the dialer comes, comes over it, and may have hidden it. And one in which the dialer can't be told.
+        runs = [reached(850, (0, 800)), reached(300, (0, 400), (500, 650)), reached(600, (0, 600)), reached(None, (0, 100))]
+        said, *_ = pictures(reached(200), [reached(180), reached(900)], runs)
+        self.assertEqual([run["reached"]["cover_from_picture_ms"] for run in runs], [[0, 0], [150, 220], [0, 420], [0, 0]])
+        self.assertEqual(said[0], "Our cover was gone before it appeared in 2 of 4 tries.")
+        self.assertIn("150 to 420 ms", said[1])
+        self.assertIn("180 to 900 ms, half of them within 200 ms, in 3 tries with focus off, and 300 to 850 ms, half of them "
+                      "within 600 ms, in 3 with focus on", said[2])
+
+    def test_a_call_or_a_dialer_that_comes_up_too_late_is_a_failure(self):
+        def tried(picture, covers=(), **more):
+            return run(0).blocked(APP) | {"hidden_ms": 0, "reached": {
+                "opened": True, "touched": True, "stayed": True, "under_cover_ms": 0, "picture_ms": picture, "covers": covers} | more}
+
+        def told(off, on, route="emergency_dialer"):
+            control, *controls = [tried(picture) for picture in off]
+            row = reachable(ROUTES[route], control, [tried(picture) for picture in on], controls)
+            return row["status"], row["later_ms"]
+        # The usual try may come 250 ms later, and the slowest one 500 ms after the slowest with focus off.
+        self.assertEqual(told([300] * 10, [550, 550, 550]), ("held", [250, 250]))
+        self.assertEqual(told([300] * 10, [551, 551, 300]), ("broke_allowed", [251, 251]))
+        self.assertEqual(told([300] * 9 + [400], [300, 300, 900]), ("held", [0, 500]))
+        self.assertEqual(told([300] * 9 + [400], [300, 300, 901]), ("broke_allowed", [0, 501]))
+        # It takes 3 tries with focus off to fail, and 10 to hold.
+        self.assertEqual([told([300] * count, [600] * 3)[0] for count in (2, 3)], ["unclear", "broke_allowed"])
+        self.assertEqual([told([300] * count, [300] * 3)[0] for count in (9, 10)], ["unclear", "held"])
+        self.assertEqual([told(off, [300, None])[0] for off in ([300] * 10, [None] * 10)], ["unclear", "unclear"])
+        self.assertIn("It usually comes up 300 ms later, and the slowest try 200 ms after the slowest", reachable(
+            ROUTES["emergency_dialer"], tried(300), [tried(600)], [tried(300), tried(400)])["note"])
 
     @patch("run.time.sleep")
     def test_what_a_route_changed_for_the_whole_phone_is_put_back(self, _):

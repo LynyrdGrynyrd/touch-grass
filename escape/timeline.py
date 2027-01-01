@@ -35,6 +35,13 @@ DOES = "sh ", "tapat", "tapicon", "recents", "takeback"  # How the steps of a sc
 KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
 
 
+def cells_in(box):
+    """The cells whose middle lies in this box, given in thousandths of the screen."""
+    left, top, right, bottom = box
+    return sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
+               if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
+
+
 def merged(spans):
     """Join spans that overlap. Spans that only meet stay apart: the app was seen to be gone between them."""
     result = []
@@ -85,6 +92,17 @@ def alike(colours, others):
 def tells(colour):
     """Whether a colour is unlike the cover's enough to show how much of a cover lies over it. Black is."""
     return max(abs(a - night) for a, night in zip(colour, NIGHT)) >= TELLING
+
+
+def covering(colour):
+    """Whether this is the cover's colour, or a darker shade of it."""
+    return max(abs(a - night * colour[1] / NIGHT[1]) for a, night in zip(colour, NIGHT)) <= 4 and BLACK <= colour[1] <= NIGHT[1] + 4
+
+
+def ours(colour):
+    """Whether this comes from the cover or the fill of the blocked or the allowed app, also darkened or faded."""
+    red, green, blue = colour
+    return covering(colour) or abs(red - blue) < 30 and (green - max(red, blue) >= 15 or min(red, blue) - green >= 15)
 
 
 def remains(now, then):
@@ -138,7 +156,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFKLMNOPQSTUXWAC"}
+        rows = {kind: [] for kind in "BDFKLMNOPQSTUXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -150,8 +168,8 @@ class Timeline:
                       for at, cover, blocked in (row.split(",") for row in rows["M"])]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.solid = self.cells  # Only the cover's own colour, without what is left of it while it fades.
-        colours = [(int(at), [bytes.fromhex(points[i:i + 6]) for i in range(0, len(points), 6)])
-                   for at, points in (row.split(",") for row in rows["K"])]
+        colours, self.drawn = ([(int(at), [bytes.fromhex(points[i:i + 6]) for i in range(0, len(points), 6)])
+                                for at, points in (row.split(",") for row in rows[kind])] for kind in "KD")
         # What filled the screen with focus off is no cover. What filled it in this recording can become such a colour.
         self.others = [bytes.fromhex(row) for row in rows["O"]]
         self.cells = self._fading(colours)
@@ -617,15 +635,32 @@ class Timeline:
         return next((max(frame.stamp, at) for index, frame in enumerate(self.frames)
                      if self._after(index) - max(frame.stamp, at) >= STILL_MS), None)
 
+    def first_picture(self, box, asked, end):
+        """When something new came into sight after it was asked for, such as a dialer: LEFT of its box or more is neither
+        what was there then nor the home screen, the cover or a test app. Its plain start window counts. None if it can't be told."""
+        home, before = self.drawn[0][1] if self.drawn else None, value_at(self.drawn, asked)
+        if not before:
+            return None
+        inside = cells_in(box)
+        places = [i for i, cell in enumerate(KEPT) if cell & inside]
+        rows = [(at, [row[i] for i in places]) for at, row in self.drawn if asked < at < end]
+        known = [(at, [alike([now], [before[i]]) or alike([now], [home[i]]) or ours(now) for i, now in zip(places, row)])
+                 for at, row in rows]
+        came = None
+        for (at, old), (after, _) in zip(known, [*known[1:], (end, None)]):
+            if old.count(False) >= LEFT * len(old):
+                came = came or at
+            elif came and not any(map(covering, value_at(rows, at))):
+                came = None  # It was only the change from one of them to another.
+        return came
+
     def covers(self, box, start, end, part=2, but=0):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
         for 3 and so on. Some cells can be left out."""
         return self._fills([(at, cover & ~but) for at, cover, _ in self.cells], box, start, end, part)
 
     def _fills(self, pictures, box, start, end, part):
-        left, top, right, bottom = box
-        inside = sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
-                     if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
+        inside = cells_in(box)
         spans = [[at, after] for (at, cells), (after, *_) in zip(pictures, [*pictures[1:], (self.last,)])
                  if (cells & inside).bit_count() * part >= inside.bit_count()]
         return joined(clipped(spans, start, end))

@@ -119,6 +119,8 @@ class WindowEnforcerTest {
     private fun covers(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
         service.get().getSystemService(WindowManager::class.java)).views.toList()
 
+    private fun View.animations() = (layoutParams as WindowManager.LayoutParams).windowAnimations
+
     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
 
     /** The players that make sound, by the numbers Android gives them. */
@@ -202,11 +204,12 @@ class WindowEnforcerTest {
         for (screen in screens) assertTrue(screen.name, screen.flags and ActivityInfo.FLAG_HARDWARE_ACCELERATED != 0)
     }
 
-    /** Android drops the window from its list first, and then slides it down for 225 ms. */
+    /** After our HOME, Android drops the window from its list first, and then slides it down for 225 ms. */
     @Test fun `the full cover fades only after the app has slid away`() {
         opened(1, social)
-        look(openWindow(1, screen))
-        val style = (covers().single().layoutParams as WindowManager.LayoutParams).windowAnimations
+        quiet(openWindow(1, screen))
+        assertEquals(1, homes())
+        val style = covers().single().animations()
         val attributes = app.obtainStyledAttributes(style, intArrayOf(android.R.attr.windowExitAnimation))
         val exit = AnimationUtils.loadAnimation(app, attributes.getResourceId(0, 0))
         attributes.recycle()
@@ -215,6 +218,18 @@ class WindowEnforcerTest {
         assertEquals(1f, alpha(0))
         assertEquals(1f, alpha(225))
         assertEquals(0f, alpha(350))
+    }
+
+    /** Then a call or an allowed app can come next, and the wait for the slide would hide it. */
+    @Test fun `the cover of an app that leaves without our HOME does not wait for anything`() {
+        opened(1, social)
+        opened(2, home)
+        for (again in listOf("first", "after an earlier HOME")) {
+            look(openWindow(1, screen))
+            assertEquals(again, 0, covers().single().animations())
+            quiet(openWindow(1, screen))
+            look(openWindow(2, screen))
+        }
     }
 
     @Test fun `reopening at once is met with the cover at once and with its own second of quiet`() {

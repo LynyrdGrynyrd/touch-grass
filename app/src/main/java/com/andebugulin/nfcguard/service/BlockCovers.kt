@@ -36,16 +36,22 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
 
     /** One app can need several rectangles, for example around the notification shade. */
     private data class Key(val display: Int, val app: String, val host: String?, val touchable: Boolean)
-    private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var leaving: Boolean)
+    private class Shown(val view: CoverView, val windows: WindowManager, var box: Box, var fades: Boolean)
 
     private var shown = emptyMap<Key, List<Shown>>()
     private val otherDisplays = HashMap<Int, Context>()
 
     /**
      * @param explain the cover of an app on its way out has been up for so long that it needs words.
+     * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
+     *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
+     *   known by now: Android picks the animation when it is told to remove the window, whatever we change later.
      * @return false when Android refused one of the windows.
      */
-    fun show(covers: List<WindowPlan.Cover>, explain: Boolean = false, reason: (app: String) -> BlockReason?): Boolean {
+    fun show(
+        covers: List<WindowPlan.Cover>, explain: Boolean = false, sentHome: String? = null,
+        reason: (app: String) -> BlockReason?
+    ): Boolean {
         var complete = true
         val previous = shown
         // Put new windows up before taking old ones down, so nothing shows through in between.
@@ -55,7 +61,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             val leaving = group.any { it.leaving }
             val boxes = group.flatMap { if (key.touchable) it.area else it.underDivider }
             key to boxes.sortedByDescending { it.size }.mapIndexedNotNull { i, box ->
-                val cover = place(key, box, leaving, previous[key]?.getOrNull(i))
+                val cover = place(key, box, fades = key.app == sentHome, previous[key]?.getOrNull(i))
                 if (cover == null) complete = false
                 val says = when {
                     // HOME takes a moment. The card that follows says what happened.
@@ -78,22 +84,22 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         shown = emptyMap()
     }
 
-    private fun place(key: Key, box: Box, leaving: Boolean, current: Shown?): Shown? {
+    private fun place(key: Key, box: Box, fades: Boolean, current: Shown?): Shown? {
         val display = contextFor(key.display) ?: return null
-        val params = params(box, leaving, key.touchable)
+        val params = params(box, fades, key.touchable)
         return try {
             if (current != null) {
-                if (current.box != box || current.leaving != leaving) {
+                if (current.box != box || current.fades != fades) {
                     current.windows.updateViewLayout(current.view, params)
                     current.box = box
-                    current.leaving = leaving
+                    current.fades = fades
                 }
                 current
             } else {
                 val view = CoverView(display, onTouch)
                 val windows = display.getSystemService(WindowManager::class.java)
                 windows.addView(view, params)
-                Shown(view, windows, box, leaving)
+                Shown(view, windows, box, fades)
             }
         } catch (e: RuntimeException) {
             // The accessibility service or the display went away. The next check tries again.
@@ -113,7 +119,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
             ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
     }
 
-    private fun params(box: Box, leaving: Boolean, touchable: Boolean) = WindowManager.LayoutParams(
+    private fun params(box: Box, fades: Boolean, touchable: Boolean) = WindowManager.LayoutParams(
         box.right - box.left, box.bottom - box.top, box.left, box.top,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -125,7 +131,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
     ).apply {
         // Window bounds are absolute, so START would mirror them in right-to-left languages.
         gravity = Gravity.TOP or Gravity.LEFT
-        if (leaving) windowAnimations = R.style.BlockCoverLeaving
+        if (fades) windowAnimations = R.style.BlockCoverLeaving
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             fitInsetsTypes = 0

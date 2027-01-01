@@ -294,7 +294,9 @@ internal class WindowEnforcer(
         }
 
         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
-        val complete = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true, reason)
+        fun cover() = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
+            sentHome = plan.home?.app?.takeIf(home::sentFor), reason)
+        val complete = cover()
         // What an app floats over everything can't be covered.
         val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
         listen(nothingBlocked, now)
@@ -303,7 +305,7 @@ internal class WindowEnforcer(
         val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
         val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
             leaving = it.window
-            home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
+            home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
         }
         // Usage events have the last word, so they are only worth asking if HOME waits for nothing else.
         val ask = inFront == null && sent == null &&

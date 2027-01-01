@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 60 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 61 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
 | `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -248,6 +248,10 @@ came and a second after the last one left. If there was no such look, nothing co
 fails, only a change or 5 seconds lead to the next one. Without that second the cover stays. After
 1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
 floats a window over the whole screen. Without usage access nothing is sent Home.
+
+When the blocked app leaves the list, its cover goes at once, because a call or an allowed app can be next.
+If the person went to the home screen instead, the app can be seen for the rest of Android's closing
+animation, about a quarter of a second. Only after our own HOME the cover waits for that.
 
 A second HOME for the same app also needs proof that the first one did not work: since then no other
 app's window has reported itself and no call has started. Otherwise the app stays covered in place.

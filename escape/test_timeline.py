@@ -701,6 +701,35 @@ class TimelineTest(unittest.TestCase):
         home = "  Window #3 Window{d u0 launcher/x.Home}:\n mHasSurface=true\n"
         self.assertEqual([look(rest=b"\0\4\0\xff")[0], look(beside=home)[0], look(answers=True)[0]], [0, 0, 0])
 
+    def test_a_cover_counts_from_when_the_gesture_out_of_a_site_lets_go(self):
+        """The cover is up from 1000 until it goes, and the allowed app comes to the front at some moment. Each step takes 100 ms."""
+        def play(turn, gone, resumed=12_000, lost=()):
+            def probe(name, ms, script):
+                at, steps, taps = 0, [], []
+                for step in script:
+                    steps.append(f"X {at} {step}")
+                    at += int(step.split()[1]) if step.startswith("wait") else 100
+                    if step == "taps on":
+                        taps = range(at, at + 2_000, 100)
+                sent = [f"T {t},0,500,450" for t in taps]
+                got = [f"{ALLOWED} touch {t + 5}" for t in taps if t - taps[0] not in lost]
+                return Timeline("\n".join([*steps, f"X {at} left", f"M 1000,{'f' * 288},{'0' * 288}", f"M {gone},{'0' * 288},{'0' * 288}",
+                                           *sent]), "\n".join([f"{ALLOWED} resume {resumed}", *got]))
+            device = SimpleNamespace(sites=SimpleNamespace(log=lambda: "", offset=0), clocks=lambda: (0, 0), size=lambda: (100, 200),
+                                     home=lambda: None, start=lambda app: None, probe=probe,
+                                     sh=lambda command: "[x] com.android.internal.systemui.navbar.gestural")
+            with patch("time.sleep"):
+                return ROUTES["website_swipe_out_app"].play(SimpleNamespace(device=device, spots={}, turn=turn), "name").under
+        # The quick one is over at 8900, and the slow one lets go at 12200.
+        self.assertEqual(play(1, 9_200), {"way": "quick", "reached": {
+            "opened": True, "stayed": True, "touched": True, "under_cover_ms": 300}})
+        self.assertEqual(play(2, 12_800)["reached"]["under_cover_ms"], 600)
+        self.assertEqual(play(2, 12_100)["reached"]["under_cover_ms"], 0)
+        # Only the first tap counts, and the app has to come.
+        self.assertFalse(play(1, 9_200, lost=(0,))["reached"]["touched"])
+        self.assertTrue(play(1, 9_200, lost=(100,))["reached"]["touched"])
+        self.assertFalse(play(1, 9_200, resumed=500)["reached"]["opened"])
+
     def test_an_address_is_typed_in_short_pieces(self):
         pieces = [step.removeprefix("sh input text ") for step in typing("https://www.example.com/1234567890") if "text" in step]
         self.assertEqual(pieces, ["https://www.", "example.com/", "1234567890"])

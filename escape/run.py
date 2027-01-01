@@ -1863,6 +1863,76 @@ def website_swipe_back(ms):
     return play
 
 
+def back_gesture(device, way):
+    """The steps of Android's gesture from the edge, of which the last one lets go."""
+    width, height = device.size()
+    at = lambda part: f"{max(2, round(width * part))} {height // 2}"
+    move = lambda *parts: [step for part in parts for step in (f"sh input motionevent MOVE {at(part)}", "wait 200")]
+    if way == "quick":
+        return [f"sh input swipe {at(0)} {at(0.6)} 300"]
+    return [f"sh input motionevent DOWN {at(0)}", *move(0.1, 0.2, 0.3, 0.4, 0.5, 0.6), "wait 1500",
+            *(move(0.4, 0.2, 0.05) if way == "taken back" else []),
+            f"sh input motionevent UP {at(0 if way == 'taken back' else 0.6)}"]
+
+
+def website_swipe_out(home):
+    def play(rig, name):
+        """An allowed app, or the home screen, and the blocked site above it in Chrome. Then the gesture back out of it."""
+        device, way = rig.device, ("quick", "slow")[(rig.turn - 1) % 2]
+        if not device.sites:
+            open_chrome(device)
+        before = navigation(device, "swipe")
+        try:
+            device.home()
+            if home and "an icon" not in rig.spots:
+                time.sleep(1)
+                rig.spots["an icon"] = attempt(lambda: middle(button(device.read(), "phone|messages|gmail|photos|youtube").box))
+            if not home:
+                device.start(ALLOWED)
+            time.sleep(1.5)
+            icon = rig.spots.get("an icon")
+            tap = "taps on" if not home else "wait 0" if isinstance(icon, RigError) else "sh input tap {} {}".format(*icon)
+            gesture = back_gesture(device, way)
+            timeline = browse(device, name, 20_000, [
+                "taps off", "wait 500", OPEN_SITE, "wait 8000", "mark", *gesture, "wait 500", tap, "wait 3000"])
+        finally:
+            navigation(device, before)
+        # When the finger was surely up: once the swipe was over, or from the command that lifts it.
+        steps = [at for at, _ in timeline.steps if at >= timeline.start]
+        let_go = steps[2] if way == "quick" else timeline.step(gesture[-1])
+        tapped = timeline.step(tap)
+        if home:
+            shown = [(screen, at) for screen, event, at in device.screens() if event == "resume" and timeline.start <= at < timeline.end]
+            launcher = [at for screen, at in shown if "launcher" in screen.lower()]
+            touched = None if tap == "wait 0" else any(at >= tapped and "launcher" not in screen.lower() for screen, at in shown)
+            reached = {"opened": bool(launcher), "stayed": None, "touched": touched}
+        else:
+            first, then = ([at for at, *_ in timeline.taps if at >= tapped] + [timeline.end] * 2)[:2]
+            opened = timeline.events(ALLOWED, "resume")
+            reached = {"opened": bool(opened),
+                       "stayed": bool(opened) and timeline.left_front(ALLOWED, opened[0], timeline.end) is None,
+                       "touched": any(first <= at < then for at in timeline.events(ALLOWED, "touch"))}
+        timeline.under = {"way": way, "reached": reached | {
+            "under_cover_ms": timeline.covered(WHOLE, let_go, timeline.end, 10)}}
+        return timeline
+    return play
+
+
+def website_swipe_taken_back(rig, name):
+    """The same gesture out of a blocked site, but the finger goes back to the edge before it lets go."""
+    device = rig.device
+    if not device.sites:
+        open_chrome(device)
+    before = navigation(device, "swipe")
+    try:
+        device.start(ALLOWED)
+        time.sleep(1.5)
+        return browse(device, name, 18_000, [
+            "taps off", "wait 500", OPEN_SITE, "wait 8000", "mark", *back_gesture(device, "taken back"), "wait 500", "taps on"])
+    finally:
+        navigation(device, before)
+
+
 OPEN_SITE = f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}"
 ENTER = "sh input keyevent ENTER"
 
@@ -2155,6 +2225,8 @@ UNDER = "Opened under a window that takes every touch, so use means that the app
 BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main thread was still busy when the blocked "
         "app came to the front, by how long it took to answer a question from outside.")
 HIDDEN_BAR = "Focus starts with Chrome's address bar scrolled away. Timed from the planned start, or from when Chrome comes back."
+SWIPE_OUT = ("Android's gesture from the edge leads out of a blocked site, by turns in 300 ms and over 3 s with a pause before "
+             "letting go. The time under the cover counts from letting go, and the first tap comes 500 ms after that.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. Then the place of the app is touched for 4 s, which "
@@ -2239,6 +2311,11 @@ ROUTES = {
                                         own_state=True, note=HIDDEN_BAR + " The site is allowed and has to stay."),
     "website_swipe_back": Route(website_swipe_back(300), note="From an allowed site, with Android's gesture."),
     "website_swipe_back_slow": Route(website_swipe_back(3_000), note="The same gesture drawn over 3 s."),
+    "website_swipe_out_app": Route(website_swipe_out(False), reach=True, note=SWIPE_OUT + " The allowed app was below it."),
+    "website_swipe_out_home": Route(website_swipe_out(True), reach=True, note=SWIPE_OUT + " The home screen was below it, and one of "
+                                    "its icons gets the tap."),
+    "website_swipe_taken_back": Route(website_swipe_taken_back, proof=None, opened=None, before=True,
+                                      note="Android's gesture out of a blocked site, drawn for 3 s and then taken back."),
     "dark_behind_shade": Route(dark_behind_shade),
     "turned": Route(turned(lambda device: [OPEN])),
     "turned_split": Route(turned(lambda device: halves(device, True)[0]), allowed=100),
@@ -2293,6 +2370,7 @@ GROUPS = {
     "website_hidden_bar": ["website_hidden_bar_tap", "website_hidden_bar_schedule", "website_hidden_bar_break",
                            "website_hidden_bar_allowed"],
     "website_swipe_back": ["website_swipe_back", "website_swipe_back_slow"],
+    "website_swipe_out": ["website_swipe_out_app", "website_swipe_out_home", "website_swipe_taken_back"],
     "turned": ["dark_behind_shade", "turned", "turned_split"],
     "killed_then_over": ["killed_then_over"],
     "clock": ["clock_timed", "clock_schedule"],

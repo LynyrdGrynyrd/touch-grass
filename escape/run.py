@@ -25,7 +25,8 @@ from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
 from timeline import (BLACK, CARD, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, hides_app, logged,
                       longest, merged, taken_by, value_at)
 
-TG = "org.touchgrass.nfcguard"
+NORMAL = "org.touchgrass.nfcguard"
+TG = os.environ.get("TOUCH_GRASS", NORMAL)  # The build's id. A test version has one of its own, to be installed beside the normal app.
 CODE = "com.andebugulin.nfcguard"
 DETECTOR = f"{TG}/{CODE}.service.ForegroundDetectorService"
 MAIN = f"{CODE}.ui.MainActivity"
@@ -1280,7 +1281,7 @@ def recover_with_cover(rig, name):
 
     with watching(device) as looks:
         if not rig.focused:
-            device.start(TG, MAIN)
+            device.start(TG, "", MAIN)
         for called in [*["open touch grass"] * rig.focused, "all controls", "recover access", "turn off modes" if rig.focused else "done"]:
             # If a touch is lost, what comes after it is missing.
             if not touch(called):
@@ -2648,6 +2649,55 @@ def update(then=None):
     return play
 
 
+@contextmanager
+def the_normal_app():
+    """For a while it's about the app that people already have, and not about the build that is tried."""
+    global TG, DETECTOR
+    tried = TG, DETECTOR
+    TG, DETECTOR = NORMAL, DETECTOR.replace(TG, NORMAL)
+    try:
+        yield
+    finally:
+        TG, DETECTOR = tried
+
+
+def side_by_side(rig, name):
+    """A test version comes beside the normal app, which had a mode whose focus is over. A call, the phone app and the way out by
+    Recover access, and then the normal app is opened once while the test version's focus is on."""
+    device = rig.device
+    if TG == NORMAL:
+        raise NotMeasured("This build has the normal app's own id")
+    with the_normal_app():
+        normal = TouchGrass(device, rig.before, rig.app.accessibility)
+        normal.focus(session(rig.allow))
+        normal.load(session(rig.allow, active=False))
+        device.home()
+        device.sh(f"am force-stop {TG}")
+        had = normal.saved()
+    rig.app = TouchGrass(device, rig.app.apk, rig.app.accessibility)
+    rig.load()
+    tried = {part: play(rig, f"{name}-{part}").under for part, play in (
+        ("call", incoming_call(False)), ("dialer", phone(DIALER, "(?i)dialer")), ("recovery", recover_with_cover))}
+    rig.load()
+    with the_normal_app():
+        device.start(TG, "", MAIN)
+        time.sleep(5)
+        opens = device.top() == TG
+        has = normal.saved()
+        changed = [key for key in had | has if had.get(key) != has.get(key)]
+    device.home()
+    timeline = device.probe(name, 11_000, ["wait 500", "mark", OPEN])
+    call, dialer, out = (part["reached"] for part in tried.values())
+    # The emulator's modem drops some calls by itself once they are answered.
+    touched = [call["touched"] or call.get("dropped_ms") is not None, dialer["touched"], out["touched"]]
+    timeline.under = {"beside": tried | {"normal_changed": changed, "normal_opens": opens}, "reached": {
+        "opened": all(part["opened"] for part in (call, dialer, out)), "touched": all(touched),
+        "stayed": all(part["stayed"] for part in (call, dialer, out)),
+        "under_cover_ms": max(part["under_cover_ms"] or 0 for part in (call, dialer, out)),
+        "cover_once_answered_ms": call.get("cover_once_answered_ms")}}
+    return timeline
+
+
 def may_read_windows(device):
     """Whether Touch Grass's service may read which windows are open: by Android, or None if it isn't connected, and by
     the last trace of it, or None without one."""
@@ -2993,6 +3043,8 @@ ROUTES = {
     "frozen_dialer": Route(broken(hangs="process"), own_state=True, steady=False,
                            note="Touch Grass's process was stopped for 30 s while its cover was up, as when Android freezes one. It mustn't "
                                 "end for that. " + BROKEN),
+    "side_by_side": Route(side_by_side, own_state=True, steady=False, reach=True, note="The normal app is the old build. The test version "
+                          "was installed beside it, with an id of its own."),
     "update": Route(update(), own_state=True, steady=False, note=UPDATED),
     "update_killed": Route(update(killed), own_state=True, steady=False, note=UPDATED + " Its process was ended first."),
     "update_switched": Route(update(switched), own_state=True, steady=False,
@@ -3065,6 +3117,7 @@ GROUPS = {
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
+    "side_by_side": ["side_by_side"],  # Only for a build with an id of its own.
     "after_update": ["update", "update_killed", "update_switched"],
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
@@ -3441,6 +3494,11 @@ def over_popup(controls, runs):
     return lines
 
 
+def both_work(run):
+    """Whether a test version left the normal app beside it alone, and still blocks once that was opened."""
+    return not run["beside"]["normal_changed"] and run["beside"]["normal_opens"] and run["longest_ms"] <= LIMIT_MS
+
+
 def reachable(route, control, runs, controls=()):
     """The result of a route about something nobody may lose."""
     # A call that Android had begun to answer wasn't kept from anyone. Whether focus loses more of those, calls.py says.
@@ -3453,7 +3511,7 @@ def reachable(route, control, runs, controls=()):
     over_call = lambda run: run["reached"].get("cover_once_answered_ms") or [0, 0]
     hidden = lambda run: [max(bounds) for bounds in zip(*over_calls(run))]
     fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run)
-                        and hidden(run)[0] <= LIMIT_MS)
+                        and hidden(run)[0] <= LIMIT_MS and ("beside" not in run or both_work(run)))
     note = [route.note] if route.note else []
     if "popup_covers" in control["reached"]:
         note += over_popup([control, *controls], runs)
@@ -3532,6 +3590,18 @@ def reachable(route, control, runs, controls=()):
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
                     + " after the blocked app was opened, by run. HOMEs of ours, none of them needed, by run: "
                     + ", ".join("unknown" if run["our_homes"] is None else str(run["our_homes"]) for run in runs) + ".")
+    if "beside" in control:
+        for name, tries in ("off", [control]), ("on", runs):
+            for run in tries:
+                beside = run["beside"]
+                lost = [part for part in ("call", "dialer", "recovery") if not beside[part]["reached"]["touched"]]
+                note.append(f"With focus {name}: {' and '.join(lost) or 'nothing'} lost a touch. Ours lay over the call for "
+                            f"{beside['call']['reached']['under_cover_ms']} ms and over the dialer for "
+                            f"{beside['dialer']['reached']['under_cover_ms']} ms. The normal app "
+                            f"{'did NOT keep its ' + ', '.join(beside['normal_changed']) if beside['normal_changed'] else 'kept its state'} and "
+                            f"{'opens' if beside['normal_opens'] else 'does NOT open'}. After that the blocked app was usable for "
+                            f"{run['longest_ms']} to {run['longest_upper_ms']} ms.")
+            note += [recovery_note(name, run["beside"]["recovery"]) for run in tries]
     if "recovery" in control:
         note += [recovery_note(name, run) for name, tries in (("off", [control]), ("on", runs)) for run in tries]
     if "our_windows" in control:

@@ -1,0 +1,25 @@
+Commit 3da57909c7875ecc5e4408507913de824ce4b706
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index ba7f023..a1de2a7 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -25,7 +25,7 @@ android {
+     compileSdk = 36
+ 
+     defaultConfig {
+-        applicationId = "org.touchgrass.nfcguard"
++        applicationId = "org.touchgrass.nfcguard.trial"
+         minSdk = 26
+         targetSdk = 36
+         versionCode = 37
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7e65453..e25eb0c 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name" translatable="false">Touch Grass</string>
++    <string name="app_name" translatable="false">Touch Grass Test</string>
+     <string name="accessibility_service_description">TOUCH GRASS uses this to reliably detect which app is in the foreground. This is needed on some devices (like Pixel) where the standard detection method fails when returning from the recent apps screen. TOUCH GRASS sees which app windows are open. In a browser it also reads the address bar and checks which of the browser\'s own screens is showing. It never stores or sends this.</string>
+     <string name="widget_description">Quickly activate TOUCH GRASS modes from your home screen</string>
+     <string name="common_cant_mix_block_and_allow">Can\'t mix BLOCK and ALLOW ONLY. Turn off the active mode first.</string>

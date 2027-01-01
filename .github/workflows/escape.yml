@@ -42,7 +42,7 @@ jobs:
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh owner old
+        run: bash escape/release.sh owner old trial
       - name: Order the timing jobs
         id: order
         run: |
@@ -159,6 +159,8 @@ jobs:
             ${{ matrix.group == 'cost_left_open_still' && '--still' || '' }} \
             ${{ matrix.group == 'cost_screen_on' && '--screen-on' || '' }}
       - name: Time the routes
+        env:
+          TOUCH_GRASS: org.touchgrass.nfcguard${{ startsWith(matrix.build, 'trial') && '.trial' || '' }}
         if: ${{ !startsWith(matrix.group, 'cost') && steps.earlier.outputs.cache-hit != 'true' }}
         run: |
           commit=$(cat "apks/${{ matrix.build }}.commit")

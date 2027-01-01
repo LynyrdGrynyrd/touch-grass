@@ -44,7 +44,7 @@ def called(after, cover=0):
 
 class TimelineTest(unittest.TestCase):
     def test_every_route_gets_recorded_once(self):
-        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed"})
+        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side"})
 
     def test_a_recording_comes_back_from_the_phone_as_it_was_made(self):
         """Through adb's own answers, where a text loses the end of its last line."""
@@ -1436,6 +1436,25 @@ class TimelineTest(unittest.TestCase):
             return reachable(ROUTES["recover_with_cover"], fine, [fine, run])["status"]
         self.assertEqual([judge(), judge(501, 700), judge(400, 600), judge(stayed=False), judge(touched=False)],
                          ["held", "broke_allowed", "unclear", "broke_allowed", "broke_allowed"])
+
+    def test_a_test_version_beside_the_normal_app(self):
+        fine = {"touched": ["done"], "lost": None, "seconds_left": [3], "ended": True, "free": True, "looks": 9}
+        part = {"reached": {"touched": True, "under_cover_ms": 80, "under_cover_upper_ms": 90}}
+
+        def judge(usable=90, changed=(), opens=True, **other):
+            """With focus off the blocked app is free."""
+            tried = lambda usable, changed, opens, **other: {
+                "hidden_ms": 0, "longest_ms": usable, "longest_upper_ms": usable + 60,
+                "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 80} | other,
+                "beside": {"call": part, "dialer": part, "recovery": part | {"recovery": fine},
+                           "normal_changed": list(changed), "normal_opens": opens}}
+            return reachable(ROUTES["side_by_side"], tried(10_400, (), True), [tried(90, (), True), tried(usable, changed, opens, **other)])
+        held = judge()
+        self.assertEqual(held["status"], "held")
+        self.assertIn("The normal app kept its state and opens.", held["note"])
+        wrong = [judge(10_400), judge(changed=["modes"]), judge(opens=False), judge(touched=False), judge(under_cover_ms=501)]
+        self.assertEqual({result["status"] for result in wrong}, {"broke_allowed"})
+        self.assertIn("did NOT keep its modes", wrong[1]["note"])
 
     def test_what_stays_of_a_cover_once_touch_grass_was_killed(self):
         cover, none = f"{'f' * 288},{'0' * 288}", f"{'0' * 288},{'0' * 288}"

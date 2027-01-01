@@ -368,7 +368,9 @@ internal class WindowEnforcer(
             // HOME can come before we know the window, from usage events. Or the app has gone on to its next window meanwhile.
             leaving = plan.home?.takeIf { home.sentFor(it.app) }?.window
             // While one app makes way for another there is none in the list. That does not tell whether it has left.
-            if (leaving == null && !noApp) home.forget()
+            // Below a window that takes all touches there never is one, but then usage events tell.
+            val otherInFront = askUsage && !inFront.isNullOrEmpty() && inFront.none(home::sentFor)
+            if (leaving == null && (!noApp || otherInFront)) home.forget()
         }
         // With the focus elsewhere, HOME has done its work, whatever the list says.
         plan.home?.takeIf { it.window == leaving && it.window !in outOfFocus && home.settling() == 0L }?.let {

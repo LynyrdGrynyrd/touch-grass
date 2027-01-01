@@ -1591,6 +1591,73 @@ class WindowEnforcerTest {
         assertEquals(1, homes())
     }
 
+    @Test fun `an app that is opened again below a large floating window goes Home again`() {
+        opened(2, home)
+        opened(93, "example.overlay")
+        for (window in listOf(system(93, allButAStrip, focused = true), system(93, screen, focused = true))) {
+            startOver(next = {})
+            look(window)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            repeat(4) { round ->
+                opened(1, social)
+                assertTrue("$round", requireNotNull(look(window, inFront = listOf(social))).sentHome)
+                look(window, inFront = emptyList())
+                assertFalse("HOME is still at work", requireNotNull(look(window, inFront = listOf(social))).sentHome)
+                opened(2, home)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+                look(window, inFront = listOf(home))
+                ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+            }
+        }
+    }
+
+    /** After our HOME, whatever opens below the window is not listed either. Another HOME would close it. */
+    @Test fun `below a large floating window no second HOME meets what opens after the first`() {
+        opened(93, "example.overlay")
+        val window = system(93, allButAStrip, focused = true)
+        for (first in listOf(openWindow(1, screen, focused = true), window)) {
+            for (next in listOf("com.android.phone", notes)) {
+                startOver(next = {})
+                opened(1, social)
+                look(first)
+                look(window)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                val before = homes()
+                assertTrue(requireNotNull(look(window, inFront = listOf(social))).sentHome)
+                opened(2, home)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+                look(window, inFront = listOf(home))
+                // Nothing is in front until the next one has started, and it reports its window last.
+                for (inFront in listOf(emptyList(), listOf(next), emptyList(), listOf(next))) {
+                    assertTrue("$next $inFront", requireNotNull(look(window, inFront = inFront)).blocked.isEmpty())
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+                }
+                opened(3, next)
+                look(window, inFront = listOf(next))
+                assertTrue(covers().isEmpty())
+                assertEquals("$next", before + 1, homes())
+            }
+        }
+    }
+
+    @Test fun `below a large floating window late usage events bring no second HOME before the first had its time`() {
+        opened(93, "example.overlay")
+        val window = system(93, allButAStrip, focused = true)
+        startOver(next = {})
+        look(window)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertTrue(requireNotNull(look(window, inFront = listOf(social))).sentHome)
+        for (wait in listOf(0L, 500, 499)) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(wait))
+            for (inFront in listOf(listOf(social), emptyList(), listOf(social, home))) look(window, inFront = inFront)
+            assertEquals("after $wait ms more", 1, homes())
+        }
+        look(window, inFront = listOf(social))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
+        look(window, inFront = listOf(social))
+        assertEquals("it did not work", 2, homes())
+    }
+
     /** HOME may close what floats there. So it waits until usage events have settled, wherever the app was before. */
     @Test fun `below a floating window that fills the screen a last place is not enough for HOME`() {
         opened(1, social)

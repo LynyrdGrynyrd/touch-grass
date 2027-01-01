@@ -256,7 +256,8 @@ animation, about a quarter of a second. Only after our own HOME the cover waits 
 
 A second HOME for the same app also needs proof that the first one did not work: since then no other
 app's window has reported itself and no call has started. Otherwise the app stays covered in place.
-The same goes after two HOMEs.
+The same goes after two HOMEs. Once the app has left, opening it again counts anew. Below a window that
+takes all touches the list can't tell, so there it has left when usage events name another app.
 
 The blocking screen, the covers and the card are drawn without Android's render thread. On a busy
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
@@ -360,7 +361,8 @@ Known limits:
   checked in Tor itself.
 - **What an allowed app floats over others is never covered, and a blocked app can show through it.** It
   can be an alarm. From a quarter of the blocked app on, the app goes Home below it, but not during a call.
-  Below less than that it stays visible. So does a split screen below a window that takes all touches, if
+  HOME also closes an assistant or an edge panel that the person has opened over it. If less than a
+  quarter is open, the app stays visible there. So does a split screen below a window that takes all touches, if
   Android never listed it, because usage events then name two apps. Windows made for Android 7 or older can
   ignore HOME, and the app stays visible but out of reach.
 - **A window that never says whose it is can be the notification shade.** If one fills the

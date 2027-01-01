@@ -2,6 +2,7 @@
 
 import unittest
 
+from run import ROUTES, button, Node, reachable
 from timeline import Timeline, longest, merged
 
 APP = "blocked"
@@ -177,6 +178,35 @@ class TimelineTest(unittest.TestCase):
         timeline = Timeline("X 0 mark\nX 9000 left", "allowed resume 1100\nallowed pause 2000\n"
                             "allowed resume 3100\nallowed pause 3200\n")
         self.assertEqual(timeline.thrown_out("allowed", [(1000, 1900), (3000, 3900), (5000, 5900)]), 2)
+
+    def test_sound_is_timed_by_the_kind_of_its_app(self):
+        timeline = Timeline("X 1000 mark\nP 900,1\nP 1200,1,14\nP 1300,14,1,14\nP 1700,1\nP 2000\nX 2500 left")
+        self.assertEqual(timeline.playing(14), [[1200, 1700]])
+        self.assertEqual(timeline.playing(1), [[900, 2000]])
+        # What still plays when the recording ends counts to its end.
+        self.assertEqual(run(0, 0, extra="P 900,1").playing(1), [[900, 1050]])
+
+    def test_help_has_to_open_stay_take_touches_and_be_seen(self):
+        def judge(control=(), **changes):
+            run = lambda **more: {"hidden_ms": 0, "reached": {
+                "opened": True, "stayed": True, "touched": True, "under_cover_ms": 0} | more}
+            return reachable(ROUTES["emergency_dialer"], run(**dict(control)), [run(), run(**changes)])["status"]
+
+        self.assertEqual(judge(cover_up=True), "held")
+        for lost in ({"opened": False}, {"stayed": False}, {"touched": False}, {"under_cover_ms": 501}):
+            self.assertEqual(judge(**lost), "broke_allowed")
+            self.assertEqual(judge(control=lost), "not_measured")
+        # Without a cover before it, a good run says nothing and a bad one still counts.
+        self.assertEqual(judge(cover_up=False), "not_reproduced")
+        self.assertEqual(judge(cover_up=False, touched=False), "broke_allowed")
+        # A menu without such a button can't be touched.
+        self.assertEqual(judge(touched=None), "held")
+
+    def test_a_button_is_found_by_any_of_its_names(self):
+        label = Node("0", (0, 0, 9, 9), False, "label", "Answer", "")
+        call = Node("0", (0, 0, 9, 9), True, "", "", "Answer call")
+        self.assertIs(button([label, call], "answer( call)?"), call)
+        self.assertIs(button([label], "answer( call)?"), label)
 
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"

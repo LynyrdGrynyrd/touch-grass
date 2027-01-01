@@ -16,12 +16,16 @@ import android.graphics.RegionIterator;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.hardware.input.InputManager;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Base64;
@@ -32,6 +36,8 @@ import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -44,6 +50,7 @@ import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
@@ -74,6 +81,8 @@ import java.util.regex.Pattern;
  *   N time,shows                                      whether the window to close is there, 1 or 0
  *   Q time,took                                       a question to a service, which only the main thread
  *                                                     of its app answers, and how long that took
+ *   P time,usage...                                   which kinds of sound Android is playing from now on, by
+ *                                                     the usage that their apps gave
  *   W time,share                                      how much of the screen, in thousandths, windows of
  *                                                     the watched app cover that take touches
  */
@@ -139,7 +148,8 @@ public final class Probe extends Instrumentation {
     public void onStart() {
         try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), "timeline.txt"))) {
             timeline = out;
-            watch();
+            if (arguments.containsKey("read")) read();
+            else watch();
         } catch (Exception e) {
             failure = trace(e);
         }
@@ -205,6 +215,37 @@ public final class Probe extends Instrumentation {
             mirror.release();
             reader.close();
         }
+    }
+
+    /**
+     * What every window says and where, a line each, for the rig to find a button by its name. Only this way of
+     * starting reads the screen, and the rig never does it while it times something.
+     */
+    private void read() throws Exception {
+        ui = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
+        ui.setServiceInfo(info);
+        // Android hands out the windows only some time after being asked for them.
+        for (int i = 0; i < 30 && ui.getWindows().isEmpty(); i++) SystemClock.sleep(100);
+        int number = 0;
+        for (AccessibilityWindowInfo window : ui.getWindows()) read(number++, window.getRoot());
+    }
+
+    private void read(int window, AccessibilityNodeInfo node) {
+        if (node == null || !node.isVisibleToUser()) return;
+        Rect at = new Rect();
+        node.getBoundsInScreen(at);
+        write(window + "\t" + at.left + '\t' + at.top + '\t' + at.right + '\t' + at.bottom + '\t'
+                + (node.isClickable() ? 1 : 0) + '\t' + line(node.getViewIdResourceName()) + '\t' + line(node.getText())
+                + '\t' + line(node.getContentDescription()));
+        for (int i = 0; i < node.getChildCount(); i++) read(window, node.getChild(i));
+    }
+
+    private static String line(CharSequence text) {
+        return text == null ? "" : text.toString().replaceAll("\\s+", " ");
     }
 
     /** Ask Android about the blocker while the app that it should have blocked is still open. */
@@ -546,6 +587,17 @@ public final class Probe extends Instrumentation {
                 }
                 case "comes": comes(rest.split(" ")); break;
                 case "close": close(rest); break;
+                case "sounds": {
+                    AudioManager audio = getContext().getSystemService(AudioManager.class);
+                    playing(audio.getActivePlaybackConfigurations());
+                    audio.registerAudioPlaybackCallback(new AudioManager.AudioPlaybackCallback() {
+                        @Override
+                        public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> players) {
+                            playing(players);
+                        }
+                    }, new Handler(Looper.getMainLooper()));
+                    break;
+                }
                 case "connections": started("connections", () -> connections(rest)); break;
                 case "ask":
                     started("asker", () -> {
@@ -605,6 +657,12 @@ public final class Probe extends Instrumentation {
             }
         });
         came.await(Long.parseLong(app[1]), TimeUnit.MILLISECONDS);
+    }
+
+    private void playing(List<AudioPlaybackConfiguration> players) {
+        StringBuilder row = new StringBuilder("P " + SystemClock.elapsedRealtime());
+        for (AudioPlaybackConfiguration player : players) row.append(',').append(player.getAudioAttributes().getUsage());
+        write(row.toString());
     }
 
     /** What Android says about each window on the screen. */

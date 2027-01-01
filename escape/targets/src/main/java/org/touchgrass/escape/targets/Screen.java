@@ -1,8 +1,10 @@
 package org.touchgrass.escape.targets;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,6 +34,18 @@ public class Screen extends Activity {
         if (Build.VERSION.SDK_INT >= 31 && pip != before) {
             setPictureInPictureParams(new PictureInPictureParams.Builder().setAutoEnterEnabled(pip).build());
         }
+        // As banks do, so that nobody can be led to tap through another app's window.
+        findViewById(android.R.id.content).setFilterTouchesWhenObscured(intent.getBooleanExtra("shy", false));
+        int usage = intent.getIntExtra("sound", 0);
+        if (usage != 0) Sound.play(getApplicationContext(), usage);
+        if (intent.getBooleanExtra("ask", false)) requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        // Nothing comes back if the dialog was interrupted.
+        if (results.length > 0) log(results[0] == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
     }
 
     @Override

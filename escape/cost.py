@@ -41,15 +41,10 @@ def switching(device, seconds, every):
             time.sleep(max(0, every - (time.monotonic() - began)))
 
 
-def up(device):
-    """Whether Touch Grass has a window of its service on the screen."""
-    return f" u0 {TG}}}" in device.sh("dumpsys window windows")
-
-
 def memory(device):
     """Memory of Touch Grass in KB while its cover or card is up, or None if neither was all the time."""
-    before, dump = up(device), device.sh(f"dumpsys meminfo {TG}")
-    return before and up(device) and {
+    before, dump = device.shows(TG), device.sh(f"dumpsys meminfo {TG}")
+    return before and device.shows(TG) and {
         name: int(re.search(rf"{name}:\s+(\d+)", dump)[1])
         for name in ("TOTAL PSS", "Java Heap", "Native Heap", "Graphics")} or None
 

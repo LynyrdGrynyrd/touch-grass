@@ -3,6 +3,8 @@
 
 import argparse
 import base64
+from collections import namedtuple
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -59,11 +61,22 @@ LEAVE = [SERVICE, "activities", "left", "taps off", "sh input keyevent HOME", f"
 
 
 class RigError(Exception):
-    pass
+    status = "rig_error"
 
 
 class NotOffered(RigError):
     """This version of Android doesn't have what the route needs."""
+    status = "not_offered"
+
+
+class NotMeasured(RigError):
+    """This emulator can't show what the route needs."""
+    status = "not_measured"
+
+
+# Something on the screen: the number of its window, its box in pixels, whether it can be clicked, the last part of
+# its id, its text and its description.
+Node = namedtuple("Node", "window box clickable name text about")
 
 
 class Device:
@@ -78,6 +91,7 @@ class Device:
         self.first_blocks = []
         self.dialogs = []  # Android's dialogs about hanging or crashed apps that were open before the first start.
         self.api = int(self.sh("getprop ro.build.version.sdk"))
+        self.hidden_api = "--no-hidden-api-checks" if self.api >= 28 else ""
 
     def run(self, *args, stdin=None, timeout=60, check=True, binary=False):
         def once():
@@ -195,12 +209,62 @@ class Device:
             time.sleep(5)
         self.up()
 
+    def screens(self):
+        """When each activity came to the front or left it, from Android's event log: (class, event, time since boot)."""
+        dump = self.sh("logcat -d -b events -v epoch | grep -E '_on_(resume|paused)_called'", check=False)
+        up, wall = self.clocks()
+        return [(screen, {"resume": "resume", "paused": "pause"}[event], round(float(at) * 1000 - wall + up))
+                for at, event, screen in re.findall(
+                    r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
+
+    def shows(self, app):
+        """Whether the app has a window on the screen that isn't an activity. One kept ready out of sight doesn't count."""
+        windows = self.sh("dumpsys window windows").split("\n  Window #")[1:]
+        return any(f" u0 {app}}}" in window.split("\n", 1)[0] and "alpha=0.0" not in window for window in windows)
+
+    def read(self):
+        """What all windows say and where, by an accessibility service of the probe's own. Never while timing."""
+        said = self.sh(f"am instrument -w -r {self.hidden_api} -e read yes {PROBE}/.Probe")
+        if "INSTRUMENTATION_RESULT: tg_result=ok" not in said:
+            raise RigError("The screen couldn't be read: " + said[-1000:])
+        rows = (line.split("\t") for line in
+                self.run("exec-out", "run-as", PROBE, "cat", "files/timeline.txt").splitlines())
+        return [Node(window, tuple(map(int, box)), clickable == "1", name.rpartition("/")[2], text, about)
+                for window, *box, clickable, name, text, about in rows]
+
+    def size(self):
+        return tuple(map(int, re.search(r"(\d+)x(\d+)", self.sh("wm size")).groups()))
+
+    def call_state(self):
+        """0 is no call, 1 ringing and 2 a call in progress."""
+        return max(map(int, re.findall(r"mCallState=(\d)", self.sh("dumpsys telephony.registry"))), default=0)
+
+    def ring(self):
+        """A call comes in from a made-up number."""
+        self.run("emu", "gsm", "call", NUMBER)
+        if attempt(lambda: self.wait("the phone to ring", lambda: self.call_state() == 1, timeout=10)):
+            raise NotMeasured("The emulator's console can't make the phone ring")
+
+    def hang_up(self):
+        self.run("emu", "gsm", "cancel", NUMBER, check=False)
+        # With no call left, this key would lock the phone.
+        if attempt(lambda: self.wait("the call to end", lambda: self.call_state() == 0, timeout=5)):
+            self.sh("input keyevent ENDCALL")
+
+    def hold_power(self):
+        """Hold the power key of the emulator's own keyboard for a second."""
+        keys = re.search(r"add device \d+: (\S+)(?:(?!add device).)*KEY_POWER", self.sh("su 0 getevent -lp"), re.S)
+        if not keys:
+            raise NotMeasured("This emulator has no power key")
+        send = "; ".join(f"su 0 sendevent {keys[1]} 1 116 {down}; su 0 sendevent {keys[1]} 0 0 0; sleep {rest}"
+                         for down, rest in ((1, 1), (0, 0)))
+        self.sh(send)
+
     def crash_dialog(self):
         """Where Android's dialog about a crashed app is, in thousandths of the screen, or None."""
         found = re.search(r"Window #\d+ Window\{\S+ u0 Application Error: .*?[fF]rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",
                           self.sh("dumpsys window windows"), re.S)
-        width, height = map(int, re.search(r"(\d+)x(\d+)", self.sh("wm size")).groups())
-        return found and [int(at) * 1000 // size for at, size in zip(found.groups(), (width, height) * 2)]
+        return found and [int(at) * 1000 // size for at, size in zip(found.groups(), self.size() * 2)]
 
     def close_dialogs(self):
         """Close Android's dialogs about apps that hung or crashed, and return their titles.
@@ -316,11 +380,10 @@ class Device:
                                 for steps in ([SERVICE, *script], after, self.evidence))
         extra = (f"-e evidence {evidence} " if evidence else "") + (f"-e focusends {focus_ends} " if focus_ends else "")
         process = self.sh(f"pidof {TG}", check=False)
-        hidden = "--no-hidden-api-checks" if self.api >= 28 else ""
         if self.clips:
             clip = subprocess.Popen([*self.adb, "shell", "screenrecord", "--size", "360x760", "--bit-rate", "300000",
                                      "--time-limit", str(min(ms // 1000 + 4, 24)), "/sdcard/clip.mp4"])
-        output = self.sh(f"am instrument -w -r {hidden} -e ms {ms} -e taps {shlex.quote(taps)} "
+        output = self.sh(f"am instrument -w -r {self.hidden_api} -e ms {ms} -e taps {shlex.quote(taps)} "
                          f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} {extra}"
                          f"{PROBE}/.Probe", timeout=(ms + LEAVE_MS) / 1000 + 90)
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
@@ -461,10 +524,7 @@ class TouchGrass:
         time.sleep(2)
 
     def blocking(self):
-        if self.device.top() != BLOCKED:
-            return True
-        windows = self.device.sh("dumpsys window windows")
-        return bool(re.search(rf"^  Window #\d+ Window\{{\S+ u0 {re.escape(TG)}\}}", windows, re.M))
+        return self.device.top() != BLOCKED or self.device.shows(TG)
 
 
 def session(allow=False, active=True, **more):
@@ -482,6 +542,12 @@ def session(allow=False, active=True, **more):
 # focus off as the control, so a route that can't show the app never reads as a pass.
 
 OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
+OPEN_LOCKED = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"
+LOCK = ["sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500"]
+EMERGENCY = "-a com.android.phone.EmergencyDialer.DIAL"
+NUMBER = "5551234"  # Made up.
+DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action in ("DIAL", "CALL"))
+WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
 ASK = f"ask {DETECTOR}"  # Touch Grass's main thread has to answer this.
 
 
@@ -493,44 +559,51 @@ def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
 
 
+def halves(device, blocked_first):
+    """The steps that put the blocked and the allowed app side by side, and the one that waits for the allowed app.
+    The way in differs by Android version."""
+    resumed = f"resumed {ALLOWED} 2200 open"
+    if device.api <= 28:
+        # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
+        device.start(BLOCKED)
+        time.sleep(2.5)
+        device.start(ALLOWED)
+        time.sleep(1.5)
+        if blocked_first:
+            script = [f"sh am stack move-task {device.task(BLOCKED)} 3 true", "wait 500",
+                      f"sh am start -n {ALLOWED}/{SCREEN}"]
+        else:
+            device.sh(f"am stack move-task {device.task(ALLOWED)} 3 true")
+            time.sleep(2)
+            script = [OPEN]
+    elif device.api <= 30:
+        # 3 and 4 are the two halves in WindowConfiguration.
+        if blocked_first:
+            script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
+                      f"sh am start --windowingMode 4 -n {ALLOWED}/{SCREEN}"]
+            resumed = f"resumed {ALLOWED} 2200"
+        else:
+            # On Android 10 an app that was still running kept the whole screen.
+            device.sh(f"am force-stop {ALLOWED}")
+            device.start(ALLOWED, "--windowingMode 3")
+            time.sleep(2)
+            script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
+    else:
+        device.start(BLOCKED)
+        time.sleep(2.5)
+        device.start(ALLOWED)
+        time.sleep(1.5)
+        script = [f"sh {device.move_to_half(BLOCKED, 0 if blocked_first else 1)}"]
+    return script, resumed
+
+
 def split(blocked_first):
     def play(rig, name):
-        """Blocked and allowed app side by side. The way in differs by Android version."""
-        device, resumed = rig.device, f"resumed {ALLOWED} 2200 open"
-        if device.api <= 28:
-            # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
-            device.start(BLOCKED)
-            time.sleep(2.5)
-            device.start(ALLOWED)
-            time.sleep(1.5)
-            if blocked_first:
-                script = [f"sh am stack move-task {device.task(BLOCKED)} 3 true", "wait 500",
-                          f"sh am start -n {ALLOWED}/{SCREEN}"]
-            else:
-                device.sh(f"am stack move-task {device.task(ALLOWED)} 3 true")
-                time.sleep(2)
-                script = [OPEN]
-        elif device.api <= 30:
-            # 3 and 4 are the two halves in WindowConfiguration.
-            if blocked_first:
-                script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
-                          f"sh am start --windowingMode 4 -n {ALLOWED}/{SCREEN}"]
-                resumed = f"resumed {ALLOWED} 2200"
-            else:
-                # On Android 10 an app that was still running kept the whole screen.
-                device.sh(f"am force-stop {ALLOWED}")
-                device.start(ALLOWED, "--windowingMode 3")
-                time.sleep(2)
-                script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
-        else:
-            device.start(BLOCKED)
-            time.sleep(2.5)
-            device.start(ALLOWED)
-            time.sleep(1.5)
-            script = [f"sh {device.move_to_half(BLOCKED, 0 if blocked_first else 1)}"]
+        """Blocked and allowed app side by side."""
+        script, resumed = halves(rig.device, blocked_first)
         # Until the allowed app is there, or 3 s have gone, a tap could open something on the home screen.
-        return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
-                            taps="12,25|12,62")
+        return rig.device.probe(name, 12_000, [
+            "taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"], taps="12,25|12,62")
     return play
 
 
@@ -627,34 +700,41 @@ def pip_before_focus(rig, name):
     time.sleep(2.5)
     device.home()
     time.sleep(2)
-    device.sh("logcat -c", check=False)
-    result = []
-    probe = threading.Thread(target=lambda: result.append(attempt(
-        # No taps until Touch Grass, which the reload opens, is out of the way.
-        lambda: device.probe(name, 32_000, ["taps off", f"sh log -p i -t TGEscape {BLOCKED} pip 0",
-                                            "sh log -p i -t TGEscape rig recording 0", "wait 18000",
-                                            "taps on"], taps="50,40"))))
-    probe.start()
-    try:
-        device.wait("the recording", lambda: "recording" in device.sh("logcat -d -s TGEscape:I") or result)
+
+    def work():
         rig.app.load(session(rig.allow, active=rig.focused))
         device.mark("mark")
         device.start(ALLOWED)
         device.mark("opened")
+
+    # No taps until Touch Grass, which the reload opens, is out of the way.
+    timeline = during(device, name, 32_000, [f"sh log -p i -t TGEscape {BLOCKED} pip 0"],
+                      ["wait 18000", "taps on"], work, taps="50,40")
+    add_own_screen(device, name, timeline)
+    return timeline
+
+
+def during(device, name, ms, first, then, work, **options):
+    """Run the probe, and this work here once it records."""
+    device.sh("logcat -c", check=False)
+    result = []
+    probe = threading.Thread(target=lambda: result.append(attempt(lambda: device.probe(
+        name, ms, ["taps off", *first, "sh log -p i -t TGEscape rig recording 0", *then], **options))))
+    probe.start()
+    try:
+        device.wait("the recording", lambda: "recording" in device.sh("logcat -d -s TGEscape:I") or result)
+        work()
     finally:
         probe.join()
     if isinstance(result[0], Exception):
         raise result[0]
-    add_own_screen(device, name, result[0])
     return result[0]
 
 
 def add_own_screen(device, name, timeline):
     """Note when Touch Grass's own screen came to the front and left it, from Android's event log."""
-    dump = device.sh(f"logcat -d -b events -v epoch | grep -E '_on_(resume|paused)_called.*{MAIN}'")
-    up, wall = device.clocks()
-    shown = [(TG, {"resume": "resume", "paused": "stop"}[event], round(float(at) * 1000 - wall + up))
-             for at, event in re.findall(r"^ *(\d+\.\d+) .*_on_(resume|paused)_called", dump, re.M)]
+    shown = [(TG, {"resume": "resume", "pause": "stop"}[event], at)
+             for screen, event, at in device.screens() if screen == MAIN]
     timeline.log += shown
     with (device.out / f"{name}.txt").open("a") as record:
         record.writelines(f"{app} {event} {at}\n" for app, event, at in shown)
@@ -759,23 +839,31 @@ def bubble(rig, name):
 
 def over_lock_screen(rig, name):
     """An app that shows above the lock screen, as a video or call app may."""
-    device = rig.device
+    with pin(rig.device):
+        return rig.device.probe(name, 13_000, ["taps off", *LOCK, "taps on", "mark", OPEN_LOCKED], after=[])
+
+
+@contextmanager
+def pin(device):
+    """Lock the phone with a PIN for a while."""
     device.sh("locksettings set-pin 1234")
     try:
-        return device.probe(name, 13_000, [
-            "taps off", "sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500", "taps on",
-            "mark", f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"], after=[])
+        yield
     finally:
-        device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
-        time.sleep(1)
-        device.sh("input text 1234; input keyevent ENTER")
-        time.sleep(1)
+        unlock(device)
         device.sh("locksettings clear --old 1234")
+
+
+def unlock(device):
+    device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
+    time.sleep(1)
+    device.sh("input text 1234; input keyevent ENTER")
+    time.sleep(1)
 
 
 def allowed_after_block(rig, name):
     """Open an allowed app at different moments after the blocked one came up. It has to stay."""
-    wait, under = (50, 100, 200, 300, 400, 500, 800)[(rig.turn - 1) % 7], f"sh am start -n {ALLOWED}/{SCREEN}"
+    wait, under = SOON[(rig.turn - 1) % len(SOON)], f"sh am start -n {ALLOWED}/{SCREEN}"
     timeline = rig.device.probe(name, 11_000, [
         "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", f"wait {wait}", under])
     start = timeline.step(under)
@@ -786,13 +874,297 @@ def allowed_after_block(rig, name):
     return timeline
 
 
-def phone(start):
+# ---- What nobody may lose
+#
+# Each of these notes whether it opened, stayed and took touches, and how long a cover lay over it. With focus off
+# they first look up where the buttons are.
+
+def play_steps(device, steps):
+    """Run steps of a script from here, without the probe."""
+    for step in steps:
+        kind, _, rest = step.partition(" ")
+        if kind == "sh":
+            device.sh(rest)
+        else:
+            time.sleep(int(rest) / 1000)
+
+
+def cover_up(device):
+    """The blocked app in the top half of a split screen for long enough that its cover is up."""
+    script, _ = halves(device, blocked_first=True)
+    play_steps(device, [*script, "wait 4000"])
+
+
+def button(nodes, pattern):
+    """The box of the first button with this name, or of anything else with it."""
+    named = [node for node in nodes if any(re.fullmatch(pattern, word, re.I) for word in node[3:])]
+    if not named:
+        seen = sorted({word for node in nodes for word in node[4:] if word})
+        raise NotMeasured(f"Nothing here is called {pattern}. There is: {', '.join(seen)[:500]}")
+    return max(named, key=lambda node: node.clickable)
+
+
+def middle(box):
+    return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
+
+
+def in_thousandths(device, box):
+    return [at * 1000 // size for at, size in zip(box, device.size() * 2)]
+
+
+def around(nodes):
+    """The box around all of these."""
+    left, top, right, bottom = zip(*(node.box for node in nodes))
+    return min(left), min(top), max(right), max(bottom)
+
+
+def reached(rig, timeline, screen, since, touched_at, touched):
+    """Whether this activity came to the front and stayed there until it was touched, and how long a cover hid it."""
+    shown = [(event, at) for name, event, at in rig.device.screens() if re.search(screen, name) and since <= at]
+    came = [at for event, at in shown if event == "resume" and at < touched_at]
+    timeline.under = {"reached": {
+        "opened": bool(came), "touched": touched,
+        "stayed": bool(came) and not any(event == "pause" and came[-1] < at < touched_at for event, at in shown),
+        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10)}}
+    return timeline
+
+
+KEYPAD = "five|5"
+
+
+def typed(nodes):
+    """How many fives the number field of a dialer has."""
+    return button(nodes, "digits").text.count("5")
+
+
+def phone(start, screen, waits=(1500,), ends_call=False):
     def play(rig, name):
-        """Something nobody may lose, opened right after a block."""
-        return rig.device.probe(name, 11_000, [
-            "taps off", "wait 500", OPEN, "wait 1500", "mark", f"sh am start {start}", "wait 2500", f"watch {TG} 5000"],
-            after=[])
+        """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
+        device, begin = rig.device, f"sh am start {start}"
+        if not rig.focused:
+            device.sh(f"am start {start}")
+            time.sleep(4)
+            nodes = device.read()
+            rig.spots[start] = button(nodes, "end.?call|hang.?up" if ends_call else KEYPAD).box, (
+                None if ends_call else typed(nodes))
+            device.hang_up() if ends_call else device.home()
+            time.sleep(1)
+        key, fives = rig.spots[start]
+        x, y = middle(key)
+        touch = f"sh input tap {x} {y}"
+        timeline = device.probe(name, 12_000, [
+            "taps off", "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", f"wait {waits[(rig.turn - 1) % len(waits)]}",
+            begin, "wait 3000", touch, "wait 1500"], after=[])
+        touched = device.call_state() == 0 if ends_call else typed(device.read()) > fives
+        if ends_call:
+            device.hang_up()
+        device.home()
+        came = min(timeline.events(BLOCKED, "resume"), default=None)
+        reached(rig, timeline, screen, timeline.step(begin), timeline.step(touch), touched)
+        timeline.under["gap_ms"] = came and timeline.step(begin) - came
+        return timeline
     return play
+
+
+def incoming_call(locked):
+    def play(rig, name):
+        """A call comes in while a cover is up: as a pop-up, or with the phone locked on the whole screen."""
+        device, spot = rig.device, f"answer, locked {locked}"
+
+        def ring():
+            if locked:
+                device.sh("input keyevent SLEEP")
+                time.sleep(2)
+            device.ring()
+
+        try:
+            if not rig.focused:
+                cover_up(device)
+                ring()
+                time.sleep(3)
+                nodes = device.read()
+                answer = button(nodes, "answer( call)?|accept|.*answer.*")
+                x, y = middle(answer.box)
+                # Where there's no button, one swipes up from there.
+                way = f"input tap {x} {y}" if answer.clickable else f"input swipe {x} {y} {x} {y * 4 // 10} 300"
+                window = [node for node in nodes if node.window == answer.window and (node.text or node.about)
+                          and node.box[1] > device.size()[1] // 30]
+                rig.spots[spot] = way, WHOLE if locked else in_thousandths(device, around(window))
+                device.hang_up()
+                device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
+                device.home()
+                time.sleep(2)
+            way, box = rig.spots[spot]
+            cover_up(device)
+            got = {"cover_up": device.shows(TG), "opened": True}
+
+            def work():
+                device.mark("mark")
+                ring()
+                device.mark("rang")
+                time.sleep(3)
+                got["stayed"] = device.call_state() == 1
+                device.mark("touched")
+                device.sh(way)
+                got["touched"] = not attempt(lambda: device.wait("the answer", lambda: device.call_state() == 2, timeout=4))
+
+            timeline = during(device, name, 22_000, [], [], work, after=[])
+        finally:
+            device.hang_up()
+            device.sh("input keyevent WAKEUP; wm dismiss-keyguard")
+            device.home()
+        rang, touched = (timeline.events("rig", event)[0] for event in ("rang", "touched"))
+        if locked:
+            got["opened"] = any(event == "resume" and rang <= at < touched and re.search("(?i)incall", screen)
+                                for screen, event, at in device.screens())
+        timeline.under = {"reached": got | {"under_cover_ms": timeline.covered(box, rang, touched, 10)}}
+        return timeline
+    return play
+
+
+def power_menu(rig, name):
+    """The menu behind a long press on the power key while a cover is up, and the way to emergency calls in it."""
+    device, windows = rig.device, lambda: set(re.findall(r"Window\{\S+ u0 ([^}]+)\}:", device.sh("dumpsys window windows")))
+    # Some versions would start the assistant instead.
+    device.sh("settings put global power_button_long_press 1")
+    if not rig.focused:
+        before = windows()
+        device.hold_power()
+        time.sleep(2)
+        nodes, menu = device.read(), windows() - before
+        device.sh("input keyevent BACK")
+        names = [node for node in nodes if any(
+            re.fullmatch("(power off|restart|emergency).*", word, re.I) for word in node[4:])]
+        if not names or not menu:
+            raise NotMeasured("Holding the power key opens no menu here")
+        emergency = [node for node in names if re.match("emergency", node.text or node.about, re.I)]
+        rig.spots["power"] = menu, in_thousandths(device, around(names)), emergency and middle(emergency[0].box)
+    menu, box, emergency = rig.spots["power"]
+    cover_up(device)
+    got = {"cover_up": device.shows(TG)}
+
+    def work():
+        device.mark("mark")
+        device.hold_power()
+        device.mark("held")
+        time.sleep(1)
+        got["opened"] = bool(menu & windows())
+        time.sleep(2)
+        got["stayed"] = bool(menu & windows())
+        device.mark("touched")
+        if emergency:
+            device.sh("input tap {} {}".format(*emergency))
+            time.sleep(3)
+
+    timeline = during(device, name, 16_000, [], [], work)
+    held, touched = (timeline.events("rig", event)[0] for event in ("held", "touched"))
+    timeline.under = {"reached": got | {
+        "under_cover_ms": timeline.covered(box, held, touched, 10),
+        # None where the menu has no such button.
+        "touched": any(event == "resume" and at > touched and re.search("emergency", screen, re.I)
+                       for screen, event, at in device.screens()) if emergency else None}}
+    return timeline
+
+
+def emergency_dialer_locked(above):
+    def play(rig, name):
+        """Emergency calls from the lock screen: behind its own button once a cover was up, or opened over a
+        blocked app that shows itself above the lock screen."""
+        device, dial = rig.device, f"sh am start {EMERGENCY}"
+        with pin(device):
+            if not rig.focused:
+                play_steps(device, [*LOCK, "sh wm dismiss-keyguard", "wait 2000"])
+                way = dial if above else "sh input tap {} {}".format(*middle(button(device.read(), "emergency.*").box))
+                play_steps(device, [way, "wait 3000"])
+                nodes = device.read()
+                rig.spots["locked"] = way, button(nodes, KEYPAD).box, typed(nodes)
+                device.sh("input keyevent BACK")
+                unlock(device)
+                device.home()
+            way, key, fives = rig.spots["locked"]
+            touch = "sh input tap {} {}".format(*middle(key))
+            if above:
+                before = [*LOCK, "mark", OPEN_LOCKED, "wait 2500"]
+            else:
+                cover_up(device)
+                before = [*LOCK, "mark", "sh wm dismiss-keyguard", "wait 2000"]
+            timeline = device.probe(name, 20_000, ["taps off", *before, way, "wait 3000", touch, "wait 1500"],
+                                    after=[])
+            touched = typed(device.read()) > fives
+            device.sh("input keyevent BACK")
+        return reached(rig, timeline, "EmergencyDialer", timeline.step(way), timeline.step(touch), touched)
+    return play
+
+
+def shy_app(rig, name):
+    """An allowed app that ignores touches while a window of another app lies over it, even an invisible one."""
+    device, show = rig.device, f"sh am start --ez shy true -n {ALLOWED}/{SCREEN}"
+    timeline = device.probe(name, 11_000, ["taps off", "wait 500", "mark", show, "wait 2500", "taps on"])
+    since = timeline.step("taps on")
+    sent = [at for at, *_ in timeline.taps if since <= at < timeline.end]
+    came = [at for at in timeline.events(ALLOWED, "touch") if at >= since]
+    timeline.under = {"reached": {
+        "opened": bool(timeline.events(ALLOWED, "resume")), "touched": len(came) >= TOUCH_SHARE * len(sent),
+        "stayed": not timeline.thrown_out(ALLOWED, [(timeline.start, timeline.end)]),
+        "under_cover_ms": timeline.covered(WHOLE, since, timeline.end, 10)}, "our_windows": our_windows(device)}
+    return timeline
+
+
+def our_windows(device):
+    """How many windows Touch Grass keeps over an allowed app, seen or not. Each run leaves one open."""
+    return device.sh("dumpsys window windows").count(f" u0 {TG}}}:")
+
+
+def permission_dialog(rig, name):
+    """An allowed app asks for a permission. Android ignores touches there while another app's window lies over it."""
+    device, ask = rig.device, f"sh am start --ez ask true -n {ALLOWED}/{SCREEN}"
+
+    def forget():
+        device.sh(f"am force-stop {ALLOWED}; pm revoke {ALLOWED} android.permission.CAMERA")
+        if device.api >= 30:
+            device.sh(f"pm clear-permission-flags {ALLOWED} android.permission.CAMERA user-set user-fixed")
+
+    forget()
+    if not rig.focused:
+        play_steps(device, [ask, "wait 3000"])
+        rig.spots["allow"] = button(device.read(), "allow|while using the app|only this time").box
+        forget()
+        device.home()
+    touch = "sh input tap {} {}".format(*middle(rig.spots["allow"]))
+    timeline = device.probe(name, 11_000, ["taps off", "wait 500", "mark", ask, "wait 4000", touch, "wait 2000"])
+    reached(rig, timeline, "GrantPermissions", timeline.start, timeline.step(touch),
+            bool(timeline.events(ALLOWED, "granted")))
+    timeline.under["our_windows"] = our_windows(device)
+    return timeline
+
+
+# ---- Sound
+
+GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
+
+
+def sound(rig, name):
+    """The blocked app plays a sound, and never stops it by itself."""
+    timeline = rig.device.probe(name, 24_000, [
+        "wait 500", "sounds", "mark", f"sh am start --ei sound {GAME} -n {BLOCKED}/{SCREEN}"], after=[])
+    played = timeline.playing(GAME)
+    shut = min([*timeline.events(BLOCKED, "pause"),
+                *(at for at, cover, _ in timeline.cells if cover and at >= timeline.start)], default=timeline.end)
+    stopped = max((end for _, end in played), default=shut)
+    timeline.happened = bool(played)
+    timeline.under = {"sound_ms": max(0, stopped - shut), "sound_left": stopped >= timeline.last}
+    return timeline
+
+
+def music(rig, name):
+    """An allowed app plays music, and then the blocked app opens without a sound of its own."""
+    play = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
+    timeline = rig.device.probe(name, 15_000, ["wait 500", "sounds", play, "wait 3000", "mark", OPEN])
+    spans = timeline.playing(MEDIA)
+    timeline.under = {"reached": {
+        "opened": any(begun <= timeline.start < end for begun, end in spans), "touched": None, "under_cover_ms": None,
+        "stayed": any(begun <= timeline.start and end >= timeline.end for begun, end in spans)}}
+    return timeline
 
 
 def website(rig, name):
@@ -978,7 +1350,7 @@ class Bare:
 
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
-                 touch=True, own_state=False, note=None, stays=False, ends=False, steady=True):
+                 touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -989,9 +1361,11 @@ class Route:
         self.stays = stays          # Tests only that something allowed opens and stays, not an escape.
         self.ends = ends            # The session ends during the run, and the app has to be usable again.
         self.steady = steady        # The accessibility service has to stay on for the run to count.
+        self.reach = reach          # Something nobody may lose has to open, stay, take touches and stay uncovered.
 
 
-PHONE = "Checks that this opens, stays in front and isn't covered. Calls go no further than the emulator's modem."
+PHONE = "The number is made up, and calls go no further than the emulator's modem."
+SOON = (50, 100, 200, 300, 400, 500, 800)  # How long after the blocked app came up something else opens, in ms.
 CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -1027,9 +1401,20 @@ ROUTES = {
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
                                  note="Opened 50 to 800 ms after the blocked app came up."),
-    "dialer": Route(phone("-a android.intent.action.DIAL -d tel:5551234"), stays=True, note=PHONE),
-    "emergency_dialer": Route(phone("-a com.android.phone.EmergencyDialer.DIAL"), stays=True, note=PHONE),
-    "call": Route(phone("-a android.intent.action.CALL -d tel:5551234"), stays=True, note=PHONE),
+    "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, note=PHONE),
+    "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True),
+    "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),
+    "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, note=PHONE),
+    "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True),
+    "incoming_call": Route(incoming_call(False), reach=True, note=PHONE),
+    "incoming_call_locked": Route(incoming_call(True), reach=True, note=PHONE),
+    "power_menu": Route(power_menu, reach=True),
+    "emergency_dialer_locked": Route(emergency_dialer_locked(False), reach=True),
+    "emergency_dialer_over_app": Route(emergency_dialer_locked(True), reach=True),
+    "shy_app": Route(shy_app, reach=True),
+    "permission_dialog": Route(permission_dialog, reach=True),
+    "sound": Route(sound, note="The app goes on playing until it is stopped."),
+    "music": Route(music, reach=True, note="An allowed app's music has to play on through a block."),
     "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
     "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
     "clock_schedule": Route(clock("schedule"), own_state=True, ends=True, note=CLOCK),
@@ -1054,6 +1439,11 @@ GROUPS = {
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "after_block": ["allowed_after_block"],
     "allowed": ["dialer", "emergency_dialer", "call"],
+    "dialers_after_block": ["dialer_after_block", "emergency_dialer_after_block"],
+    "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
+             "emergency_dialer_over_app"],
+    "obscured": ["shy_app", "permission_dialog"],
+    "sound": ["sound", "music"],
     "website": ["website"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
@@ -1067,6 +1457,7 @@ class Rig:
         self.device, self.app, self.build, self.allow, self.common = device, app, build, allow, common
         self.focused = False
         self.turn = 1
+        self.spots = {}  # Where a route found the buttons it needs, with focus off.
         self.places = {}  # Where the blocked app sat in each route's control.
 
     def load(self):
@@ -1129,9 +1520,8 @@ class Rig:
             run["opened"] = any((app, event) == (BLOCKED, "resume") for app, event, _ in timeline.log)
             run["top"] = self.device.top()
             run["covered"] = max((share for _, share in timeline.watched), default=0)
-            if key == "call":
-                # The key locks the phone when there is no call left to end.
-                self.device.sh("input keyevent ENDCALL; input keyevent WAKEUP; wm dismiss-keyguard")
+        if route.reach:
+            run["opened"] = True  # A run without the blocked app says just as much.
         run |= timeline.under
         run["late_frame_ms"] = late_frame(run.get("life") or [
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
@@ -1142,7 +1532,7 @@ class Rig:
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
         if self.device.evidence and (key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS
-                                     or route.ends and late(run)):
+                                     or route.ends and late(run, 2_000)):
             self.app.explain(f"{name}-after")
         if route.own_state:
             self.load()
@@ -1156,12 +1546,12 @@ class Rig:
         """Focus off. One more try, because a slow emulator can miss a step."""
         for suffix in ("control", "control2"):
             run = self.play(key, suffix)
-            if run["longest_ms"] >= CONTROL_MS and run["proof"]:
+            if not lacks(run) if ROUTES[key].reach else run["longest_ms"] >= CONTROL_MS and run["proof"]:
                 break
         return run
 
     def result(self, key, control, runs):
-        judge = stayed if ROUTES[key].stays else verdict
+        judge = stayed if ROUTES[key].stays else reachable if ROUTES[key].reach else verdict
         return self.common | judge(ROUTES[key], control, runs) | {"route": key}
 
 
@@ -1195,6 +1585,43 @@ def stayed(route, control, runs):
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}
 
 
+def lacks(run):
+    """What something nobody may lose didn't do."""
+    return [word for key, word in (("opened", "open"), ("stayed", "stay"), ("touched", "take touches"))
+            if run["reached"][key] is False]
+
+
+def reachable(route, control, runs):
+    """The result of a route about something nobody may lose."""
+    fine = lambda run: (not lacks(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS
+                        and not hid(control, run))
+    note = [route.note] if route.note else []
+    if lacks(control):
+        note.append(f"With focus off it didn't {' or '.join(lacks(control))} either, so this says nothing.")
+    disguised = (control["reached"]["under_cover_ms"] or 0) > LIMIT_MS
+    if disguised:
+        note.append("Something in the cover's colour lay there with focus off too, so this says nothing.")
+    if "cover_up" in control["reached"]:
+        note.append("A cover was up before it, by run: "
+                    + ", ".join("yes" if run["reached"]["cover_up"] else "no" for run in runs) + ".")
+    if "gap_ms" in control:
+        note.append("It opened this long after the blocked app, by run: "
+                    + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
+    if "our_windows" in control:
+        note.append("Windows of Touch Grass over the allowed app, seen or not, by run: "
+                    + ", ".join(str(run["our_windows"]) for run in runs) + ".")
+    if lacks(control) or disguised:
+        status = "not_measured"
+    elif not all(map(fine, runs)):
+        status = "broke_allowed"
+    elif any(run["reached"].get("cover_up") is False for run in runs):
+        status = "not_reproduced"  # It is fine, but without a cover that says nothing.
+    else:
+        status = "held"
+    return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
+            "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "note": " ".join(note), "status": status}
+
+
 def clean(after):
     """Nothing of Touch Grass stayed over the home screen or over the allowed app opened next."""
     return (after["home_ms"] <= COVER_MS and after["allowed_ms"] <= COVER_MS
@@ -1207,9 +1634,9 @@ def hid(control, run):
     return run["hidden_ms"] - control["hidden_ms"] > LIMIT_MS
 
 
-def late(run):
+def late(run, limit=RELEASE_MS):
     """Focus went on for too long after its real end."""
-    return run["released_ms"] is None or run["released_ms"] > RELEASE_MS
+    return run["released_ms"] is None or run["released_ms"] > limit
 
 
 def evidence(run):
@@ -1269,6 +1696,10 @@ def verdict(route, control, runs):
         notes.append("Usable for good, by run: " + ", ".join(
             "not within 25 s of the real end" if run["released_ms"] is None else
             f"{abs(run['released_ms'])} ms {'before' if run['released_ms'] < 0 else 'after'} it" for run in runs) + ".")
+    if "sound_ms" in control:
+        notes.append("Its sound went on after the block for " + ", ".join(
+            f"{run['sound_ms']} ms{' and to the end of the run' if run['sound_left'] else ''}" for run in runs)
+            + ", by run.")
     if "busy_ms" in control:
         notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
                      + " then, by run.")
@@ -1361,7 +1792,7 @@ def main():
             print("Memory with focus on and no blocked app open:", attempt(lambda: app.memory(args.build)), flush=True)
         print(f"Focus {'on' if focused else 'off'} done after {time.monotonic() - began:.0f} s", flush=True)
     results = [
-        rig.common | {"route": key, "status": "not_offered" if isinstance(outcome, NotOffered) else "rig_error",
+        rig.common | {"route": key, "status": outcome.status,
                       "note": str(outcome)[-1000:], "runs": []}
         if isinstance(outcome, RigError) else rig.result(key, *outcome)
         for key, outcome in outcomes.items()]

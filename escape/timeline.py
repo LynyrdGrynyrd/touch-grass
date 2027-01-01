@@ -85,7 +85,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFLMNQSTXWAC"}
+        rows = {kind: [] for kind in "BFLMNPQSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -103,6 +103,7 @@ class Timeline:
         self.connections = [tuple(map(int, row.split(","))) for row in rows["L"]]
         self.dialog = [bool(int(row.split(",")[1])) for row in rows["N"]]
         self.asked = [tuple(map(int, row.split(","))) for row in rows["Q"]]
+        self.sounds = [(int(at), set(map(int, usages))) for at, *usages in (row.split(",") for row in rows["P"])]
         self.happened = True  # Whether what the route needed besides the blocked app was there.
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
@@ -378,13 +379,19 @@ class Timeline:
         """When a step of the script started."""
         return next(t for t, step in self.steps if step == name)
 
-    def covered(self, box, start, end):
-        """The longest stretch in which the cover hid at least half of a box, given in thousandths."""
+    def playing(self, usage):
+        """When Android played sound of this kind."""
+        return joined([at, after] for (at, usages), (after, _) in zip(self.sounds, [*self.sounds[1:], (self.last, None)])
+                      if usage in usages)
+
+    def covered(self, box, start, end, part=2):
+        """The longest stretch in which the cover hid at least this part of a box, given in thousandths: a half, or
+        a third for 3 and so on."""
         left, top, right, bottom = box
         inside = sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
                      if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
         spans = [[at, after] for (at, cover, _), (after, *_) in zip(self.cells, [*self.cells[1:], (self.last,)])
-                 if (cover & inside).bit_count() * 2 >= inside.bit_count()]
+                 if (cover & inside).bit_count() * part >= inside.bit_count()]
         return longest(joined(clipped(spans, start, end)))
 
     def left_behind(self, app):

@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
@@ -71,6 +72,8 @@ internal class WindowEnforcer(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val covers = BlockCovers(service, requestCheck)
+    /** The first cover has been up, or [BlockCovers.warmUp] has done its part. */
+    private var warm = false
     /** Remembers the last HOME, whoever sent it. */
     val home = ForceCloseEnforcer(service)
     private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
@@ -400,6 +403,9 @@ internal class WindowEnforcer(
         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
             sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
         val complete = cover() || callFirst
+        if (next.isNotEmpty()) warm = true
+        // Not in this look: whoever started focus waits for it.
+        if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
         // in its last place, an allowed app can have come since. So usage events have to name it first.
         val covered = complete && plan.home?.let { home ->
@@ -532,6 +538,20 @@ internal class WindowEnforcer(
         if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.moved(now)
         quiet.windows = windows
         return quiet.untilDue(now)
+    }
+
+    /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
+    private fun warmUp() {
+        val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
+        if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
+        warm = true
+        covers.warmUp()
+    }
+
+    /** From the moment it is started, long before it has a window. On Android 8 the service alone counts as much. */
+    private fun isOwnScreenInFront() = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).run {
+        importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ||
+            importanceReasonCode != ActivityManager.RunningAppProcessInfo.REASON_SERVICE_IN_USE)
     }
 
     fun clear(forgetHome: Boolean = true) {

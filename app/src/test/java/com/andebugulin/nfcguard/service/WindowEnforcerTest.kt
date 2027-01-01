@@ -1,6 +1,7 @@
 package com.andebugulin.nfcguard.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
@@ -13,6 +14,7 @@ import android.graphics.Region
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Looper
+import android.os.Process
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
@@ -167,6 +169,79 @@ class WindowEnforcerTest {
 
     private fun homes() = shadowOf(service.get()).globalActionsPerformed
         .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
+
+    /** Whether Android counts one of our own screens as the one in front, from the moment it is started. */
+    private fun ownScreen(inFront: Boolean) = shadowOf(app.getSystemService(ActivityManager::class.java)).setProcesses(
+        listOf(ActivityManager.RunningAppProcessInfo(app.packageName, Process.myPid(), emptyArray()).apply {
+            importance = if (inFront || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                else ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+            if (!inFront) importanceReasonCode = ActivityManager.RunningAppProcessInfo.REASON_SERVICE_IN_USE
+        }))
+
+    /** Lets the main thread finish, and returns every window of ours that was up meanwhile. */
+    private fun upMeanwhile() = buildSet {
+        while (!main.isIdle) {
+            main.runOneTask()
+            addAll(views())
+        }
+    }
+
+    /** The first window of a process takes a slow phone most of a second, and a blocked app would be open meanwhile. */
+    @Test @Config(sdk = [26, 28, 34]) fun `once focus is on the first window is made before an app needs it, and goes at once`() {
+        ownScreen(inFront = false)
+        look(openWindow(99, screen))
+        assertTrue("this look does not wait for it", views().isEmpty())
+        val window = upMeanwhile().single()
+        assertEquals(Rect(0, 0, 1, 1), window.bounds())
+        assertEquals("nobody sees it", 0f, window.window().alpha)
+        val apart = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        assertEquals("nor does it take a touch or the focus", apart, window.window().flags and apart)
+        assertEquals("nor do screen readers hear of it", View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+            window.importantForAccessibility)
+        assertTrue(views().isEmpty() && !window.isAttachedToWindow)
+        repeat(3) {
+            look(openWindow(99, screen))
+            assertTrue("only once", upMeanwhile().isEmpty())
+        }
+    }
+
+    @Test fun `the first window is not made ahead while it could be in the way`() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        opened(1, social)
+        opened(2, notes)
+        opened(91, "android")
+        fun look(why: String, vararg windows: AccessibilityWindowInfo, locked: Boolean = false, made: Int = 0) {
+            look(*windows, locked = locked)
+            assertEquals(why, made, upMeanwhile().size)
+        }
+        val allowed = openWindow(2, screen, focused = true)
+        ownScreen(inFront = true)
+        look("our own screen opens", allowed)
+        ownScreen(inFront = false)
+        look("the lock screen", allowed, locked = true)
+        audio.mode = AudioManager.MODE_IN_CALL
+        look("a call", allowed)
+        audio.mode = AudioManager.MODE_NORMAL
+        opened(20, "com.android.phone")
+        look("a call may be opening", allowed)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        look("something may be below the dialog", system(91, dialog, focused = true))
+        // It comes between the look and its turn.
+        look(allowed)
+        enforcer.callStarts()
+        assertTrue("a ring", upMeanwhile().isEmpty())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        look("nothing is in the way", allowed, made = 1)
+    }
+
+    @Test fun `after a cover the first window is not made again`() {
+        opened(1, social)
+        look(openWindow(1, screen))
+        assertEquals(1, covers().size)
+        ownScreen(inFront = false)
+        look(openWindow(99, screen))
+        assertTrue(upMeanwhile().isEmpty())
+    }
 
     @Test fun `without a window list the caller has to look elsewhere`() {
         assertNull(look())
@@ -2280,6 +2355,7 @@ class WindowEnforcerTest {
                 if (name == Context.WINDOW_SERVICE) windows else super.getSystemService(name)
         }) {}
         val cover = listOf(WindowPlan.Cover(1, social, 0, listOf(Box(0, 0, 400, 100))))
+        covers.warmUp()
         assertFalse(covers.show(cover) { null })
         refuse = false
         assertTrue(covers.show(cover) { null })

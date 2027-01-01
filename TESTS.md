@@ -265,6 +265,13 @@ the meadow itself and rests after each frame, so a slow phone shows fewer of the
 frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
 On any phone the picture moves only while the lock closes, for 1.2 seconds. A cover that stays up is not drawn again.
 
+The first window of a process is the slow one. On the Android 17 emulator it took up to 0.9 seconds, and
+later ones about 0.05. So the first look at something allowed after focus or our process has started puts up
+a window of one pixel, which can't be seen or touched, takes it down after one frame and lays out the words
+once. That happens once each time accessibility connects, and waits while one of our own screens is in front,
+the phone is locked or a call is there or on its way. If a blocked app is open from the start, its cover is
+still that first window.
+
 A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
 too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
 From Android 12 the covers also go when the phone rings or dials. They come back around the call

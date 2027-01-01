@@ -7,6 +7,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
@@ -88,6 +89,32 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
         val kept = shown.values.flatten().toSet()
         previous.values.flatten().filterNot { it in kept }.forEach(::remove)
         return complete
+    }
+
+    /**
+     * The first window of a process can take a slow phone most of a second, and the first panel another quarter. Later
+     * ones take a tenth of that. So have both done before an app waits for them: in a window of one pixel, which
+     * nobody can see or touch, and only until its first frame.
+     */
+    fun warmUp() {
+        val view = CoverView(context, onTouch, silent = true)
+        val windows = context.getSystemService(WindowManager::class.java)
+        val params = params(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, Box(0, 0, 1, 1), fades = false, touchable = false)
+        try {
+            windows.addView(view, params.apply { alpha = 0f })
+        } catch (e: RuntimeException) {
+            AppLogger.log("SERVICE", "Warm-up refused: ${e.javaClass.simpleName}")
+            return
+        }
+        view.post {
+            runCatching { windows.removeViewImmediate(view) }
+            val display = context.resources.displayMetrics
+            BlockerPanel(context).run {
+                showReason(null)
+                measure(View.MeasureSpec.makeMeasureSpec(display.widthPixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.EXACTLY))
+            }
+        }
     }
 
     /** Takes down what can be seen. */

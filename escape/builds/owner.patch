@@ -1,4 +1,4 @@
-Commit da2668a62c4404d7583ff2b8e11f3728f58ee1c1
+Commit 3da57909c7875ecc5e4408507913de824ce4b706
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
 index 97a24a1..3ed3793 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
@@ -873,7 +873,7 @@ index e4f2183..b00b42b 100644
  }
  
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-index 8fa4976..1f43fdc 100644
+index 8fa4976..df2a36b 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 @@ -28,7 +28,6 @@ import android.os.PowerManager
@@ -906,7 +906,20 @@ index 8fa4976..1f43fdc 100644
          serviceScope.launch {
              monitor.run {
                  try {
-@@ -162,6 +167,21 @@ class BlockerService : Service() {
+@@ -135,9 +140,10 @@ class BlockerService : Service() {
+                 } catch (e: CancellationException) {
+                     throw e
+                 } catch (e: Exception) {
+-                    visits.reset()
+-                    mutableEnforcement.value = null
+                     AppLogger.log("SERVICE", "Monitoring error: ${e.javaClass.simpleName}")
++                    // If every check fails from now on, nothing would take a cover off a call any more.
++                    withContext(Dispatchers.Main) { ForegroundDetectorService.windows?.clear() }
++                    standDown()
+                     SLOW_POLL_MS // Retry transient detector errors.
+                 }
+             }
+@@ -162,6 +168,21 @@ class BlockerService : Service() {
          ScheduleAlarmReceiver.scheduleWatchdog(this)
      }
  
@@ -928,7 +941,7 @@ index 8fa4976..1f43fdc 100644
      private fun guard() = PendingIntent.getForegroundService(
          this, 0, Intent(this, BlockerService::class.java).setAction(ACTION_GUARD),
          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-@@ -318,20 +338,6 @@ class BlockerService : Service() {
+@@ -318,20 +339,6 @@ class BlockerService : Service() {
          /** Usage events have to be asked for. This leaves time to cover an app within half a second. */
          private const val USAGE_POLL_MS = 200L
          private const val SLOW_POLL_MS = 500L
@@ -949,7 +962,26 @@ index 8fa4976..1f43fdc 100644
          private val mutableRunning = MutableStateFlow(false)
          val running = mutableRunning.asStateFlow()
  
-@@ -407,9 +413,7 @@ class BlockerService : Service() {
+@@ -350,7 +357,8 @@ class BlockerService : Service() {
+                 visits.reset()
+                 ++latestCommand
+             }
+-            if (!Settings.canDrawOverlays(context)) {
++            // A service that is running has to hear that nothing is blocked any more, or it goes on with the old rules.
++            if (activeModeIds.isNotEmpty() && !Settings.canDrawOverlays(context)) {
+                 AppLogger.log("SERVICE", "Overlay permission is missing")
+                 return
+             }
+@@ -368,6 +376,8 @@ class BlockerService : Service() {
+             runCatching { context.startForegroundService(intent) }.onFailure {
+                 mutableEnforcement.value = null
+                 AppLogger.log("SERVICE", "Android refused to start monitoring: ${it.javaClass.simpleName}")
++                // If it runs, it has not heard that focus is over. An alarm starts it again for the next schedule.
++                if (activeModeIds.isEmpty()) stop(context)
+             }
+             runCatching { ScheduleAlarmReceiver.scheduleWatchdog(context) }
+         }
+@@ -407,9 +417,7 @@ class BlockerService : Service() {
      private class Found(
          val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long,
          /** Nothing was found in front, not even the home screen. */
@@ -960,7 +992,7 @@ index 8fa4976..1f43fdc 100644
      )
  
      /** Return how long the next check can wait if nothing happens, or null to wait for a request. */
-@@ -449,7 +453,7 @@ class BlockerService : Service() {
+@@ -449,7 +457,7 @@ class BlockerService : Service() {
          // the next check and never acknowledge an action Android rejected.
          val confirmed = if (found.applied && isScreenUsable() && modes == activeModeIds &&
              rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
@@ -969,7 +1001,7 @@ index 8fa4976..1f43fdc 100644
          synchronized(confirmationLock) {
              if (command == checkingCommand && command == latestCommand && serviceScope.isActive) {
                  mutableEnforcement.value = confirmed
-@@ -471,10 +475,7 @@ class BlockerService : Service() {
+@@ -471,10 +479,7 @@ class BlockerService : Service() {
                      isScreenUsable() && Settings.canDrawOverlays(this)
              }
          }
@@ -981,7 +1013,7 @@ index 8fa4976..1f43fdc 100644
      }
  
      /** There is nothing to confirm behind the lock screen, and nothing left to explain. */
-@@ -496,16 +497,10 @@ class BlockerService : Service() {
+@@ -496,16 +501,10 @@ class BlockerService : Service() {
          if (!ForegroundDetectorService.isRunning) return null
          val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
          val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
@@ -1000,7 +1032,7 @@ index 8fa4976..1f43fdc 100644
              val state = repository.current
              val look = ForegroundDetectorService.windows?.enforce(
                  rule, packages, locked, inFront,
-@@ -515,33 +510,6 @@ class BlockerService : Service() {
+@@ -515,33 +514,6 @@ class BlockerService : Service() {
              askUsage = look?.askUsage == true
              look?.run { Found(blocked, applied, sentHome, otherApp, nextLook, noApp) }
          }
@@ -1034,7 +1066,7 @@ index 8fa4976..1f43fdc 100644
      }
  
      /** The other way, from usage events. It knows which apps are in front but not where they are. */
-@@ -560,6 +528,13 @@ class BlockerService : Service() {
+@@ -560,6 +532,13 @@ class BlockerService : Service() {
                  if (home.settling() == 0L) home.forget()
                  true
              }
@@ -1048,7 +1080,7 @@ index 8fa4976..1f43fdc 100644
              // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
              // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
              // stuck-on-home on MIUI, disappearing on Samsung.
-@@ -779,6 +754,7 @@ class BlockerService : Service() {
+@@ -779,6 +758,7 @@ class BlockerService : Service() {
          mutableIdle.value = true
  
          scheduleServiceRestart()
@@ -1433,7 +1465,7 @@ index 9b6b236..7b2f0b2 100644
              }
              page.reading = false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index e8702d9..922a2e2 100644
+index e8702d9..a57a202 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -1,17 +1,22 @@
@@ -1897,7 +1929,7 @@ index e8702d9..922a2e2 100644
 +            },
 +            isNew = { it !in known },
 +            keep = { id ->
-+                !isFloated(id) &&
++                !locked && !isFloated(id) &&
 +                    owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
 +            }
 +        )
@@ -3219,7 +3251,7 @@ index 741cf53..1a3fb8c 100644
          <item name="android:windowExitAnimation">@anim/block_cover_exit</item>
      </style>
 diff --git a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
-index 51f2dfe..c17b08e 100644
+index 51f2dfe..a78e9c0 100644
 --- a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
 +++ b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
 @@ -1,5 +1,8 @@
@@ -3287,7 +3319,14 @@ index 51f2dfe..c17b08e 100644
      /**
       * @param screen the full size of the main display.
       * @param launchers home screens. They are never covered on their own and never keep us from going Home.
-@@ -92,6 +121,7 @@ object WindowPlanner {
+@@ -87,11 +116,12 @@ object WindowPlanner {
+      * @param dialers phone apps besides [BlockDecider.CALL_APPS].
+      * @param chosen apps the person installed. Only these have floating windows an allow list can block.
+      * @param visiting the app of a gentle visit.
+-     * @param locked the lock screen is up. Only apps the user picked by name are covered there, so an
+-     *   allow list never hides an alarm, the camera or an incoming call.
++     * @param locked the lock screen is up. Nothing is covered there: what an app shows over it can be a call that
++     *   rings, and apps that ring by themselves do not always tell Android.
       * @param stuck windows HOME has proved unable to remove. They stay covered where they are.
       * @param sites browser windows showing a blocked site, by window ID.
       * @param left windows that are listed but no longer on the screen. See [outOfFocus].
@@ -3295,7 +3334,7 @@ index 51f2dfe..c17b08e 100644
       */
      fun plan(
          windows: List<ScreenWindow>,
-@@ -105,7 +135,8 @@ object WindowPlanner {
+@@ -105,9 +135,10 @@ object WindowPlanner {
          locked: Boolean = false,
          stuck: Set<Int> = emptySet(),
          sites: Map<Int, BlockedSite> = emptyMap(),
@@ -3303,8 +3342,11 @@ index 51f2dfe..c17b08e 100644
 +        left: Set<Int> = emptySet(),
 +        animated: Boolean = false
      ): WindowPlan {
-         if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
+-        if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
++        if (locked) return WindowPlan()
          val exempt = launchers + essential
+         /** Nobody can drag a covered window off the keypad or the answer button. */
+         fun liesOverAPhoneApp(window: ScreenWindow) = windows.any { below ->
 @@ -137,7 +168,7 @@ object WindowPlanner {
              val stack = unordered.sortedBy { it.layer }
              val exact = mutableListOf<WindowPlan.Cover>()

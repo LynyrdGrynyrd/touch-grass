@@ -129,7 +129,7 @@ index b00b42b..7295252 100644
       * Drawing the picture for the first time can take a slow phone half a second, and the next cover needs the same
       * thread. So the picture leaves its place empty until the thread has had nothing to do for a while. Android calls
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
-index 1f43fdc..6d81ba4 100644
+index df2a36b..9d529f9 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 @@ -86,6 +86,9 @@ class BlockerService : Service() {
@@ -142,7 +142,7 @@ index 1f43fdc..6d81ba4 100644
          // Android's handler first waits up to 5 minutes for an answer to its dialog. Our cover would stay over that and
          // over every app, calls included. When our process ends, its windows go and Android restarts the service.
          Thread.setDefaultUncaughtExceptionHandler { _, e -> endProcess("Crashed", e) }
-@@ -497,7 +500,9 @@ class BlockerService : Service() {
+@@ -501,7 +504,9 @@ class BlockerService : Service() {
          if (!ForegroundDetectorService.isRunning) return null
          val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
          val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
@@ -152,7 +152,7 @@ index 1f43fdc..6d81ba4 100644
              // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
              if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
                  !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
-@@ -516,6 +521,7 @@ class BlockerService : Service() {
+@@ -520,6 +525,7 @@ class BlockerService : Service() {
      private suspend fun checkUsage(modes: Set<String>, rule: BlockDecider.Rule): Found? {
          val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
          val inFront = foregroundAppDetector.visible(packages.launchers)
@@ -399,7 +399,7 @@ index 7b2f0b2..9a5b6cb 100644
                  // Without an address on the screen, or while one is typed, the page is still the last one.
                  if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 922a2e2..2f262ee 100644
+index a57a202..61ced8a 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -221,6 +221,7 @@ internal class WindowEnforcer(

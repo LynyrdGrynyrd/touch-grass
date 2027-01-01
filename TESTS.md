@@ -49,6 +49,8 @@ python3 -B escape/run.py --serial emulator-5554 --apk app/build/outputs/apk/debu
   --build new --commit "$(git rev-parse HEAD)" --image 34 --group split --helpers build/helpers --out build/escape
 ```
 
+With `--clips` and a folder of results the rig only films the routes. It keeps a film if the use in it lies within that of the row's own tries, for every build alike. Otherwise it films again, up to two more times, and then there is none.
+
 On Android 12 and newer the probe doesn't run as an accessibility service. On older versions it has to, so Android tracks windows there even with the blocker's own service off. Emulator times include software drawing. They can't replace a real phone.
 
 ## Physical smoke test

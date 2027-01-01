@@ -266,7 +266,7 @@ jobs:
       matrix:
         build: [old-release, c4-release]
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -275,6 +275,10 @@ jobs:
         with:
           name: escape-apks
           path: apks
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-34-${{ matrix.build }}-*
+          path: rows
       - name: Boot
         run: bash escape/emulator.sh 34
       - name: Film the routes
@@ -282,7 +286,7 @@ jobs:
           for group in split reopen pip floating; do
             python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
               --build "${{ matrix.build }}" --commit "$(cat "apks/${{ matrix.build }}.commit")" --image 34 --group "$group" \
-              --helpers apks/helpers --out clips --clips
+              --helpers apks/helpers --out clips --clips rows
           done
       - uses: actions/upload-artifact@v4
         if: always()

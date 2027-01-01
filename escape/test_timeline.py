@@ -1,12 +1,14 @@
 """Host tests for the timing arithmetic: python3 -B escape/test_timeline.py"""
 
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import cost
-from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, may_read_windows, phone, reachable,
-                 telling, telltale, typed, unasked, verdict)
+from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, film, may_read_windows, phone,
+                 reachable, telling, telltale, typed, unasked, verdict)
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -575,6 +577,27 @@ class TimelineTest(unittest.TestCase):
                             row("old-release", 27_000, route="sound", left=True), row("c4-release", 27_100, route="sound")]))
         self.assertEqual(len(said), 1)
         self.assertIn("build c4-release lets the sound go on behind the block for 41, 900, 50 ms", said[0])
+
+    def test_a_film_has_to_show_what_the_rows_own_tries_did(self):
+        tries = [{"longest_ms": 391, "longest_upper_ms": 806}, {"longest_ms": 977, "longest_upper_ms": 1252}]
+
+        def filmed(tries, *uses):
+            with tempfile.TemporaryDirectory() as out:
+                left = iter(uses)
+
+                def play(key, name):
+                    (Path(out) / f"old-{key}-{name}.mp4").touch()
+                    low, high, *opened = next(left)
+                    return {"longest_ms": low, "longest_upper_ms": high, "opened": not opened}
+                said = film(SimpleNamespace(build="old", play=play, device=SimpleNamespace(out=Path(out))), "split", tries)
+                files = [path.name for path in Path(out).iterdir()]
+                self.assertEqual(files, [said["kept"]] if said["kept"] else [])
+                return said["kept"], len(said["films_ms"])
+
+        self.assertEqual(filmed(tries, (400, 900)), ("old-split-clip1.mp4", 1))
+        self.assertEqual(filmed(tries, (4846, 4888), (380, 900), (391, 1252)), ("old-split-clip3.mp4", 3))
+        self.assertEqual(filmed(tries, (4846, 4888), (400, 1253), (400, 900, "never opened")), (None, 3))
+        self.assertEqual(filmed([]), (None, 0))
 
     def test_going_home_has_to_leave_a_cover(self):
         tried = lambda cover, *ms: {"left": True, "cover_goes_ms": cover, "app_ms": ms}

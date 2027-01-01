@@ -1848,6 +1848,28 @@ def came_back(timeline, life, start, end):
             "accessibility_ms": next((at - start for at, on in timeline.connections if on and start < at < end), None)}
 
 
+def film(rig, key, tries):
+    """Film a route until the use in the film lies within that of its row's own tries. Filming can slow a phone down, and
+    then the film would show something else than the row says. After three films there is none."""
+    said = {"route": key, "build": rig.build, "row_ms": None, "films_ms": [], "kept": None}
+    if not tries:
+        return said
+    least, most = said["row_ms"] = [min(run["longest_ms"] for run in tries), max(run["longest_upper_ms"] for run in tries)]
+    for name in "clip1", "clip2", "clip3":
+        run = attempt(lambda: rig.play(key, name))
+        if isinstance(run, RigError):
+            print(key, name, run, flush=True)
+            continue
+        said["films_ms"].append([run["longest_ms"], run["longest_upper_ms"]])
+        if run["opened"] and least <= run["longest_ms"] and run["longest_upper_ms"] <= most:
+            said["kept"] = f"{rig.build}-{key}-{name}.mp4"
+            break
+    for path in rig.device.out.glob(f"{rig.build}-{key}-clip*.mp4"):
+        if path.name != said["kept"]:
+            path.unlink()
+    return said
+
+
 def attempt(work):
     """A fault of the rig costs one route and not the others of its group, which still get their results."""
     try:
@@ -2515,7 +2537,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--controls-from", type=int, default=0, help="Which of the moments the controls begin with")
-    parser.add_argument("--clips", action="store_true", help="Film each route once with focus on, and time nothing")
+    parser.add_argument("--clips", type=Path, metavar="RESULTS",
+                        help="Only film each route with focus on, and keep what fits its row in this folder")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Only a disposable emulator: this replaces Touch Grass and its data")
@@ -2537,8 +2560,11 @@ def main():
         device.clips = rig.focused = True
         if attempt(rig.load):
             rig.load()
-        for key in keys:
-            rig.play(key, "clip")
+        rows = [row for path in args.clips.rglob("*.json") for row in json.loads(path.read_text())
+                if all(row.get(name) == rig.common[name] for name in ("build", "commit", "image", "accessibility", "block_mode"))]
+        films = [film(rig, key, [run for row in rows if row["route"] == key for run in row["runs"]]) for key in keys]
+        (args.out / f"{args.build}-clips-{'-'.join(args.group)}.json").write_text(json.dumps(films, indent=1))
+        print(*films, sep="\n")
         return
     for focused in (False, True):
         rig.focused = focused

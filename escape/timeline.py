@@ -821,8 +821,10 @@ class Timeline:
         places = [i for i, cell in enumerate(KEPT) if cell & inside]
         worded = [(at, sum(with_words(row[i]) for i in places) * part >= max(1, len(places))
                    and any(map(covering, row))) for at, row in self.drawn]
-        return joined(merged(plain + clipped([[at, after] for (at, hides), (after, _) in zip(worded, [*worded[1:], (self.last, 0)])
-                                              if hides], start, end)))
+        # Where the recording doesn't keep the colours, a picture of them holds only until the next change.
+        holds = lambda at: next((changed for changed, *_ in self.cells if changed > at and not self.keeps_colours(at, changed)), self.last)
+        return joined(merged(plain + clipped([[at, min(after, holds(at))] for (at, hides), (after, _) in
+                                              zip(worded, [*worded[1:], (self.last, 0)]) if hides], start, end)))
 
     def ours_over(self, box, start, end):
         """The longest time something of Touch Grass lay over a tenth of a box or more, and that of its cover and of its card after

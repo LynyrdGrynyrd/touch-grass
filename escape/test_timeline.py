@@ -561,6 +561,15 @@ class TimelineTest(unittest.TestCase):
         for last in home, (app,), (cover,), ("242e55", "ffffff", "00c853"):
             self.assertIsNone(rows((100, *home), (2_000, app), (2_500, *last)).first_keys(2_000, 5_000))
 
+    def test_a_cover_that_a_recording_began_with_ends_at_the_next_picture(self):
+        """Every recording has the colours of its first picture, but only some have them from then on."""
+        shown = (f"D 100,{'1b3024' * 30 + '0d1712' * 42}\n" + "".join(
+            f"M {at},{cover * 288},{'0' * 288}\nF {at},0,0,0,0,0,0,0\n" for at, cover in ((100, "f"), (700, "0"), (6_000, "0"))))
+        whole = (0, 0, 1000, 1000)
+        self.assertEqual(Timeline(shown).covers(whole, 0, 6_000, 10), [[100, 700]])
+        # Here the words alone went on lying there.
+        self.assertEqual(Timeline("X 50 colours 8000\n" + shown).covers(whole, 0, 6_000, 10), [[100, 6_000]])
+
     def test_a_cover_only_hides_a_call_that_is_there(self):
         def call(*pictures):
             """It rings at 1000 and is touched at 5000. Each picture: when, and the colours of its box and of the rest."""

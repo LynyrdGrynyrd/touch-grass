@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, phone, reachable,
+from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, may_read_windows, phone, reachable,
                  telling, telltale, typed, unasked, verdict)
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -388,6 +388,19 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(device.booted(), 995_001)
         said = ""
         self.assertEqual(device.booted(), 995_040)
+
+    def test_whether_the_service_may_read_windows(self):
+        def asked(service, trace=""):
+            return tuple(may_read_windows(SimpleNamespace(
+                sh=lambda command, **_: trace if command.startswith("logcat") else service)).values())
+
+        service = ("     Bound services:{{Service[label=Touch Grass, feedbackType[FEEDBACK_GENERIC], capabilities={}, "
+                   "eventTypes=[TYPE_WINDOW_STATE_CHANGED, TYPE_WINDOWS_CHANGED], notificationTimeout=0]}}")
+        line = "trace 5100 first connected since-process-start=300 may-read-windows={}"
+        self.assertEqual(asked(service.format(1), line.format(1)), (True, True))
+        # It connected once more, and could read less than before.
+        self.assertEqual(asked(service.format(0), line.format(1) + "\n" + line.format(0)), (False, False))
+        self.assertEqual(asked("     Bound services:{}"), (None, None))
 
     def test_a_digit_changes_the_picture_and_a_cursor_does_not(self):
         picture = lambda wide: (b"\x10\x10\x10\xff" * wide + b"\xf0\xf0\xf0\xff" * (720 - wide)) * 64

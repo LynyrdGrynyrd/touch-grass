@@ -98,6 +98,12 @@ def main():
                   f"{result['route']} and its group on {result['image']}.")
         if {"lost_to", "after_crash_ms", "connected_ms", "reached", "homes", "behind_ms", "recents"} & result.get("control", {}).keys():
             print(f"\n{result['route']} on {result['image']}, build {result['build']}: {result['note']}")
+        for run in result["runs"]:
+            if "may_read_windows" in run:
+                reads, traced = ({True: "yes", False: "no", None: "unknown"}[run[key]] for key in ("may_read_windows", "traced_reading"))
+                print(f"\n{result['route']} on {result['image']}, build {result['build']}: may the service read windows after the "
+                      f"update? {reads}, by its trace {traced}. A cover showed for {run['cover_seen_ms']} ms. "
+                      f"HOMEs of ours: {run['our_homes']}.")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")
 

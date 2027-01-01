@@ -47,7 +47,7 @@ jobs:
           cp "$RUNNER_TEMP/main-debug/app/build/outputs/apk/debug/app-debug.apk" apks/main.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh new old c c3
+        run: bash escape/release.sh new old c c4
       - name: Order the timing jobs
         id: order
         run: |
@@ -69,20 +69,23 @@ jobs:
           # Run 53088046149 of 2d53307 has old and c for the page. Here comes the newest build, and old again only where
           # a route is new or has changed, so that every route has both on every version.
           everywhere = ["26", "29", "31", "34", "36", "37.0"]
-          both = ["old-release", "c3-release"]
+          both = ["old-release", "c4-release"]
           # First the routes in which c was worse than old, to see whether that is fixed.
-          add(["c3-release"], ["recents_live"], everywhere, 4)
-          for group in ("power_menu_bottom power_menu_behind", "help allowed", "return", "own_screen website", "update", "restart"):
-              add(["c3-release"], [group], everywhere, 6 if group == "own_screen website" else 3)
+          add(["c4-release"], ["recents_live"], everywhere, 4)
+          # What gives people on Android 8 to 10 their covers back after an update. It's a yes or no, so the trace may tell.
+          add(["c4-release", "trace-c4-release"], ["after_update after_update_restart"], ["26", "29"])
+          add(["c4-release"], ["update"], ["31", "34", "36", "37.0"])
+          for group in ("power_menu_bottom power_menu_behind", "help allowed", "return", "own_screen website", "restart"):
+              add(["c4-release"], [group], everywhere, 6 if group == "own_screen website" else 3)
           # The button for emergencies on the lock screen was never tried with focus on before.
           add(both, ["emergency_button"], everywhere, 10)
           # Whether the phone still gets to rest with a blocked app that keeps the screen on. They take the longest.
           add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
-          add(["c3-release"], ["emergency_after_block", "dialer_after_block", "after_block"], everywhere, 40)
+          add(["c4-release"], ["emergency_after_block", "dialer_after_block", "after_block"], everywhere, 40)
           # How long the app shows when someone goes home from a cover. c waits before its cover goes.
           add([*both, "c-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
           add(both, ["home_from_cover"], ["31", "36"])
-          add(["c3-release"], ["reopen from_home", "split pip", "clock"], everywhere)
+          add(["c4-release"], ["reopen from_home", "split pip", "clock"], everywhere)
           # The rig's own fault kept return on 26 and allowed on 34 from being measured with old. In the others old and c
           # were close or c was worse, so both get measured the same way.
           add(["old-release"], ["return"], ["26", "29", "37.0"])
@@ -98,16 +101,16 @@ jobs:
           add(both, ["floating"], everywhere, 6)
           # Recents, the power menu and the shade come from Android itself, and the blocked app shows behind them.
           add(both, ["power_menu_bottom power_menu_behind", "shade"], everywhere)
-          add(["trace-c3-release"], ["split"], ["26"])
-          add(["trace-c3-release"], ["emergency_after_block"], ["29", "31"], 40)
+          add(["trace-c4-release"], ["split"], ["26"])
+          add(["trace-c4-release"], ["emergency_after_block"], ["29", "31"], 40)
           # How soon Android shows a cover that was kept ready.
-          add(["trace-c3-release"], ["phone_dialogs"], ["29", "31"])
+          add(["trace-c4-release"], ["phone_dialogs"], ["29", "31"])
           # phone_dialogs changes the phone app for good, so it comes last.
           add(both, ["split_taken_over phone_dialogs", "obscured dialogs", "sound", "killed busy_blocked"], everywhere)
           # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.
           add(both, ["busy_allowed"], everywhere)
           add(both, ["dialer_after_home"], everywhere, 20)
-          add(["c3-release"], ["emergency_after_block"], everywhere, 40, "-2")
+          add(["c4-release"], ["emergency_after_block"], everywhere, 40, "-2")
           add(["all"], ["cost"], ["29", "34", "37.0"])
           add(["all"], ["cost_left_open"], ["34"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
@@ -126,13 +129,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash escape/release.sh trace-c3
+      # An update needs the same key, so the traces get an old build of their own to start from.
+      - run: bash escape/release.sh old trace-c4 && mv apks/old-release.apk apks/trace-old-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
@@ -164,7 +169,7 @@ jobs:
           # The other jobs count on a control that works, and on Android logging each HOME. One more go if the rig missed
           # something, such as the button. What the build itself does wrong is a result, and stops nothing.
           for turn in 1 2; do
-            if python3 -B escape/run.py --serial emulator-5554 --apk apks/c3-release.apk --build c3-release \
+            if python3 -B escape/run.py --serial emulator-5554 --apk apks/c4-release.apk --build c4-release \
                 --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
                 --repeats 3 --helpers apks/helpers --out "try/$turn" \
                 && ! grep '"status": "not_measured"' "try/$turn"/*.json && grep '"notes_home": true' "try/$turn"/*.json
@@ -185,7 +190,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || startsWith(matrix.group, 'call') && 75 || 55 }}
+    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || (startsWith(matrix.group, 'call') || startsWith(matrix.group, 'after_update')) && 75 || 55 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -211,7 +216,7 @@ jobs:
         run: |
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
             --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}" \
-            --build c3-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
+            --build c4-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }} \
             ${{ matrix.group == 'cost_screen_on' && '--screen-on' || '' }}
       - name: Time the routes
         if: ${{ !startsWith(matrix.group, 'cost') && steps.earlier.outputs.cache-hit != 'true' }}
@@ -246,7 +251,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [old-release, c3-release]
+        build: [old-release, c4-release]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

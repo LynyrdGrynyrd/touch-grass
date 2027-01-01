@@ -1750,18 +1750,52 @@ def restart(rig, name):
     return timeline
 
 
-def update(rig, name):
-    """The app is updated during a session, and nobody opens it afterwards."""
-    device = rig.device
-    before = TouchGrass(device, rig.before, rig.app.accessibility)
-    if rig.focused:
-        before.focus(session(rig.allow))
-    else:
-        before.load(session(rig.allow, active=False))
-    device.home()
-    device.install(rig.app.apk)
+def update(then=None):
+    def play(rig, name):
+        """The app is updated from the old build during a session, and nobody opens it afterwards."""
+        device = rig.device
+        before = TouchGrass(device, rig.before, rig.app.accessibility)
+        if rig.focused:
+            before.focus(session(rig.allow))
+        else:
+            before.load(session(rig.allow, active=False))
+        device.home()
+        device.sh("logcat -c", check=False)
+        device.install(rig.app.apk)
+        time.sleep(10)
+        if then:
+            then(rig)
+        reads = may_read_windows(device)
+        if device.evidence:
+            rig.app.explain(f"{name}-updated")
+        timeline = device.probe(name, 11_000, ["wait 500", "mark", OPEN])
+        timeline.under = reads
+        return timeline
+    return play
+
+
+def may_read_windows(device):
+    """Whether Touch Grass's service may read which windows are open: by Android, or None if it isn't connected, and by
+    the last trace of it, or None without one."""
+    def last(pattern, said):
+        found = re.findall(pattern, said)
+        return bool(int(found[-1]) & 1) if found else None
+
+    return {"may_read_windows": last(r"Service\[label=Touch Grass,.*?capabilities=(\d+)", device.sh("dumpsys accessibility")),
+            "traced_reading": last(r"may-read-windows=(\d+)", device.sh("logcat -d -v raw -s TGEscape:I", check=False))}
+
+
+def switched(rig):
+    """Someone turns the accessibility service off and on again."""
+    rig.app.connect()
     time.sleep(10)
-    return device.probe(name, 11_000, ["wait 500", "mark", OPEN])
+
+
+def restarted(rig):
+    rig.device.restart_phone()
+    # If it never comes back, that's a result too.
+    attempt(lambda: rig.device.wait("the accessibility service", rig.app.ready, timeout=60))
+    time.sleep(10)
 
 
 def killed_twice(rig, name):
@@ -1857,6 +1891,7 @@ UNDER = "Opened under a window that takes every touch, so use means that the app
 BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main thread was still busy when the blocked "
         "app came to the front, by how long it took to answer a question from outside.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
+UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. Then the place of the app is touched for 4 s, which "
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
 ROUTES = {
@@ -1937,8 +1972,11 @@ ROUTES = {
     "killed_twice": Route(killed_twice, own_state=True, steady=False,
                           note="Touch Grass is crashed on purpose, and again once it blocks again. "
                                "Timed until 90 s after the second crash."),
-    "update": Route(update, own_state=True, steady=False,
-                    note="Timed 10 s after the update. Nobody opens Touch Grass."),
+    "update": Route(update(), own_state=True, steady=False, note=UPDATED),
+    "update_switched": Route(update(switched), own_state=True, steady=False,
+                             note=UPDATED + " The accessibility service was turned off and on first."),
+    "update_restarted": Route(update(restarted), own_state=True, steady=False,
+                              note=UPDATED + " The phone was restarted first."),
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
@@ -1975,6 +2013,8 @@ GROUPS = {
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
+    "after_update": ["update", "update_switched"],
+    "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
 }
 

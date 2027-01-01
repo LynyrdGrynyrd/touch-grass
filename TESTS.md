@@ -322,6 +322,8 @@ There the app is asked once per position where its window is.
 Android can also leave out an allowed app while it moves to the front, and give the focus to
 the app beside it. So a blocked app that shared the screen with one stays covered in place for
 half a second. It is covered in full at once if it grows, as when it takes over a split screen.
+The notification shade still takes every touch while it closes, and then Android lists only the
+app that has the focus again. That half second starts once the shade has gone.
 
 Android leaves every app out of its list while a system dialog or another app's floating
 window takes all touches. Until something moves there, the apps count as still in the last list's

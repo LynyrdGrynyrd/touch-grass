@@ -332,6 +332,10 @@ internal class WindowEnforcer(
         moves.look(inList, now)
         val noApp = inList.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
         val hidden = noApp && WindowPlanner.isHidden(inList, screen, exempt)
+        // While the notification shade closes it still takes every touch. Android then lists no app but the one that has
+        // the focus again, not the other half of a split screen or the divider.
+        val filled = inList.filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY }
+            .flatMap { it.area }.fold(listOf(screen)) { left, box -> left.flatMap { it - box } }.isEmpty()
         val couldBeSeen = noApp && !locked && !hidden
         noAppSince = if (couldBeSeen) noAppSince ?: now else noAppSince?.takeIf { hidden }
         val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
@@ -411,7 +415,7 @@ internal class WindowEnforcer(
         fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
         var plan = plan()
         val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
-        shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
+        shared.values.forEach { it.until = if (filled) Long.MAX_VALUE else minOf(it.until, now + SHARED_WAIT_MS) }
         shared.values.removeAll { it.until <= now }
         fun sizeOf(window: Int) = windows.first { it.id == window }.area.sumOf { it.size }
         // While the allowed app moves to the front, Android can leave it out for a moment, and give the focus to

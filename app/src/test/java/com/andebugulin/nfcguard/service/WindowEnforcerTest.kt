@@ -1558,6 +1558,69 @@ class WindowEnforcerTest {
         assertEquals("it can start again behind the shade, as a window without a cover", screen, belowSystem().single().bounds())
     }
 
+    /**
+     * The shade still takes every touch while it closes. Android lists only what gets any, and the window with the
+     * focus: so the blocked half alone, without the other one and the divider.
+     */
+    @Test @Config(sdk = [26, 28, 31, 34]) fun `while the shade closes over a split screen the cover stays on the blocked half`() {
+        for (id in listOf(90, 92)) for (upper in listOf(1, 2)) for (behind in listOf(200L, 4_000L, 60_000L)) {
+            splitScreen(upper)
+            val half = if (upper == 1) top else bottom
+            fun shade(focused: Boolean) = system(id, screen, focused = focused)
+            opened(id, "com.android.systemui")
+            repeat(3) {
+                look(shade(focused = true))
+                repeat((behind / 200).toInt()) {
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                    look(shade(focused = true), inFront = splitInFront.first())
+                }
+                repeat(10) {
+                    look(shade(focused = false), openWindow(1, half, focused = true))
+                    assertEquals("after $behind ms", half.without(), covered())
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                }
+                // Once it has gone the other half has as long as ever to come back.
+                look(system(90, statusBar), openWindow(1, half, focused = true))
+                assertEquals(half.without(statusBar), covered())
+            }
+            look(system(90, statusBar), openWindow(upper, top, focused = upper == 1), openWindow(3 - upper, bottom, focused = upper == 2), divider)
+            assertEquals(half.without(statusBar), covered())
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 31, 34]) fun `while the shade closes over a blocked app alone all of it is covered`() {
+        fun closing(area: Rect) = look(system(92, screen), openWindow(1, area, focused = true))
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        look(fillsTheScreen())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
+        closing(screen)
+        assertEquals(screen.without(), covered())
+        startOver()
+
+        // It took the whole screen behind the shade.
+        splitScreen()
+        look(fillsTheScreen())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
+        closing(screen)
+        assertEquals(screen.without(), covered())
+        startOver()
+
+        // The other half has gone for good.
+        splitScreen()
+        look(fillsTheScreen())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(4))
+        closing(top)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        look(openWindow(1, top, focused = true))
+        assertEquals(500L, requireNotNull(look(openWindow(1, top, focused = true))).nextLook)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        look(openWindow(1, top, focused = true))
+        assertEquals(screen.without(), covered())
+    }
+
     /** Up to Android 10 the shade is the status bar, grown. Half open or not, it takes every touch. */
     @Test @Config(sdk = [26, 28, 34]) fun `a shade that closes and opens again leaves nothing uncovered`() {
         for (id in listOf(90, 92)) {

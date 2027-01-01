@@ -139,6 +139,11 @@ class BlockerServiceTickTest {
         videoStarts()
     }
 
+    private fun silence() = shadowOf(app.getSystemService(AudioManager::class.java)).run {
+        setIsMusicActive(false)
+        setActivePlaybackConfigurationsFor(emptyList(), /* notifyCallbackListeners = */ true)
+    }
+
     private fun videoStarts() = shadowOf(app.getSystemService(AudioManager::class.java)).run {
         setIsMusicActive(true)
         val video = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
@@ -286,6 +291,9 @@ class BlockerServiceTickTest {
             .filter { view -> view !is BlockSplashCard && (view.layoutParams as WindowManager.LayoutParams).alpha > 0f }
     }.orEmpty()
     private fun covered() = coverViews().isNotEmpty()
+    private fun card() = Shadow.extract<ShadowWindowManagerImpl>(
+        requireNotNull(accessibility).get().getSystemService(WindowManager::class.java)
+    ).views.filterIsInstance<BlockSplashCard>().singleOrNull()
 
     private fun overlayShowing(service: BlockerService): Boolean {
         val enforcerField = BlockerService::class.java.getDeclaredField("overlayEnforcer")
@@ -855,9 +863,6 @@ class BlockerServiceTickTest {
     /** Building the card keeps the main thread busy, and the cover has to come down first. */
     @Test fun `the card waits until the blocked app has gone`() {
         val service = service()
-        fun card() = Shadow.extract<ShadowWindowManagerImpl>(
-            requireNotNull(accessibility).get().getSystemService(WindowManager::class.java)
-        ).views.filterIsInstance<BlockSplashCard>().singleOrNull()
         fun see(vararg apps: String) {
             windowsOf(*apps)
             tick(service)
@@ -904,6 +909,26 @@ class BlockerServiceTickTest {
         service.onStartCommand(command(setOf("com.example.other")), 0, 1)
         see(launcher)
         assertNull("the rule no longer blocks it", card())
+    }
+
+    @Test fun `no card follows when the person has had five seconds to read the cover`() {
+        silence()
+        val service = service()
+        fun homeAfter(ms: Long): Boolean {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+            repeat(2) { tick(service) }
+            return sentHome()
+        }
+        windowsOf(blocked)
+        usageEvents(blocked)
+        tick(service)
+        assertFalse(homeAfter(1_000) || homeAfter(3_900))
+        assertTrue(homeAfter(100))
+        windowsOf(launcher)
+        tick(service)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        assertFalse(covered())
+        assertNull(card())
     }
 
     @Test fun `locking takes the card down`() {
@@ -1045,6 +1070,25 @@ class BlockerServiceTickTest {
         screen(interactive = true, locked = false)
         openUntilHome(service)
         assertTrue(sentHome())
+    }
+
+    /** HOME would take the cover away, and the visit with it. */
+    @Test fun `a blocked app is not sent Home while its cover counts down to a visit`() {
+        silence()
+        usageEvents(blocked)
+        val service = confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        fun waitUntil(ms: Long) {
+            val rest = requireNotNull(BlockerService.remainingPause(pause)) - (GentleVisits.PAUSE_MS - ms)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(rest))
+            repeat(2) { tick(service) }
+            assertFalse("after $ms ms", sentHome())
+            assertTrue(covered())
+        }
+        for (ms in listOf(1_000L, 5_000L, 9_900L, 10_000L)) waitUntil(ms)
+        assertTrue(BlockerService.openVisit(app, pause))
+        tick(service)
+        assertFalse(sentHome() || covered())
     }
 
     @Test fun `visible countdown offers one choice and never opens automatically`() {

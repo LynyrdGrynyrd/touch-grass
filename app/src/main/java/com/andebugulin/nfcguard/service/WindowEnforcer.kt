@@ -58,7 +58,7 @@ internal class WindowEnforcer(
         val blocked: List<String>,
         /** Everything blocked is covered or on its way out. */
         val applied: Boolean,
-        /** HOME was sent for an app that has only just come into view. */
+        /** HOME was sent for an app that has only just come into view, so nobody has read the cover yet. */
         val sentHome: Boolean,
         /** An allowed app is in view, not counting home screens. */
         val otherApp: Boolean,
@@ -162,6 +162,7 @@ internal class WindowEnforcer(
         }
 
         fun untilDue(now: Long) = (maxOf(since + QUIET_MS, again) - now).coerceAtLeast(0L)
+        fun untilRested(now: Long) = (since + REST_MS - now).coerceAtLeast(0L)
     }
     private var quiet: Quiet? = null
 
@@ -489,17 +490,20 @@ internal class WindowEnforcer(
         val untilQuiet = untilQuiet(plan.home?.app, seen, now)
         // With the focus elsewhere, HOME has done its work, whatever the list says.
         val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
-        val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
+        // A short visit is chosen on the cover and waited for there, which takes longer.
+        val untilRested = quiet?.takeIf { covered && untilQuiet == 0L && reason(it.app)?.gentle != true }?.untilRested(now)
+        val rested = untilRested == 0L
+        val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, rested, inFront) }?.let {
             leaving = it.window
             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
         }
         // Usage events have the last word, so they are only worth asking if HOME waits for nothing else.
         val ask = inFront == null && sent == null &&
-            leavable?.let { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront = listOf(it.app)) } == true
+            leavable?.let { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, rested, inFront = listOf(it.app)) } == true
         // After a check without HOME, only a change is worth another one soon, or a player that has just started and
         // is not heard yet. Some never are, such as that of a video without sound.
         val unheard = untilQuiet == 0L && newPlayers().any { now - it < UNHEARD_MS } && !newSound()
-        val again = if (sent != null || unheard) QUIET_MS else SAFETY_CHECK_MS
+        val again = if (sent != null || unheard) QUIET_MS else untilRested?.takeIf { it > 0L } ?: SAFETY_CHECK_MS
         if (untilQuiet == 0L && !ask) quiet?.again = now + again
         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
@@ -522,7 +526,7 @@ internal class WindowEnforcer(
         return Look(
             blocked = plan.blocked,
             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
-            sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1,
+            sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1 && !rested,
             otherApp = otherApp,
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
@@ -565,11 +569,12 @@ internal class WindowEnforcer(
      * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
      * send it and closes whatever is in front by then, and nothing takes it back.
      */
-    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
+    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, rested: Boolean, inFront: List<String>?): Boolean {
         // Without a cover the first one can't wait.
         if (!covered && home.tries == 0) return !service.isCallOn()
-        // Behind a cover only its sound still reaches the person.
-        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() && (!covered || newSound())
+        // Behind a cover only its sound still reaches the person. But whatever moves there goes on too, and empties the
+        // battery, so later it goes without a sound.
+        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() && (!covered || rested || newSound())
     }
 
     /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
@@ -771,6 +776,8 @@ internal class WindowEnforcer(
 
     companion object {
         const val QUIET_MS = 1_000L
+        /** By then the person has read the cover. */
+        private const val REST_MS = 5_000L
         /** Window events do the work. This only catches one that Android failed to send. */
         private const val SAFETY_CHECK_MS = 5_000L
         private const val NAME_WAIT_MS = 100L

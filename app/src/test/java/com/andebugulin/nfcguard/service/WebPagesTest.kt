@@ -145,6 +145,10 @@ class WebPagesTest {
         assertEquals(listOf(instagram), look.blocked)
         assertTrue(look.applied && look.otherApp)
         assertEquals(belowBar.toSet(), covered())
+        repeat(20) {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            look(inFront = listOf(browser))
+        }
         assertEquals(0, homes())
         assertFalse("reading calls into the browser", Looper.getMainLooper().thread in readThreads)
     }

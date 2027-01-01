@@ -89,6 +89,7 @@ class WindowEnforcerTest {
     private var inView: Set<String>? = null
     private var chosen = emptySet<String>()
     private var dialers = emptySet<String>()
+    private var gentle = false
     private var checks = 0
 
     @Before fun setUp() {
@@ -115,7 +116,7 @@ class WindowEnforcerTest {
     ): WindowEnforcer.Look? {
         shadowOf(service.get()).setWindows(windows.toList())
         return enforcer.enforce(rule, PhonePackages.Found(setOf(home), setOf(app.packageName), dialers, chosen), locked, inFront,
-            visiting = { inView = it; visiting }, reason = { null })
+            visiting = { inView = it; visiting }, reason = { BlockReason(it, false, emptyList(), gentle = true).takeIf { gentle } })
     }
 
     /** These windows, looked at whenever the enforcer asks for it, until HOME has had its second of quiet. */
@@ -128,6 +129,30 @@ class WindowEnforcerTest {
         val due = requireNotNull(look(*windows, rule = rule))
         assertFalse("never without asking what has opened", first.sentHome || due.sentHome)
         return requireNotNull(look(*windows, rule = rule, inFront = inFront.takeIf { due.askUsage }))
+    }
+
+    /** Looks at these windows whenever the enforcer asks for it, for [ms]. Returns when HOME went out, or null. */
+    private fun homeWithin(
+        ms: Long, vararg windows: AccessibilityWindowInfo, inFront: List<String> = listOf(social),
+        rule: BlockDecider.Rule = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, setOf(social))
+    ): Long? {
+        val from = SystemClock.elapsedRealtime()
+        val before = homes()
+        var next = requireNotNull(look(*windows, rule = rule))
+        while (true) {
+            if (next.askUsage) next = requireNotNull(look(*windows, rule = rule, inFront = inFront))
+            val passed = SystemClock.elapsedRealtime() - from
+            if (homes() > before) {
+                assertFalse("the cover has said it all, so no card comes after it", next.sentHome)
+                return passed
+            }
+            if (passed + next.nextLook > ms) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(ms - passed))
+                return null
+            }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(next.nextLook))
+            next = requireNotNull(look(*windows, rule = rule))
+        }
     }
 
     private fun views(): List<View> = Shadow.extract<ShadowWindowManagerImpl>(
@@ -415,7 +440,8 @@ class WindowEnforcerTest {
         }
         audio.mode = AudioManager.MODE_NORMAL
         assertEquals(0, homes())
-        assertTrue("an app that crashed never pauses", quiet(blocked, inFront = listOf(social, notes)).sentHome)
+        quiet(blocked, inFront = listOf(social, notes))
+        assertEquals("an app that crashed never pauses", 1, homes())
     }
 
     @Test fun `where no cover can lie over the app the first Home goes at once and the second waits`() {
@@ -463,7 +489,8 @@ class WindowEnforcerTest {
         assertTrue(look.sentHome && look.applied)
     }
 
-    @Test fun `behind a cover only an app that plays sound is sent Home`() {
+    @Test fun `behind a cover that offers a short visit only an app that plays sound is sent Home`() {
+        gentle = true
         opened(1, social)
         val blocked = openWindow(1, screen, focused = true)
         playing()
@@ -482,8 +509,68 @@ class WindowEnforcerTest {
         assertTrue(requireNotNull(look(blocked, inFront = listOf(social))).sentHome)
     }
 
+    /** On the Android 14 emulator an app with moving pictures used 127 seconds of processor time in 5 minutes behind its cover. */
+    @Test fun `a silent app goes Home once it has been left alone for five seconds`() {
+        opened(1, social)
+        opened(4, "com.android.systemui")
+        val blocked = openWindow(1, screen, focused = true)
+        fun home() = requireNotNull(homeWithin(20_000, blocked)).toDouble()
+        startOver(next = {})
+        assertNull(homeWithin(4_500, blocked))
+        assertEquals("at once from there", 500.0, home(), 60.0)
+
+        val changes = mapOf<String, () -> Unit>(
+            "another app reports a window" to { opened(7, notes) },
+            "a notification comes" to { look(system(4, Rect(0, 0, 400, 100)), blocked) },
+            "its window changes" to { look(openWindow(1, top, focused = true)) }
+        )
+        for ((what, happens) in changes) {
+            startOver(next = {})
+            assertNull(homeWithin(4_900, blocked))
+            happens()
+            assertEquals(what, 5_000.0, home(), 60.0)
+        }
+    }
+
+    @Test fun `a silent app stays behind its cover while HOME could be in the way`() {
+        opened(1, social)
+        opened(2, notes)
+        val audio = app.getSystemService(AudioManager::class.java)
+        val alone = arrayOf(openWindow(1, screen, focused = true))
+        fun stays(why: String, vararg windows: AccessibilityWindowInfo = alone, inFront: List<String> = listOf(social)) {
+            assertNull(why, homeWithin(20_000, *windows, inFront = inFront))
+            assertTrue(why, covers().isNotEmpty())
+            startOver(next = {})
+        }
+        startOver(next = {})
+        for (mode in listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)) {
+            audio.mode = mode
+            stays("call state $mode")
+        }
+        audio.mode = AudioManager.MODE_NORMAL
+        stays("split screen", openWindow(1, top, focused = true), openWindow(2, bottom))
+        stays("no usage access", inFront = emptyList())
+        stays("usage events already have the next app", inFront = listOf(notes, social))
+        gentle = true
+        stays("the cover offers a short visit")
+        gentle = false
+        assertNotNull("nothing is in the way", homeWithin(20_000, *alone))
+    }
+
+    @Test fun `a silent app that HOME does not close gets two of them at most`() {
+        opened(1, social)
+        val blocked = openWindow(1, screen, focused = true)
+        startOver(next = {})
+        assertNotNull(homeWithin(20_000, blocked))
+        assertNotNull(homeWithin(20_000, blocked))
+        assertNull(homeWithin(60_000, blocked))
+        assertEquals(screen, covers().single().bounds())
+    }
+
     /** HOME would not stop music, and it could close the app that is opened next. */
     @Test fun `sound from before the blocked app does not send it Home`() {
+        // Then nothing but sound does.
+        gentle = true
         opened(1, social)
         opened(2, home)
         val blocked = openWindow(1, screen, focused = true)
@@ -606,6 +693,8 @@ class WindowEnforcerTest {
     }
 
     @Test fun `a sound that starts behind the cover does not wait for the next check`() {
+        // Then nothing but sound sends it Home.
+        gentle = true
         opened(1, social)
         val blocked = openWindow(1, screen, focused = true)
         val audio = shadowOf(app.getSystemService(AudioManager::class.java))
@@ -687,7 +776,7 @@ class WindowEnforcerTest {
         next()
         next()
         assertEquals(due, SystemClock.elapsedRealtime())
-        assertTrue("only the safety check is left", next() > 4_000)
+        assertEquals("only the check after five seconds is left", 3_500.0, next().toDouble(), 60.0)
         main.idleFor(Duration.ofMillis(100))
         assertTrue(covers().single().panels().isNotEmpty())
     }
@@ -871,7 +960,8 @@ class WindowEnforcerTest {
             assertEquals(popup, covers().single().bounds())
             main.idleFor(Duration.ofMillis(250))
         }
-        assertTrue(quiet(*windows).sentHome)
+        quiet(*windows)
+        assertEquals(1, homes())
         assertEquals(popup, covers().single().bounds())
     }
 

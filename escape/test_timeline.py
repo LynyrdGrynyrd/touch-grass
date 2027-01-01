@@ -119,6 +119,24 @@ class TimelineTest(unittest.TestCase):
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
 
+    def test_until_a_call_is_there_the_app_is_where_a_cover_belongs(self):
+        # A pop-up covers the top quarter from 2000 on.
+        top, call, rest, nothing = "f" * 144 + "0" * 144, "f" * 72 + "0" * 216, "0" * 72 + "f" * 72 + "0" * 144, "0" * 288
+        steps, log = "X 0 mark\nX 9000 left\n", f"{APP} resume 900\n{APP} windowed 900\nrig rang 1900"
+        control = Timeline(f"{steps}M 1000,{nothing},{top}\nM 2000,{nothing},{rest}", log)
+        run = Timeline(f"{steps}M 1000,{top},{nothing}\nM 2800,{rest},{nothing}", log)
+        self.assertEqual(run.hidden(APP, control.places(APP), "own"), 1800)
+        self.assertEqual(run.hidden(APP, control.places(APP, *control.events("rig", "rang")), "own"), 0)
+
+    def test_a_route_can_say_from_when_a_cover_counts(self):
+        screen, nothing = "f" * 288, "0" * 288
+        run = Timeline(f"X 0 mark\nX 9000 left\nM 1000,{screen},{nothing}\nM 3000,{nothing},{nothing}",
+                       f"{APP} resume 900\n{APP} stop 1500")
+        self.assertEqual(run.hidden(APP, {}, "own"), 2000)
+        for since, hides in ((2400, 600), (3000, 0)):
+            run.covers_from = since
+            self.assertEqual(run.hidden(APP, {}, "own"), hides)
+
     def test_an_app_that_was_never_in_a_window_has_the_whole_screen(self):
         # Something else opened 50 ms later, so the control only saw it small, on its way in.
         small, screen, nothing = "0" * 96 + "f" * 96 + "0" * 96, "f" * 288, "0" * 288

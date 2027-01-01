@@ -1521,6 +1521,8 @@ def incoming_call(locked):
         timeline.log = opened + timeline.log
         rang, touched = (timeline.events("rig", event)[0] for event in ("rang", "touched"))
         if locked:
+            # Until the screen is dark the cover lies over the blocked app, which has already stopped.
+            timeline.covers_from = rang
             got["opened"] = any(event == "resume" and rang <= at < touched and re.search("(?i)incall", screen)
                                 for screen, event, at in device.screens())
         timeline.under = {"reached": got | popped_up(timeline, rang, touched, box)}
@@ -2565,7 +2567,8 @@ class Rig:
         add_own_screen(self.device, name, timeline)
         run = timeline.blocked(BLOCKED)
         if not self.focused:
-            self.places[key] = timeline.places(BLOCKED), timeline.leaves()
+            # A call lies over the app for the rest of the run, but until it's there the app is where a cover belongs.
+            self.places[key] = timeline.places(BLOCKED, *timeline.events("rig", "rang")[:1]), timeline.leaves()
             self.device.others |= timeline.fills
             # Android takes longer to show Recents while the app is still starting, so each delay has times of its own.
             delay = timeline.under.get("recents", {}).get("after_ms", 0)

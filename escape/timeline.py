@@ -202,6 +202,7 @@ class Timeline:
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = logged(log)
         self.under = {}  # What a route found out about other windows by itself.
+        self.covers_from = 0  # A route can say that what a cover hid until then doesn't count.
         self.nothing = 0  # The cells in which a route found nothing but the wallpaper with focus off.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
@@ -448,21 +449,21 @@ class Timeline:
         """When someone tapped a card in Recents or asked for it again, and which of the two."""
         return next(((at, step) for at, step in self.steps if at > asked and step.startswith(("tapat", "recents"))), (self.end, ""))
 
-    def stays(self, app):
-        """For how long the app covered which cells of the screen in which state, in order.
+    def stays(self, app, end=None):
+        """For how long the app covered which cells of the screen in which state, in order, up to the end or an earlier moment.
 
         It can log a new state after the last change of the picture."""
-        states, pictures = self.in_recents(app), [(at, blocked) for at, _, blocked in self.cells]
+        states, pictures, end = self.in_recents(app), [(at, blocked) for at, _, blocked in self.cells], end or self.end
         turns = [at for (at, state), (_, before) in zip(states, [(0, None), *states]) if state not in (None, before)]
-        times = sorted({at for at in [*turns, *(at for at, _ in pictures)] if at < self.end}) + [self.end]
+        times = sorted({at for at in [*turns, *(at for at, _ in pictures)] if at < end}) + [end]
         return [(after - at, value_at(pictures, at) or 0, value_at(states, at) or "whole")
                 for at, after in zip(times, times[1:])]
 
-    def places(self, app):
-        """Where the app sat in each state: the cells it filled for at least half of the time it showed.
+    def places(self, app, end=None):
+        """Where the app sat in each state: the cells it filled for at least half of the time it showed, up to `end`.
 
         Picture-in-picture sits higher over the home screen than over an app, so each place it rested in counts."""
-        places, stays = {"full": SCREEN}, self.stays(app)
+        places, stays = {"full": SCREEN}, self.stays(app, end)
         events = {event for name, event, _ in self.log if name == app}
         for state in ("whole", "card", "pip"):
             if state == "whole" and "resume" in events and events.isdisjoint(("windowed", "float")):
@@ -554,7 +555,8 @@ class Timeline:
                 places = places | {state: places.get(state, 0) | grown(blocked)}
         covers = [(at, cover) for at, cover, _ in self.cells]
         since, worst = None, 0
-        for at in sorted({at for at, _ in covers + states + own_screen if at < self.end}) + [self.end]:
+        times = {at for at, _ in covers + states + own_screen if self.covers_from < at < self.end}
+        for at in sorted(times | {self.covers_from}) + [self.end]:
             beyond = (value_at(covers, at) or 0) & ~places.get(value_at(states, at), 0)
             if at < self.end and not value_at(own_screen, at) and beyond.bit_count() * 1000 >= COVERING * COLUMNS * ROWS:
                 since = at if since is None else since

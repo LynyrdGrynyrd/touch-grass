@@ -621,7 +621,7 @@ class TouchGrass:
         if state.get("activeModes"):
             device.wait("the blocker service", lambda: "BlockerService" in self.services())
 
-    def connect(self):
+    def connect(self, stop=True):
         for _ in range(4):
             # Android only looks again when the setting changes.
             self.device.sh("settings delete secure enabled_accessibility_services")
@@ -633,6 +633,10 @@ class TouchGrass:
             if self.ready():
                 return
             self.explain("accessibility-off")
+            if stop:
+                # Android 10 never binds a service again that was stopped while it was binding it. It only forgets about that
+                # if the app is stopped while the setting still names the service.
+                self.device.sh(f"am force-stop {TG}")
         raise RigError("The accessibility service doesn't stay on")
 
     def explain(self, name):
@@ -2222,8 +2226,8 @@ def killed(rig):
 
 
 def switched(rig):
-    """Someone turns the accessibility service off and on again."""
-    rig.app.connect()
+    """Someone turns the accessibility service off and on again, and nothing else."""
+    rig.app.connect(stop=False)
     time.sleep(10)
 
 

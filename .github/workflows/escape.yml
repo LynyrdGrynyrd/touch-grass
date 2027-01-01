@@ -77,6 +77,8 @@ jobs:
           add(inside, ["call"], ["37.0"], 20)
           # In one of ten tries the emergency dialer never opened from the power menu, because a HOME of ours came first.
           add(["trace-owner-release", "cold-start-release", *inside], ["power_menu"], ["37.2"], 20)
+          add(old, ["power_menu"], ["37.2"], 20)
+          add(old, ["allowed"], ["37.2"], 10)
           # The same without a split screen.
           add(["trace-owner-release"], ["power_menu_alone"], ["37.2"], 20)
           # The same HOME threw out the allowed app beside it.

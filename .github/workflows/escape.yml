@@ -183,7 +183,7 @@ jobs:
           for turn in 1 2; do
             python3 -B escape/run.py --serial emulator-5554 --apk "apks/$BUILD.apk" --build "$BUILD" \
               --commit "$(cat "apks/$BUILD.commit")" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
-              --repeats ${{ startsWith(matrix.group, 'dialogs') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
+              --repeats ${{ startsWith(matrix.group, 'dialogs ') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
             python3 -B escape/faults.py "try/$turn" && exit 0
           done
           exit 1

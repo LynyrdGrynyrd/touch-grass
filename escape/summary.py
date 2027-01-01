@@ -18,6 +18,9 @@ def row(result):
     if runs:
         cells += [span(*(max(run[key] for run in runs) for key in ("longest_ms", "longest_upper_ms"))),
                   ", ".join(str(run["hidden_ms"]) for run in runs),
+                  f"{sum(run['lost_front'] for run in runs)} of {len(runs)}" if "lost_front" in runs[0] else
+                  f"{sum(run['thrown_out'] for run in runs)} of {sum(run['attempts'] for run in runs)}"
+                  if "thrown_out" in runs[0] else "-",
                   span(*(max(run[key] for run in runs) for key in ("strip_ms", "strip_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("longest_ms", "longest_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("total_ms", "total_upper_ms"))),
@@ -30,7 +33,7 @@ def row(result):
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent"]
     else:
-        cells += ["-"] * 13
+        cells += ["-"] * 14
     return "| " + " | ".join(cells) + " |"
 
 
@@ -50,7 +53,8 @@ def main():
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time.\n")
         heads = ["Route", "Android API", "Build", "Status", "Longest use, worst run",
-                 "Cover over something else, by run", "Longest use, including behind the navigation bar, worst run",
+                 "Cover over something else, by run", "Allowed app lost the front without being asked",
+                 "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
                  "Allowed app stays usable", "Cover left behind", "Kept blocking until the real end",
                  "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence"]
@@ -72,7 +76,7 @@ def main():
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
-        if {"thrown_out", "after_crash_ms", "connected_ms"} & result.get("control", {}).keys():
+        if {"thrown_out", "lost_front", "after_crash_ms", "connected_ms"} & result.get("control", {}).keys():
             print(f"\n{result['route']} on {result['image']}, build {result['build']}: {result['note']}")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")

@@ -767,10 +767,14 @@ def over_lock_screen(rig, name):
 
 
 def allowed_after_block(rig, name):
-    """Open an allowed app at different moments after a block. It has to stay."""
-    wait = (800, 1500, 2500)[(rig.turn - 1) % 3]
-    return rig.device.probe(name, 11_000, [
-        "wait 500", OPEN, f"wait {wait}", "mark", f"sh am start -n {ALLOWED}/{SCREEN}"])
+    """Open an allowed app at different moments after the blocked one came up. It has to stay."""
+    wait, under = (100, 200, 300, 500, 800, 1200)[(rig.turn - 1) % 6], f"sh am start -n {ALLOWED}/{SCREEN}"
+    timeline = rig.device.probe(name, 11_000, [
+        "wait 500", "mark", OPEN, f"resumed {BLOCKED} 3000", f"wait {wait}", under])
+    start = timeline.step(under)
+    timeline.under = {"lost_front": timeline.thrown_out(ALLOWED, [(start, timeline.end)]),
+                      "gap_ms": start - min(timeline.events(BLOCKED, "resume"), default=start)}
+    return timeline
 
 
 def phone(start):
@@ -1011,7 +1015,7 @@ ROUTES = {
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
-                                 note="Opened 0.8, 1.5 and 2.5 s after the blocked app was."),
+                                 note="Opened 0.1 to 1.2 s after the blocked app came up."),
     "dialer": Route(phone("-a android.intent.action.DIAL -d tel:5551234"), stays=True, note=PHONE),
     "emergency_dialer": Route(phone("-a com.android.phone.EmergencyDialer.DIAL"), stays=True, note=PHONE),
     "call": Route(phone("-a android.intent.action.CALL -d tel:5551234"), stays=True, note=PHONE),
@@ -1037,7 +1041,8 @@ GROUPS = {
     "busy_allowed": ["busy_allowed"],
     "dialogs": ["overlay_modal", "overlay_modal_first", "system_dialog"],
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
-    "allowed": ["allowed_after_block", "dialer", "emergency_dialer", "call"],
+    "after_block": ["allowed_after_block"],
+    "allowed": ["dialer", "emergency_dialer", "call"],
     "website": ["website"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
@@ -1152,8 +1157,8 @@ def stayed(route, control, runs):
     def fine(run):
         if "thrown_out" in run:
             return run["thrown_out"] == 0 and not hid(control, run)
-        return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and (
-            not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
+        return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get(
+            "lost_front") and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
     note = route.note
@@ -1162,6 +1167,9 @@ def stayed(route, control, runs):
                                         f"thread busy in {run['busy_attempts']}" for run in runs) + "."
         if allowed and any(run["busy_attempts"] < BUSY_ATTEMPTS for run in runs):
             allowed = None
+    if "lost_front" in control:
+        note += (f" It lost the front without being asked in {sum(run['lost_front'] for run in runs)} of {len(runs)} "
+                 "runs. Time between the two, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
             "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}

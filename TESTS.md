@@ -276,7 +276,13 @@ still that first window.
 A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
 too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
 From Android 12 the covers also go when the phone rings or dials. They come back around the call
-pop-up, or after 300 ms.
+pop-up, or after 300 ms. In recordings from the Android 12 emulator that was too soon for the emergency dialer
+opened from the power menu: a cover lay over it from 0.8 to 1.0 seconds after its first event. So usage events
+are asked meanwhile. While they have a phone app in front and the list has none of its windows from before,
+either wait can last a second more.
+From Android 13 on the event itself waits until the window is listed. On the Android 14 emulator the cover of
+a blocked half therefore stayed for 0.4 to 0.6 seconds after the dialer had resumed, and went about 50 ms before
+the dialer's first picture. Going sooner would only show the blocked app meanwhile.
 
 An app that starts first reports the picture that Android shows meanwhile, which is never listed. Up to
 Android 12L another window of the phone app therefore ends the wait too, once it has the focus and a
@@ -359,6 +365,7 @@ Known limits:
 - **While a call is answered or dialled, a blocked app beside it can be open for up to 0.8 seconds, and up to
   Android 12L for 1.3.** The covers go for 300 ms when Android reports the call and for half a second with the
   phone app's window, or with two of them up to Android 12L. Each wait ends sooner once the list has the call.
+  It can last a second longer while the list is behind and usage events already have the phone app in front.
 - **Up to Android 12L a cover can come back for a moment while a call opens in split screen.** For that the
   phone app must show yet another window first, one that is listed before the call and has not reported itself.
   The call's next event takes the cover down.

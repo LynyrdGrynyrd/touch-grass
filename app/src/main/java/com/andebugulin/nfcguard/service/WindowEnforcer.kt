@@ -188,7 +188,9 @@ internal class WindowEnforcer(
      * A call or the emergency dialer is opening: in this window, or in a pop-up if that is null.
      * @param before the windows that were there already, if another one can turn out to be it.
      */
-    private class Call(val window: Int?, val until: Long, private val before: Set<Int>? = null) {
+    private class Call(val window: Int?, var until: Long, private val before: Set<Int>? = null) {
+        /** For as long the list can be behind while usage events already have the phone app in front. */
+        val latest = until + LATE_LIST_MS
         var listed = false
         fun canBe(window: Int) = window == this.window || before != null && window !in before
     }
@@ -326,6 +328,10 @@ internal class WindowEnforcer(
         for (id in outOfFocus.keys + hidingTheFocus) {
             outOfFocus.getOrPut(id, ::OutOfFocus).update(now, id in hidingTheFocus)
         }
+        // Otherwise a cover would come back over a call or the emergency dialer that the list does not have in front yet.
+        call?.takeIf { call ->
+            inFront.orEmpty().any { app -> isPhoneApp(app) && inList.none { it.app == app && !call.canBe(it.id) } }
+        }?.let { it.until = maxOf(it.until, minOf(now + NO_APP_WAIT_MS, it.latest)) }
         val opening = call?.takeIf { now < it.until }
         // Until the window has a size, it may be a call that is about to fill the screen.
         val callInFront = opening != null && seen.any { window ->
@@ -334,6 +340,7 @@ internal class WindowEnforcer(
         if (callInFront || opening?.window == null &&
             shown.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
         val callFirst = opening != null && !opening.listed
+        val callMissing = call?.let { !it.listed && now < it.latest } == true
         val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
         // Without a place for it, it counts as the whole screen. Not if another app may be beside it.
         val unlisted = inFront?.singleOrNull()
@@ -449,6 +456,7 @@ internal class WindowEnforcer(
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             waiting?.let { it.until - now },
             opening?.takeIf { callFirst }?.let { it.until - now },
+            NO_APP_WAIT_MS.takeIf { callMissing && !callFirst },
             CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
             noAppSince?.let {
                 if (!askUsage) it + NO_APP_WAIT_MS - now else if (inFront == null) 0L else NO_APP_WAIT_MS
@@ -461,7 +469,7 @@ internal class WindowEnforcer(
             otherApp = otherApp,
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
-            askUsage = askUsage || ask
+            askUsage = askUsage || ask || callMissing
         )
     }
 
@@ -717,6 +725,7 @@ internal class WindowEnforcer(
         private const val OUT_OF_FOCUS_MS = 500L
         private const val SHARED_WAIT_MS = 500L
         private const val CALL_WAIT_MS = 500L
+        private const val LATE_LIST_MS = 1_000L
         private const val RING_WAIT_MS = 300L
         private const val PHONE_APP_REST_MS = 10_000L
         /** By then HOME has usually gone out, and the card explains it. */

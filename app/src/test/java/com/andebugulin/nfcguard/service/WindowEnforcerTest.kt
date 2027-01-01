@@ -653,23 +653,24 @@ class WindowEnforcerTest {
         opened(1, social)
         opened(2, home)
         val blocked = openWindow(1, screen, focused = true)
+        /** With usage events that do not have the call yet. */
+        fun goesHome() = requireNotNull(look(blocked)).run { sentHome || askUsage && requireNotNull(look(blocked, inFront = listOf(social))).sentHome }
         for (comes in listOf({ opened(3, "com.android.phone") }, { enforcer.callStarts() })) {
             look(blocked)
             ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
             assertTrue(requireNotNull(look(blocked)).askUsage)
             comes()
-            val seen = requireNotNull(look(blocked, inFront = listOf(social)))
-            assertFalse(seen.sentHome || seen.askUsage)
+            assertFalse(requireNotNull(look(blocked, inFront = listOf(social))).sentHome || goesHome())
             ShadowSystemClock.advanceBy(Duration.ofMillis(500))
-            assertFalse("only a cover that is up starts the wait", requireNotNull(look(blocked)).askUsage)
+            assertFalse("only a cover that is up starts the wait", goesHome())
             ShadowSystemClock.advanceBy(Duration.ofMillis(999))
-            assertFalse(requireNotNull(look(blocked)).askUsage)
+            assertFalse(goesHome())
             look(openWindow(2, screen, focused = true))
 
             look(blocked)
             comes()
             ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
-            assertFalse("the main thread had no time for a look meanwhile", requireNotNull(look(blocked)).askUsage)
+            assertFalse("the main thread had no time for a look meanwhile", goesHome())
             look(openWindow(2, screen, focused = true))
         }
         assertEquals(0, homes())
@@ -2169,8 +2170,9 @@ class WindowEnforcerTest {
             }
             look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2), locked = locked)
             assertTrue("the call has yet to come to the front", covers().isEmpty())
-            look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
+            val inFront = look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
             assertTrue("the blocked app is only sliding away above it", covers().isEmpty())
+            assertFalse("nothing left to ask", requireNotNull(inFront).askUsage)
             assertEquals("HOME would close the call", homes, homes())
 
             look(openWindow(blocked, screen, focused = true), locked = locked)
@@ -2206,6 +2208,56 @@ class WindowEnforcerTest {
         assertEquals(listOf(bottom), covers().map { it.bounds() })
         look(*split)
         assertEquals(listOf(bottom), covers().map { it.bounds() })
+    }
+
+    /** As on Android 12, where a cover lay over the emergency dialer a second after it was opened from the power menu. */
+    @Test @Config(sdk = [28, 31, 34]) fun `no cover comes back over a phone app that the list does not have yet`() {
+        opened(1, social)
+        opened(2, notes)
+        opened(3, "com.android.phone")
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        val besidePhone = arrayOf(openWindow(3, top, focused = true), openWindow(1, bottom))
+        /** When the blocked half was covered, looking whenever the enforcer asks for it, while the list stays behind. */
+        fun covered(
+            list: Array<AccessibilityWindowInfo>, starts: () -> Unit, later: Array<AccessibilityWindowInfo> = list,
+            inFront: (at: Long) -> List<String>
+        ): List<LongRange> {
+            enforcer.clear()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+            look(*list)
+            assertEquals(listOf(bottom), covers().map { it.bounds() })
+            val began = SystemClock.elapsedRealtime()
+            fun at() = SystemClock.elapsedRealtime() - began
+            starts()
+            assertTrue("at once, without a look", covers().isEmpty())
+            val stretches = mutableListOf<LongRange>()
+            var asked = false
+            while (at() < 2_000) {
+                val look = requireNotNull(look(*(if (at() < 400) list else later), inFront = inFront(at()).takeIf { asked }))
+                asked = look.askUsage
+                val from = at()
+                ShadowSystemClock.advanceBy(Duration.ofMillis(minOf(look.nextLook, 2_000 - from)))
+                if (covers().isEmpty()) continue
+                stretches += (if (stretches.lastOrNull()?.last == from) stretches.removeAt(stretches.lastIndex).first else from)..at()
+            }
+            assertFalse("usage events are not asked for ever", asked)
+            return stretches
+        }
+        var id = 20
+        val opens = { opened(id++, "com.android.phone") }
+        val phone = listOf("com.android.phone")
+        val both = listOf(notes, social)
+        assertEquals("for a second more at most", listOf(1_500L..2_000L), covered(split, opens) { phone })
+        val below = arrayOf(openWindow(19, screen, layer = 1), openWindow(2, top, focused = true), openWindow(1, bottom))
+        assertEquals("listed, but not in front yet", listOf(1_500L..2_000L), covered(split, { opened(19, "com.android.phone") }, below) { phone })
+        assertEquals("a ring", listOf(1_300L..2_000L), covered(split, enforcer::callStarts) { phone })
+        assertEquals("it never came", listOf(500L..2_000L), covered(split, opens) { both })
+        assertEquals("without usage access", listOf(500L..2_000L), covered(split, opens) { emptyList() })
+        assertEquals("closed again", listOf(700L..2_000L), covered(split, opens) { at -> if (at < 600) phone else both })
+        assertEquals("usage events are late", listOf(500L..700L, 1_500L..2_000L),
+            covered(split, opens) { at -> if (at < 600) both else phone })
+        assertEquals("it was beside the blocked app before", listOf(500L..2_000L), covered(besidePhone, opens) { phone + social })
+        assertEquals(0, homes())
     }
 
     /**

@@ -578,6 +578,10 @@ class WindowEnforcerTest {
         gentle = true
         stays("the cover offers a short visit")
         gentle = false
+        val accessibility = shadowOf(app.getSystemService(AccessibilityManager::class.java))
+        accessibility.setTouchExplorationEnabled(true)
+        stays("a screen reader reads the cover out")
+        accessibility.setTouchExplorationEnabled(false)
         assertNotNull("nothing is in the way", homeWithin(20_000, *alone))
     }
 

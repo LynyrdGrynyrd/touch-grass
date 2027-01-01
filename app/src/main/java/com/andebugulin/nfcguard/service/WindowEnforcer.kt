@@ -14,6 +14,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.MainThread
@@ -71,6 +72,7 @@ internal class WindowEnforcer(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val screenReader = service.getSystemService(AccessibilityManager::class.java)
     private val covers = BlockCovers(service, onTouch = {
         quiet?.touched(SystemClock.elapsedRealtime())
         requestCheck()
@@ -498,8 +500,10 @@ internal class WindowEnforcer(
         val untilQuiet = untilQuiet(plan.home?.app, seen, now)
         // With the focus elsewhere, HOME has done its work, whatever the list says.
         val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
-        // A short visit is chosen on the cover and waited for there, which takes longer.
-        val untilRested = quiet?.takeIf { covered && untilQuiet == 0L && reason(it.app)?.gentle != true }?.untilRested(now)
+        // A short visit is chosen on the cover and waited for there, which takes longer. So does listening to it.
+        val untilRested = quiet?.takeIf {
+            covered && untilQuiet == 0L && reason(it.app)?.gentle != true && !screenReader.isTouchExplorationEnabled
+        }?.untilRested(now)
         val rested = untilRested == 0L
         val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, rested, inFront) }?.let {
             leaving = it.window

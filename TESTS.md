@@ -255,8 +255,9 @@ float windows over a quarter of the app or more. Without usage access nothing is
 
 A silent app goes Home after 5 such seconds instead of one, because whatever moves behind the cover goes on
 and empties the battery. By then the person has read the cover, so no card follows. Whoever touches the cover has
-another 4 seconds for its buttons. Only a mode with short visits leaves it there: the visit is chosen on the cover
-and starts with a wait of 10 seconds.
+another 4 seconds for its buttons. A mode with short visits leaves it there: the visit is chosen on the cover
+and starts with a wait of 10 seconds. While a screen reader is on it stays too, because listening to the cover takes
+longer.
 
 When the blocked app leaves the list, its cover goes at once, because a call or an allowed app can be next.
 If the person went to the home screen instead, the app can be seen for the rest of Android's closing
@@ -389,10 +390,10 @@ Known limits:
 - **Sound that was already playing goes on behind the cover.** That includes a video in the blocked app when
   focus starts inside it. The next song of an allowed player can count as new sound and send the blocked app Home.
   On Android 12 to 13 so can music that was already playing, when the person changes headphones.
-- **Where HOME isn't sent, a blocked app goes on working behind its cover.** That is in split screen, on a website,
-  in a mode with short visits, without usage access, and in an app that keeps opening windows or changing its own. It
-  can also keep the screen on, because the cover leaves the status bar free. It stops when the person leaves the app
-  or turns the screen off.
+- **Where HOME isn't sent, a blocked app goes on working behind its cover.** That is in split screen, on a
+  website, in a mode with short visits, with a screen reader, without usage access, and in an app that keeps
+  opening windows or changing its own. It can also keep the screen on, because the cover leaves the status bar
+  free. It stops when the person leaves the app or turns the screen off.
 - **While a call is answered or dialled, a blocked app beside it can be open for up to 0.8 seconds, and up to
   Android 12L for 1.3.** The covers go for 300 ms when Android reports the call and for half a second with the
   phone app's window, or with two of them up to Android 12L. Each wait ends sooner once the list has the call.

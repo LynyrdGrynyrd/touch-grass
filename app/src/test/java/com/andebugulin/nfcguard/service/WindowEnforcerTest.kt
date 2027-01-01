@@ -147,7 +147,12 @@ class WindowEnforcerTest {
         audio.activePlaybackConfigurations.zip(players.toList()).forEach { (player, number) ->
             ReflectionHelpers.setField(player, "mPlayerIId", number)
         }
+        listeners().forEach { it.onPlaybackConfigChanged(audio.activePlaybackConfigurations) }
     }
+
+    /** Who hears from Android when a player starts or stops. */
+    private fun listeners() = ReflectionHelpers.getField<Set<AudioManager.AudioPlaybackCallback>>(
+        shadowOf(app.getSystemService(AudioManager::class.java)), "audioPlaybackCallbacks").toList()
 
     /** Focus starts on the home screen with [music], and [next] is what a second later makes sound. */
     private fun startOver(music: IntArray = intArrayOf(), next: () -> Unit = { playing(1) }) {
@@ -409,6 +414,7 @@ class WindowEnforcerTest {
             return sent
         }
         assertFalse("music", homeAfter(1) {})
+        assertFalse("another sound ends", homeAfter(1, 2) { playing(1) })
         assertTrue("a video takes over from it", homeAfter(1) { playing(2) })
         assertTrue("a video plays as well", homeAfter(1) { playing(1, 2) })
         assertFalse("a voice tells the way", homeAfter { playing(2, usage = AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE) })
@@ -434,6 +440,18 @@ class WindowEnforcerTest {
             look(homeScreen)
             pass(1_000)
         })
+        assertFalse("music is started long after the last look", homeAfter {
+            playing(2)
+            pass(3_000)
+        })
+        assertFalse("nor does a look right before the next visit change that", homeAfter {
+            look(blocked)
+            look(homeScreen)
+            playing(2)
+            pass(1_500)
+            look(homeScreen)
+            pass(100)
+        })
         assertTrue("a visit ends", homeAfter {
             visiting = social
             playing(2)
@@ -446,6 +464,28 @@ class WindowEnforcerTest {
         enforcer.clear()
         playing(1)
         assertFalse("focus starts inside the app", quiet(blocked).sentHome)
+        playing(1, 2)
+        pass(5_000)
+        assertTrue("its next video", quiet(blocked).sentHome)
+        enforcer.clear()
+        assertTrue("nobody listens without focus", listeners().isEmpty())
+        playing(1)
+        look(homeScreen)
+        pass(300)
+        look(blocked)
+        pass(5_000)
+        assertFalse("music goes on in an app that opens right after focus starts", quiet(blocked).sentHome)
+        playing(1, 2)
+        pass(5_000)
+        assertTrue("and that app plays later", quiet(blocked).sentHome)
+        assertFalse("music goes on after a pause between two visits", homeAfter(2) {
+            look(blocked)
+            playing()
+            playing(2)
+            pass(1_000)
+            look(homeScreen)
+            pass(1_000)
+        })
         assertFalse("a player that has started and is silent", homeAfter {
             playing(2)
             shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(false)
@@ -472,6 +512,47 @@ class WindowEnforcerTest {
         pass(1_000)
         playing(1, 2)
         assertTrue("apps behind the lock screen have stopped", quiet(blocked).sentHome)
+    }
+
+    @Test fun `a sound that starts behind the cover does not wait for the next check`() {
+        opened(1, social)
+        val blocked = openWindow(1, screen, focused = true)
+        val audio = shadowOf(app.getSystemService(AudioManager::class.java))
+        fun pass(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        // Each frame of the breeze moves the clock a little.
+        fun next(ms: Long) = assertEquals(ms.toDouble(), requireNotNull(look(blocked)).nextLook.toDouble(), 60.0)
+        startOver(next = {})
+        next(1_000)
+        pass(500)
+        checks = 0
+        playing(1)
+        assertEquals("a check is due anyway", 0, checks)
+        playing()
+        pass(500)
+        next(500)
+        pass(500)
+        next(4_500)
+        playing(1, usage = AudioAttributes.USAGE_NOTIFICATION)
+        assertEquals("not the app", 0, checks)
+        playing(2)
+        assertEquals(1, checks)
+        next(200)
+        pass(150)
+        playing(2, 3)
+        assertEquals("many short sounds don't put it off", 1, checks)
+        pass(50)
+        audio.setIsMusicActive(false)
+        next(1_000)
+        pass(1_000)
+        audio.setIsMusicActive(true)
+        assertTrue("it can be heard at last", requireNotNull(look(blocked)).askUsage)
+        assertFalse(requireNotNull(look(blocked, inFront = listOf("messages", social))).sentHome)
+        next(5_000)
+        val smaller = openWindow(1, Rect(0, 100, 1080, 2400), focused = true)
+        look(smaller)
+        pass(1_000)
+        assertTrue("a change is worth another check", requireNotNull(look(smaller)).askUsage)
+        assertTrue(requireNotNull(look(smaller, inFront = listOf(social))).sentHome)
     }
 
     @Test fun `a call screen, a ring or the emergency dialer cancels a HOME that is waiting`() {
@@ -2175,6 +2256,7 @@ class WindowEnforcerTest {
         assertEquals("Home would throw the person out of the allowed app", 0, homes())
 
         // Expanded instead of closed: now it is in front.
+        playing(2)
         look(openWindow(2, screen), openWindow(3, screen, focused = true))
         assertEquals(screen, covers().single().bounds())
         assertTrue(quiet(openWindow(2, screen), openWindow(3, screen, focused = true)).sentHome)

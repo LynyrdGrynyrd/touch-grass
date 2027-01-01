@@ -243,9 +243,10 @@ and no system window is there that was not there when the cover went up. Then us
 the blocked app as the last one in front, and no phone may ring or be in a call. And music, a video
 or a game has to be playing that was not there before the blocked app, because behind a cover only its
 sound still reaches the person. Android numbers the players without saying which app they belong to.
-What was there before comes from a look with nothing blocked in view, at least a second before the app
-came and a second after the last one left. If there was no such look, nothing counts as new. After a check that
-fails, only a change or 5 seconds lead to the next one. Without that second the cover stays. After
+So while something is blocked Android tells us each start and stop, and what had been playing for a second when the
+app came was there before. An app that comes back within a second counts as never gone. After a check that
+fails, a change or 5 seconds lead to the next one, or 200 ms after a player has started. If it can't be heard
+yet, we look again every second. Without that quiet second the cover stays. After
 1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
 floats a window over the whole screen. Without usage access nothing is sent Home.
 

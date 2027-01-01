@@ -144,19 +144,41 @@ internal class WindowEnforcer(
 
     /** A blocked app that is alone in view. HOME waits until nothing else is going on. */
     private class Quiet(val app: String, val seen: Long, val system: Set<Int>) {
-        var since = seen
+        private var since = seen
+        /** After a check without HOME, when another one is worth it although nothing has moved. */
+        var again = 0L
         var windows = emptyList<ScreenWindow>()
+
+        fun moved(now: Long) {
+            since = now
+            again = 0L
+        }
+
+        fun untilDue(now: Long) = (maxOf(since + QUIET_MS, again) - now).coerceAtLeast(0L)
     }
     private var quiet: Quiet? = null
 
     /**
-     * What was playing when nothing blocked was in view. Android gives every player a number and does not say
-     * which app it belongs to. Null while we don't know.
+     * What plays, and since when. Android gives every player a number and does not say which app it belongs to.
+     * Null while we don't listen.
      */
-    private class Heard(val at: Long, val players: List<AudioPlaybackConfiguration>)
-    private var heard: Heard? = null
-    private var heardBefore: Heard? = null
-    private var blockedAt: Long? = null
+    private var playing: Map<AudioPlaybackConfiguration, Long>? = null
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+            val known = playing ?: return
+            val now = SystemClock.elapsedRealtime()
+            playing = configs.associateWith { known[it] ?: now }
+            val check = now + SOUND_START_MS
+            quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
+                it.again = check
+                requestCheck()
+            }
+        }
+    }
+    /** What has started since then can be the sound of the blocked app in view. */
+    private var ownSoundFrom = 0L
+    /** Since when nothing blocked has been in view. Null while something may be. */
+    private var clearSince: Long? = null
 
     /**
      * A call or the emergency dialer is opening: in this window, or in a pop-up if that is null.
@@ -180,7 +202,7 @@ internal class WindowEnforcer(
         if (app != service.packageName) {
             home.overtakenBy(owner)
             // Another app may be opening, and the list can be 450 ms behind.
-            quiet?.takeIf { it.app != owner }?.since = SystemClock.elapsedRealtime()
+            quiet?.takeIf { it.app != owner }?.moved(SystemClock.elapsedRealtime())
             if (lastApps != null && !isSystemPanel(owner)) opened[window] = SystemClock.elapsedRealtime()
         }
         val age = SystemClock.uptimeMillis() - at
@@ -383,9 +405,9 @@ internal class WindowEnforcer(
         // Usage events have the last word, so they are only worth asking if HOME waits for nothing else.
         val ask = inFront == null && sent == null &&
             leavable?.let { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront = listOf(it.app)) } == true
-        // After a check without HOME, only a change is worth another one soon.
-        val again = if (sent != null) QUIET_MS else SAFETY_CHECK_MS
-        if (untilQuiet == 0L && !ask) quiet?.since = now + again - QUIET_MS
+        // After a check without HOME, only a change is worth another one soon, or a player that is not heard yet.
+        val again = if (sent != null || untilQuiet == 0L && newPlayer() && !newSound()) QUIET_MS else SAFETY_CHECK_MS
+        if (untilQuiet == 0L && !ask) quiet?.again = now + again
         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
         val waits = listOfNotNull(
@@ -457,22 +479,24 @@ internal class WindowEnforcer(
     }
 
     /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
-    private fun newSound(): Boolean {
-        val before = heard?.players ?: return false
-        val audio = service.getSystemService(AudioManager::class.java)
-        return audio.isMusicActive && audio.activePlaybackConfigurations.any { it.audioAttributes.usage in MEDIA && it !in before }
-    }
+    private fun newSound() = newPlayer() && service.getSystemService(AudioManager::class.java).isMusicActive
+
+    private fun newPlayer() = playing.orEmpty().any { (player, since) -> player.isMedia && since > ownSoundFrom }
+
+    private val AudioPlaybackConfiguration.isMedia get() = audioAttributes.usage in MEDIA
 
     /** An app can be heard a moment before the list has its window, and for a moment after it has left. */
     private fun listen(nothingBlocked: Boolean, now: Long) {
-        fun Long?.isRecent() = this != null && now - this < SOUND_LAG_MS
-        if (!nothingBlocked) {
-            blockedAt = now
-            if (heard?.at.isRecent()) heard = heardBefore
-        } else if (!blockedAt.isRecent() && !heard?.at.isRecent()) {
-            heardBefore = heard
-            heard = Heard(now, service.getSystemService(AudioManager::class.java).activePlaybackConfigurations)
+        if (playing == null) service.getSystemService(AudioManager::class.java).run {
+            registerAudioPlaybackCallback(playback, null)
+            playing = activePlaybackConfigurations.associateWith { 0L }
         }
+        if (nothingBlocked) {
+            clearSince = clearSince ?: now
+            return
+        }
+        if (clearSince?.let { now - it >= SOUND_LAG_MS } == true) ownSoundFrom = now - SOUND_LAG_MS
+        clearSince = null
     }
 
     /**
@@ -491,9 +515,9 @@ internal class WindowEnforcer(
         val system = windows.filter { it.kind == ScreenWindow.Kind.SYSTEM }.mapTo(HashSet()) { it.id }
         val quiet = quiet?.takeIf { it.app == app } ?: Quiet(app, now, system).also { quiet = it }
         // Such as a notification that the person is about to tap.
-        if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.since = now
+        if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.moved(now)
         quiet.windows = windows
-        return (quiet.since + QUIET_MS - now).coerceAtLeast(0L)
+        return quiet.untilDue(now)
     }
 
     fun clear(forgetHome: Boolean = true) {
@@ -502,8 +526,8 @@ internal class WindowEnforcer(
         pages.clear()
         if (forgetHome) {
             home.forget()
-            heard = null
-            heardBefore = null
+            if (playing != null) service.getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playback)
+            playing = null
         }
         leaving = null
         stuck.clear()
@@ -653,6 +677,8 @@ internal class WindowEnforcer(
         /** By then HOME has usually gone out, and the card explains it. */
         private const val EXPLAIN_MS = 1_500L
         private const val SOUND_LAG_MS = 1_000L
+        /** A player reports its start before it can be heard. An app that opens with it is in the usage events by now. */
+        private const val SOUND_START_MS = 200L
         private val MEDIA = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
         private const val MAX_HOME_TRIES = 2
         /**

@@ -130,10 +130,13 @@ class BlockerServiceTickTest {
             visiting = { null }, reason = { null })
         windowsOf()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        shadowOf(app.getSystemService(AudioManager::class.java)).run {
-            setIsMusicActive(true)
-            setActivePlaybackConfigurationsFor(listOf(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()))
-        }
+        videoStarts()
+    }
+
+    private fun videoStarts() = shadowOf(app.getSystemService(AudioManager::class.java)).run {
+        setIsMusicActive(true)
+        val video = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        for (playing in listOf(emptyList(), listOf(video))) setActivePlaybackConfigurationsFor(playing, /* notifyCallbackListeners = */ true)
     }
 
     @After fun tearDown() {
@@ -1009,6 +1012,7 @@ class BlockerServiceTickTest {
         ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
         assertFalse(BlockerService.openVisit(app, pause))
         drainStartedActivities()
+        videoStarts()
         openUntilHome(service)
         assertTrue(sentHome())
     }

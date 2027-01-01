@@ -84,6 +84,9 @@ jobs:
           add(["c4-release", *newest], ["words"], everywhere, 10)
           # Calls and dialers need 10 tries with focus off to say that they come up as soon, which no run before this had.
           add(both, ["call"], newer, 20)
+          # Android loses a call now and then with focus off too, and 20 tries can't tell one in 20 from two.
+          for copy in "-2", "-3", "-4", "-5":
+              add(newest, ["call"], ["36", "37.0"], 20, copy)
           add(both, ["call_locked"], ["36"], 20)
           add(both, ["call call_locked"], everywhere, 10)
           add(both, ["allowed", "power_menu", "power_menu_bottom power_menu_behind"], everywhere, 10)
@@ -101,6 +104,7 @@ jobs:
           # And all the others for the newest build. Pop-ups are measured in another way than before.
           add(newest, ["floating own_screen website"], everywhere, 6)
           add(["old-release"], ["floating"], everywhere, 6)
+          add(["old-release"], ["shade"], ["31"])
           add(newest, ["restart", "sound shade", "reopen from_home clock",
                        "killed busy_blocked website_stalled busy_allowed home_from_cover"], everywhere)
           add(newest, ["after_update after_update_restart"], ["26", "29"])

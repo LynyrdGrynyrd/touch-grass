@@ -58,6 +58,7 @@ def main():
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time. "
+              "Touch Grass's own screen isn't a cover, for the old build as for the others. "
               "Time under our cover counts from when Android brought the dialer or call to the front. "
               "Each dialer had been open before, so this says nothing about one that starts cold.\n")
         heads = ["Route", "Android API", "Build", "Status", "Tries that didn't count, focus on/off", "Longest use, worst run",

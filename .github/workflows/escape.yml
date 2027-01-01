@@ -109,8 +109,10 @@ jobs:
           # Whether Android's core also goes down there without Touch Grass.
           add(["none"], ["reopen"], ["26"])
           add(["new-release"], [*escapes, *others, "restart"])
-          add(["old-release"], [*help, "sound", *escapes, *others, "restart"])
-          add(["old-release"], ["killed", "busy_blocked"], [*some, "36"])
+          # GitHub takes 256 jobs at most, so the old build does without some.
+          add(["old-release"], [*help, "sound"], some)
+          add(["old-release"], [*escapes, "return", "clock", "chat_head", "dialogs", "update"])
+          add(["old-release"], ["killed"], [*some, "36"])
           print("jobs=" + json.dumps({"include": jobs}))
           END
       - uses: actions/upload-artifact@v4

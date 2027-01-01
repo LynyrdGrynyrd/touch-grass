@@ -114,6 +114,9 @@ internal class WindowEnforcer(
         /** Apps that were just opening when these went out of the list, maybe beside them. */
         val joining = HashSet<String>()
 
+        /** These apps are where they were. */
+        fun hasAll(shown: List<ScreenWindow>) = shown.all { app -> listed.any { it.id == app.id && it.area == app.area } }
+
         /** Android can list an app for a moment after another one has come over it. */
         fun inView() = apps.filter { app -> listed.first { it.id == app.id }.run { isInView(listed) } }.map { it.id }
     }
@@ -341,7 +344,10 @@ internal class WindowEnforcer(
         val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
         opened.values.removeAll { now - it >= CALL_WAIT_MS }
         opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
-        if (!noApp) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
+        val leftOut = filled && !noApp && !locked && lastApps?.let { last ->
+            !last.moved && last.screen == screen && last.hasAll(inList.filter { it.kind == ScreenWindow.Kind.APP && it.display == ScreenWindow.MAIN_DISPLAY })
+        } == true
+        if (!noApp && !leftOut) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
         else lastApps?.let { last ->
             fun isBlocked(app: String) = app != visiting(null) &&
                 BlockDecider.blocks(rule, pages.appBehind(app, rule, exempt), exempt)
@@ -359,7 +365,7 @@ internal class WindowEnforcer(
         // some of Android's dialogs, and above all of them up to Android 9.
         val coverBelow = (hidden && onTop?.app != null || takesAllTouches && onTop?.id == errorDialog &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && canCoverBelowSystem()
-        val below = lastApps?.takeIf { (takesAllTouches || coverBelow) && !it.moved }?.windows.orEmpty()
+        val below = lastApps?.takeIf { (takesAllTouches || coverBelow || leftOut) && !it.moved }?.windows.orEmpty()
             .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
         val listed = shown + below
         val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })

@@ -207,7 +207,7 @@ self-chaining, boot restore, service-restart re-sync.
 | `WindowEnforcerTest` | 51 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
-| `BlockerServiceTickTest` | 48 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
+| `BlockerServiceTickTest` | 44 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -279,12 +279,6 @@ window takes all touches. When the list has had no app for 200 ms, usage events 
 is in front. If that is a single blocked app, it goes Home and is covered around the listed
 windows. Behind the notification shade, the power menu and the lock screen nothing is asked.
 
-Starting a screen of ours can keep the main thread busy for seconds. If it has not answered
-within 200 ms, the worker asks usage events and sends HOME itself, but only for a blocked app
-that is alone in front. The look that comes too late does nothing, because Android still gives
-it the old window list. For 5 seconds after our own screen starts, the worker checks every
-200 ms, because window events wait for the main thread too.
-
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
@@ -325,8 +319,8 @@ Known limits:
   included. So for the first 2.5 minutes an alarm that starts the service itself is kept 5 to
   10 seconds ahead. Without exact-alarm access it can come much later.
 - **While the main thread is stuck, covers stay as they are.** Only that thread can put one
-  up or take one down. Until it is free, split screens, pop-ups, picture-in-picture and
-  websites are not covered, and a focus session that starts then is not known yet.
+  up or take one down. Until it is free, an app that opens is neither covered nor sent Home,
+  and a focus session that starts then is not known yet.
 - **Below such a window, a split screen stays as it is.** Usage events name both apps but
   not their places.
 - **A web app is recognized only while it opens.** If its page was already open when

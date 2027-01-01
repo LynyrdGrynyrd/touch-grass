@@ -34,7 +34,6 @@ import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.setDetectorState
 import com.andebugulin.nfcguard.testing.setDeviceClock
 import com.andebugulin.nfcguard.testing.windowEvent
-import com.andebugulin.nfcguard.ui.MainActivity
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -117,7 +116,6 @@ class BlockerServiceTickTest {
 
     @After fun tearDown() {
         controller?.destroy()
-        ReflectionHelpers.setStaticField(BlockerService::class.java, "ownScreenUntil", 0L)
         disconnectAccessibility()
     }
 
@@ -218,23 +216,6 @@ class BlockerServiceTickTest {
             check.isCompleted
         }
         return check.getCompleted()
-    }
-
-    /**
-     * Run one check while the main thread is stuck, and say how long it took to give up on it.
-     * @param meanwhile runs once the check is waiting for that thread.
-     */
-    private fun tickWithoutMain(service: BlockerService, meanwhile: () -> Unit = {}): Long {
-        val began = worker.scheduler.currentTime
-        val check = CoroutineScope(worker).async { service.checkCurrentApp() }
-        worker.scheduler.runCurrent()
-        meanwhile()
-        while (!check.isCompleted) {
-            check(worker.scheduler.currentTime - began < 10_000) { "the check waits for the main thread" }
-            worker.scheduler.advanceTimeBy(10)
-            worker.scheduler.runCurrent()
-        }
-        return worker.scheduler.currentTime - began
     }
 
     /** A force-close sends HOME; the overlay does not. That is the observable difference. */
@@ -471,117 +452,24 @@ class BlockerServiceTickTest {
 
     // ---------------- a main thread that is stuck ----------------
 
-    private fun homes() = shadowOf(requireNotNull(accessibility).get()).globalActionsPerformed
-        .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
-
-    /** Starting our own screen can keep it for seconds. */
-    @Test fun `a blocked app goes Home while the main thread is stuck, and only once`() {
+    /** HOME from another thread closed the app that had opened in the meantime. */
+    @Test fun `a check that waits for the main thread acts on what is in front by then`() {
         val service = service()
-        windowsOf(launcher)
-        usageEvents(launcher)
-        tick(service)
-        val confirmed = requireNotNull(BlockerService.enforcement.value)
-
-        usageEvents(blocked)
-        val took = tickWithoutMain(service)
-        assertTrue("took $took ms", took < 1_000)
-        assertEquals(1, homes())
-        usageEvents(launcher)
-        repeat(10) {
-            tickWithoutMain(service)
-            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        }
-        assertEquals(1, homes())
-        assertSame("nothing says that the block has ended", confirmed, BlockerService.enforcement.value)
-
-        // Looks that were waiting are out of date: the app is still in the list they would read.
+        val homes = { shadowOf(requireNotNull(accessibility).get()).globalActionsPerformed.size }
         windowsOf(blocked)
-        ShadowLooper.idleMainLooper()
-        assertEquals(1, homes())
+        usageEvents(blocked)
+        val check = CoroutineScope(worker).async { service.checkCurrentApp() }
+        worker.scheduler.advanceTimeBy(5_000)
+        assertFalse(check.isCompleted)
+        assertEquals(0, homes())
+        windowsOf("com.example.notes")
+        usageEvents("com.example.notes")
+        while (!check.isCompleted) {
+            ShadowLooper.idleMainLooper()
+            worker.scheduler.advanceUntilIdle()
+        }
+        assertEquals(0, homes())
         assertFalse(covered())
-        windowsOf(launcher)
-        tick(service)
-        assertEquals(1, homes())
-        assertEquals("the card can explain it now", blocked, BlockerService.recentBlock.value)
-    }
-
-    @Test fun `once the main thread is free it counts the HOME that was already sent`() {
-        val service = service()
-        usageEvents(blocked)
-        tickWithoutMain(service)
-        assertEquals(1, homes())
-        windowsOf(blocked)
-        tick(service)
-        assertTrue(covered())
-        assertEquals("the app has yet to go", 1, homes())
-        // Usage events are ahead of the window list now.
-        usageEvents(launcher)
-        tickWithoutMain(service)
-        tick(service)
-        assertEquals("still listed, but on its way out", 1, homes())
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        repeat(2) { tick(service) }
-        assertEquals("HOME would close what has come since", 1, homes())
-        assertTrue(covered())
-    }
-
-    @Test fun `a gentle visit goes on while the main thread is stuck`() {
-        val service = confirmedGentleBlock()
-        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
-        assertTrue(BlockerService.openVisit(app, pause))
-        windowsOf(blocked)
-        tick(service)
-        val before = homes()
-        usageEvents(blocked)
-        tickWithoutMain(service)
-        usageEvents() // One screen of the app makes way for another.
-        tickWithoutMain(service)
-        usageEvents(blocked)
-        tickWithoutMain(service)
-        assertEquals(before, homes())
-    }
-
-    @Test fun `without the main thread nothing is sent Home on a guess`() {
-        val service = service()
-        fun homesWith(vararg apps: String): Int {
-            usageEvents(*apps)
-            tickWithoutMain(service)
-            return homes()
-        }
-        assertEquals(0, homesWith("com.example.notes"))
-        assertNull("nobody has looked yet", BlockerService.enforcement.value)
-        assertEquals("HOME would close the allowed app too", 0, homesWith(blocked, "com.example.notes"))
-        assertEquals(0, homesWith(launcher))
-        shadowOf(usm).addUsageStats(UsageStatsManager.INTERVAL_DAILY, ShadowUsageStatsManager.UsageStatsBuilder.newBuilder()
-            .setPackageName(blocked).setLastTimeStamp(eventTime).setLastTimeUsed(eventTime).build())
-        assertEquals("the app was used last, but nothing is in front", 0, homesWith())
-        screen(interactive = true, locked = true)
-        assertEquals(0, homesWith(blocked))
-        screen(interactive = true, locked = false)
-        for ((interactive, locked) in listOf(true to true, false to false)) {
-            tickWithoutMain(service) { screen(interactive, locked) }
-            assertEquals("HOME would close the emergency dialer", 0, homes())
-            screen(interactive = true, locked = false)
-        }
-        // Focus ends, and the service hears of it only on the main thread.
-        BlockerService.stop(app)
-        assertEquals(0, homesWith(blocked))
-    }
-
-    @Test fun `while our own screen starts, checks do not wait for window events`() {
-        val service = service()
-        windowsOf(launcher)
-        assertEquals(5_000L, tick(service))
-        var woken = 0
-        val before = ForegroundDetectorService.onWindowsChanged
-        ForegroundDetectorService.onWindowsChanged = { woken++ }
-        Robolectric.buildActivity(MainActivity::class.java).create().destroy()
-        ForegroundDetectorService.onWindowsChanged = before
-        assertTrue(woken > 0)
-        assertEquals(200L, tick(service))
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
-        assertEquals(5_000L, tick(service))
     }
 
     // ---------------- a phone that rings ----------------

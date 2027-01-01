@@ -83,7 +83,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val receivedAt = SystemClock.elapsedRealtime()
-        BlockerService.ownScreenStarts()
         super.onCreate(savedInstanceState)
 
         // Initialize logger first

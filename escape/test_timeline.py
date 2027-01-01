@@ -586,6 +586,14 @@ class TimelineTest(unittest.TestCase):
         timeline = run(0, 0, extra="T 9000,9,500,500")
         self.assertEqual([timeline.still(at) for at in (900, 8700)], [1050, None])
 
+    def test_a_home_from_the_button_on_a_cover_is_told_by_its_user(self):
+        line = "  {} 99 99 I ActivityTaskManager: START u0 {{act=MAIN cat=[android.intent.category.HOME] cmp=a/.B}} from uid {}\n"
+        device = object.__new__(Device)
+        device.sh = lambda command, **_: line.format("1000.500", 1000) + line.format("1000.700", 10149)
+        device.booted = lambda: 995_000
+        self.assertEqual(device.homes(), [5_500, 5_700])
+        self.assertEqual(device.homes(but="10149"), [5_500])
+
     def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
         timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME\n"
                        "F 9500,9500,1,0,-1,0,0,0")

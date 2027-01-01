@@ -244,12 +244,13 @@ class Device:
                 for at, event, screen in re.findall(
                     r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
 
-    def homes(self):
-        """When anything asked Android for the home screen, in time since boot."""
+    def homes(self, but=None):
+        """When anything asked Android for the home screen, in time since boot, without what this user id asked for."""
         said = self.sh("logcat -d -b system -v epoch | grep -F 'cat=[android.intent.category.HOME]' | grep -F 'START u0'",
                        check=False)
         booted = self.booted()
-        return [round(float(at) * 1000 - booted) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
+        return [round(float(at) * 1000 - booted) for at, by in re.findall(r"^ *(\d+\.\d+) .* from uid (\d+)", said, re.M)
+                if by != but]
 
     def opened_by_button(self, since):
         """Whether the lock screen opened the emergency dialer after this moment, or None if nothing opened it."""
@@ -517,6 +518,10 @@ class TouchGrass:
         print(said, flush=True)
         if "Success" not in said:
             raise RigError(f"The release build wasn't compiled: {said}")
+
+    def user(self):
+        """Its user id, or None while it doesn't run."""
+        return next(iter(self.device.sh(f"ps -o UID -p $(pidof {TG})", check=False).split()[1:]), None)
 
     def services(self):
         dump = self.device.sh(f"dumpsys activity services {TG}")
@@ -2128,7 +2133,11 @@ class Rig:
             run["opened"] = True  # A run without the blocked app says just as much.
         run |= timeline.under
         run["cover_seen_ms"] = timeline.covered(WHOLE, 0, timeline.last, COLUMNS * ROWS)
-        run["our_homes"] = len(unasked(timeline, self.device.homes())) if self.device.notes_home else None
+        # With accessibility on, Touch Grass only asks as an app when someone touches the button on its cover, such as the rig.
+        button = self.app.user() if self.app.accessibility else None
+        asked, run["our_homes"] = ([len(unasked(timeline, self.device.homes(but))) for but in (None, button)]
+                                   if self.device.notes_home else (None, None))
+        run["button_homes"] = asked and asked - run["our_homes"]
         run["late_frame_ms"] = late_frame(run.get("life") or [
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
         if timeline.left:

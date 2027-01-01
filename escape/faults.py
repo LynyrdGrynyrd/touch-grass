@@ -31,8 +31,9 @@ def faults(result):
 
 def stops(results):
     """Whether the other jobs shouldn't run: a fault in a route they can count on, or no results at all."""
-    unproven = lambda result: result["route"] == "website_stalled" or (
-        result["route"] == "system_dialog" and result["image"] in ("34", "36"))
+    # The button in a pop-up's title bar has no name on 37.
+    unproven = lambda result: result["route"] == "website_stalled" or (result["route"], result["image"]) in (
+        ("system_dialog", "34"), ("system_dialog", "36"), ("popup_full_screen", "37.0"))
     return not results or any(faults(result) for result in results if not unproven(result))
 
 

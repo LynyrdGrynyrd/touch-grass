@@ -686,7 +686,8 @@ class TimelineTest(unittest.TestCase):
                           found(None, "rig_error", UNBLOCKED)], [1, 1, 0])
         # No other job counts on the routes whose script is still unproven.
         failed = lambda route, image="29": {"route": route, "image": image, "status": "rig_error", "note": "No dialog"}
-        self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36")]),
+        self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36"),
+                                                                     failed("popup_full_screen", "37.0")]),
                           stops([failed("system_dialog")]), stops([failed("popup", "34")]),
                           stops([failed("website_stalled"), failed("overlay_modal")]), stops([])],
                          [False, False, True, True, True, True])

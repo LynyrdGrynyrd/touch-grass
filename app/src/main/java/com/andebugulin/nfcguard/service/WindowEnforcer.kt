@@ -416,8 +416,10 @@ internal class WindowEnforcer(
         if (next.isNotEmpty()) warm = true
         // Not in this look: whoever started focus waits for it.
         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
+        // That can be see-through, and may lie over a call.
+        fun isFloated(window: Int) = windows.any { it.id == window && it.kind == ScreenWindow.Kind.SYSTEM }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
-            blocked = plan.covers.filter { it.host == null }.mapTo(HashSet()) { it.window },
+            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.mapTo(HashSet()) { it.window },
             isNew = { it !in known },
             keep = { id ->
                 owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true

@@ -1476,6 +1476,19 @@ class WindowEnforcerTest {
         assertEquals("the last eight", (5..12).toSet(), cards.inside())
     }
 
+    /** The one inside would stay when the other one goes for the phone app, and fill a see-through window with our colour. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `what a blocked app floats over others is covered from outside only`() {
+        opened(5, social)
+        opened(2, notes)
+        look(system(5, top), openWindow(2, screen, focused = true))
+        assertEquals(top, covers().single().bounds())
+        assertTrue(cards.attached.isEmpty())
+        opened(3, "com.android.phone")
+        look(system(5, top), openWindow(3, screen, focused = true))
+        assertTrue(covers().isEmpty() && cards.attached.isEmpty())
+    }
+
     @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
     @Test fun `behind the shade a blocked app with a cover inside its window has the one below the shade too`() {
         opened(1, social)

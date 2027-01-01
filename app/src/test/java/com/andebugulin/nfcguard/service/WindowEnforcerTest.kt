@@ -66,6 +66,7 @@ import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import org.robolectric.shadows.ShadowNativeBitmap
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowSurfaceControl
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowWindowManagerImpl
 import org.robolectric.util.ReflectionHelpers
@@ -1520,14 +1521,41 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
-    /** Takes down which cover went into which window. Android removes one by its surface, which is then no longer valid. */
+    /** A surface of ours on the screen. The app hangs it into its window, and there it stays in whatever state we gave it. */
+    @Implements(SurfaceControl::class, minSdk = 34)
+    class Layer : ShadowSurfaceControl() {
+        var window: Int? = null
+        var visible = false
+    }
+
+    @Implements(SurfaceControl.Transaction::class, minSdk = 34)
+    class LayerChanges {
+        @RealObject private lateinit var changes: SurfaceControl.Transaction
+        @Implementation protected fun setVisibility(surface: SurfaceControl, visible: Boolean) =
+            changes.also { Shadow.extract<Layer>(surface).visible = visible }
+        @Implementation protected fun reparent(surface: SurfaceControl, parent: SurfaceControl?) =
+            changes.also { if (parent == null) Shadow.extract<Layer>(surface).window = null }
+    }
+
+    /** Takes down what we ask for, and does what the apps would do. */
     @Implements(AccessibilityService::class)
     class WindowsWithCards : ShadowAccessibilityService() {
         val attached = mutableListOf<Pair<Int, SurfaceControl>>()
-        fun inside() = attached.filter { it.second.isValid }.mapTo(HashSet()) { it.first }
+        /** Windows of apps whose main thread is busy. They do what we ask later. */
+        val busy = mutableSetOf<Int>()
+        private val waiting = mutableListOf<Pair<Int, Layer>>()
+        fun inside() = attached.map { Shadow.extract<Layer>(it.second) }.filter { it.visible }.mapNotNullTo(HashSet()) { it.window }
+
+        fun catchUp() {
+            busy.clear()
+            waiting.forEach { (window, layer) -> layer.window = window }
+            waiting.clear()
+        }
 
         @Implementation(minSdk = 34) protected fun attachAccessibilityOverlayToWindow(window: Int, surface: SurfaceControl) {
             attached += window to surface
+            val layer = Shadow.extract<Layer>(surface)
+            if (window in busy) waiting += window to layer else layer.window = window
         }
     }
 
@@ -1542,7 +1570,7 @@ class WindowEnforcerTest {
 
     private val cards get() = Shadow.extract<WindowsWithCards>(service.get())
 
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `a blocked app keeps a cover inside its window where the list no longer has it`() {
         opened(1, social)
         opened(2, notes)
@@ -1566,7 +1594,7 @@ class WindowEnforcerTest {
         assertTrue("focus has ended, or the screen is off", cards.inside().isEmpty())
     }
 
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `the cover inside a window is put there again only while the window can be new`() {
         fun timesPut(vararg windows: AccessibilityWindowInfo) = cards.attached.size.let { before ->
             look(*windows)
@@ -1585,7 +1613,19 @@ class WindowEnforcerTest {
         assertEquals("always the same cover", 1, cards.attached.map { it.second }.toSet().size)
     }
 
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `a busy app that hangs the cover into its window too late shows nothing of it`() {
+        val window = openWindow(1, screen, focused = true)
+        opened(1, social)
+        cards.busy += 1
+        look(window)
+        visiting = social
+        look(window)
+        cards.catchUp()
+        assertTrue("nobody would take it away again", cards.inside().isEmpty())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `covers inside windows that never come back are not kept for ever`() {
         for (id in 1..12) {
             opened(id, social)
@@ -1596,7 +1636,7 @@ class WindowEnforcerTest {
     }
 
     /** The one inside would stay when the other one goes for the phone app, and fill a see-through window with our colour. */
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `what a blocked app floats over others is covered from outside only`() {
         opened(5, social)
         opened(2, notes)
@@ -1609,7 +1649,7 @@ class WindowEnforcerTest {
     }
 
     /** HOME goes out at once, but the app stays in sight until Android has closed it. Only usage events tell that it is there. */
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `a blocked app that opens below another app's see-through window is covered inside its own`() {
         val window = system(93, allButAStrip, focused = true)
         fun lookBelow(vararg inFront: String) = requireNotNull(look(window, inFront = inFront.toList()))
@@ -1641,7 +1681,7 @@ class WindowEnforcerTest {
     }
 
     /** Until the list has such a window, nothing tells what kind it is. */
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `a window of an app that the list leaves out loses its cover inside once it turns out to float`() {
         val window = system(93, allButAStrip, focused = true)
         opened(93, "example.overlay")
@@ -1657,7 +1697,7 @@ class WindowEnforcerTest {
         assertTrue(covers().isEmpty())
     }
 
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `of an app that the list leaves out only the last windows get a cover inside`() {
         opened(93, "example.overlay")
         for (id in 1..12) opened(id, social)
@@ -1667,7 +1707,7 @@ class WindowEnforcerTest {
         assertEquals((5..12).toSet(), cards.inside())
     }
 
-    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
     @Test fun `behind the shade a blocked app with a cover inside its window has the one below the shade too`() {
         opened(1, social)
         look(openWindow(1, screen, focused = true))

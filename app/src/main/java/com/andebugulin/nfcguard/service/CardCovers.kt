@@ -54,7 +54,8 @@ internal class CardCovers(private val service: AccessibilityService) {
 
     private fun remove(window: Int) {
         val card = cards.remove(window) ?: return
-        SurfaceControl.Transaction().reparent(card.surface, null).apply()
+        // A busy app can still hang it into its window later. Nothing would take it away again, so it must be out of sight.
+        SurfaceControl.Transaction().setVisibility(card.surface, false).reparent(card.surface, null).apply()
         card.surface.release()
     }
 

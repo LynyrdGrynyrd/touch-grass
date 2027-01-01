@@ -686,11 +686,11 @@ class TimelineTest(unittest.TestCase):
                           found(None, "rig_error", UNBLOCKED)], [1, 1, 0])
         # No other job counts on the routes whose script is still unproven.
         failed = lambda route, image="29": {"route": route, "image": image, "status": "rig_error", "note": "No dialog"}
-        self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36"),
-                                                                     failed("popup_full_screen", "37.0")]),
-                          stops([failed("system_dialog")]), stops([failed("popup", "34")]),
+        self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36")]),
+                          stops([failed("popup_full_screen", image) for image in ("26", "29", "37.0")]),
+                          stops([failed("system_dialog")]), stops([failed("popup", "34")]), stops([failed("popup_full_screen", "34")]),
                           stops([failed("website_stalled"), failed("overlay_modal")]), stops([])],
-                         [False, False, True, True, True, True])
+                         [False, False, False, True, True, True, True, True])
 
     def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
         def popup(blocked, allowed):

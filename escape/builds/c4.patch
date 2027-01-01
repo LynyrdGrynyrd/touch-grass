@@ -1,4 +1,4 @@
-Commit 621368b261f3ff13922668373e3da2b433b1f8f3
+Commit a9d19bb3da4d947e102bc2c2656bb756852e422e
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
 index 97a24a1..3ed3793 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
@@ -769,6 +769,84 @@ index 8fa4976..6359438 100644
              // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
              // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
              // stuck-on-home on MIUI, disappearing on Samsung.
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+new file mode 100644
+index 0000000..5762bd3
+--- /dev/null
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+@@ -0,0 +1,72 @@
++package com.andebugulin.nfcguard.service
++
++import android.accessibilityservice.AccessibilityService
++import android.graphics.Bitmap
++import android.hardware.HardwareBuffer
++import android.os.Build
++import android.os.SystemClock
++import android.view.SurfaceControl
++import androidx.annotation.MainThread
++import androidx.annotation.RequiresApi
++import androidx.compose.ui.graphics.toArgb
++import com.andebugulin.nfcguard.ui.GrassPalette
++
++/**
++ * A plain cover inside the blocked app's own window, for its live card in Recents. Android draws it wherever it draws
++ * that window, also where the window list no longer has the app. So it can't lie over anything else. It takes no touches.
++ */
++@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
++@MainThread
++internal class CardCovers(private val service: AccessibilityService) {
++    private class Card(val surface: SurfaceControl, var since: Long)
++
++    private val cards = LinkedHashMap<Int, Card>()
++    /** Null when Android has no memory for it. */
++    private val colour: HardwareBuffer? by lazy {
++        Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888).apply { eraseColor(GrassPalette.Night.toArgb()) }
++            .copy(Bitmap.Config.HARDWARE, false)?.hardwareBuffer
++    }
++
++    /**
++     * @param blocked the windows to cover now.
++     * @param isNew Android can have given the window a new surface while the list did not have it, without our cover.
++     * @param keep whether the app of a window that the list does not have now is still blocked.
++     */
++    fun show(blocked: Set<Int>, isNew: (window: Int) -> Boolean, keep: (window: Int) -> Boolean) {
++        val now = SystemClock.elapsedRealtime()
++        for (window in blocked) {
++            val card = cards[window]?.also { if (isNew(window)) it.since = now } ?: Card(surface() ?: return, now).also { cards[window] = it }
++            // Android 14 does not tell when the window has no surface yet, so try again. A second time changes nothing.
++            if (now - card.since < SETTLE_MS) service.attachAccessibilityOverlayToWindow(window, card.surface)
++        }
++        val (kept, done) = (cards.keys - blocked).partition(keep)
++        // Android does not tell when a window is gone for good, so the oldest go.
++        (done + kept.dropLast(MAX)).forEach(::remove)
++    }
++
++    private fun surface() = colour?.let { colour ->
++        SurfaceControl.Builder().setName("Blocked").build().also { surface ->
++            SurfaceControl.Transaction().setBuffer(surface, colour).setScale(surface, SCALE, SCALE)
++                .setLayer(surface, Int.MAX_VALUE).setVisibility(surface, true).apply()
++        }
++    }
++
++    private fun remove(window: Int) {
++        val card = cards.remove(window) ?: return
++        SurfaceControl.Transaction().reparent(card.surface, null).apply()
++        card.surface.release()
++    }
++
++    fun clear() = cards.keys.toList().forEach(::remove)
++
++    private companion object {
++        /**
++         * Together 4096 pixels each way, more than any phone's or tablet's screen has. Android cuts it to the window, so
++         * it also fits while the window opens, turns or changes its size.
++         */
++        const val SIDE = 128
++        const val SCALE = 32f
++        const val MAX = 8
++        const val SETTLE_MS = 1_000L
++    }
++}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
 index 2561533..07189fd 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
@@ -941,7 +1019,7 @@ index 9b6b236..474ef62 100644
              }
              page.reading = false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index e8702d9..568a06d 100644
+index e8702d9..5a630f5 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -1,17 +1,21 @@
@@ -987,16 +1065,17 @@ index e8702d9..568a06d 100644
  /**
   * Keeps blocked apps out of sight on every display, from the list of open windows.
   *
-@@ -63,6 +72,8 @@ internal class WindowEnforcer(
+@@ -63,6 +72,9 @@ internal class WindowEnforcer(
  
      private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
      private val covers = BlockCovers(service, requestCheck)
 +    /** The first cover has been up, or [BlockCovers.warmUp] has done its part. */
 +    private var warm = false
++    private val cards = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) CardCovers(service) else null
      /** Remembers the last HOME, whoever sent it. */
      val home = ForceCloseEnforcer(service)
      private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
-@@ -92,6 +103,23 @@ internal class WindowEnforcer(
+@@ -92,6 +104,23 @@ internal class WindowEnforcer(
      /** Since when the list has had no app, though one could be seen. */
      private var noAppSince: Long? = null
  
@@ -1020,7 +1099,7 @@ index e8702d9..568a06d 100644
      /** A blocked app that was covered in place because it shared the screen with an allowed one. */
      private class Shared(val size: Long) {
          /** Once it is alone, the allowed app has until then to come back. */
-@@ -117,11 +145,55 @@ internal class WindowEnforcer(
+@@ -117,11 +146,55 @@ internal class WindowEnforcer(
      }
      private val outOfFocus = HashMap<Int, OutOfFocus>()
  
@@ -1078,7 +1157,7 @@ index e8702d9..568a06d 100644
      /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
      private var maybeCall: Call? = null
      private var clearedForPhoneApp: Long? = null
-@@ -132,29 +204,45 @@ internal class WindowEnforcer(
+@@ -132,29 +205,45 @@ internal class WindowEnforcer(
      fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
          val owner = pages.ownerOf(app, activity, known = owners[window])
          owners[window] = owner
@@ -1128,7 +1207,7 @@ index e8702d9..568a06d 100644
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
-@@ -162,8 +250,10 @@ internal class WindowEnforcer(
+@@ -162,8 +251,10 @@ internal class WindowEnforcer(
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
          }
@@ -1140,7 +1219,7 @@ index e8702d9..568a06d 100644
      }
  
      fun contentChanged(window: Int) = pages.contentChanged(window)
-@@ -184,43 +274,75 @@ internal class WindowEnforcer(
+@@ -184,43 +275,75 @@ internal class WindowEnforcer(
      ): Look? {
          // Android may have a newer list than the one it has told us about.
          if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
@@ -1236,7 +1315,7 @@ index e8702d9..568a06d 100644
          val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
          // It hides every app if it is the notification shade, but not if an app floats it.
          val hiding = seen.filter { hidden && !locked && it.kind == ScreenWindow.Kind.SYSTEM && it.focused }
-@@ -233,8 +355,10 @@ internal class WindowEnforcer(
+@@ -233,8 +356,10 @@ internal class WindowEnforcer(
          val inView = apps.filter { it.id !in left }
          val visit = visiting(if (unclear) null
              else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
@@ -1249,7 +1328,7 @@ index e8702d9..568a06d 100644
          var plan = plan()
          val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
          shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
-@@ -245,23 +369,21 @@ internal class WindowEnforcer(
+@@ -245,23 +370,21 @@ internal class WindowEnforcer(
          val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
          if (waiting != null) plan = plan(stuck + shared.keys)
          else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
@@ -1280,7 +1359,7 @@ index e8702d9..568a06d 100644
                  stuck += it.window
                  leaving = null
                  home.forget()
-@@ -269,18 +391,51 @@ internal class WindowEnforcer(
+@@ -269,18 +392,58 @@ internal class WindowEnforcer(
              }
          }
  
@@ -1301,6 +1380,13 @@ index e8702d9..568a06d 100644
 +        if (next.isNotEmpty()) warm = true
 +        // Not in this look: whoever started focus waits for it.
 +        if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
++            blocked = plan.covers.filter { it.host == null }.mapTo(HashSet()) { it.window },
++            isNew = { it !in known },
++            keep = { id ->
++                owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
++            }
++        )
 +        // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
 +        // in its last place, an allowed app can have come since. So usage events have to name it first.
 +        val covered = complete && plan.home?.let { home ->
@@ -1336,7 +1422,7 @@ index e8702d9..568a06d 100644
              outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
              waiting?.let { it.until - now },
              opening?.takeIf { callFirst }?.let { it.until - now },
-@@ -296,32 +451,126 @@ internal class WindowEnforcer(
+@@ -296,32 +459,127 @@ internal class WindowEnforcer(
              otherApp = otherApp,
              nextLook = waits.min(),
              noApp = noApp && unlisted == null,
@@ -1381,7 +1467,13 @@ index e8702d9..568a06d 100644
 +    /**
 +     * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
 +     * send it and closes whatever is in front by then, and nothing takes it back.
-+     */
+      */
+-    @AnyThread
+-    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
+-        if (app != null) return home.sendHome(app, stillInFront = false)
+-        // It may still be on its way out in the window list. That must not bring a second HOME.
+-        if (home.settling() == 0L) home.forget()
+-        return null
 +    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
 +        // Without a cover the first one can't wait.
 +        if (!covered && home.tries == 0) return !service.isCallOn()
@@ -1416,13 +1508,7 @@ index e8702d9..568a06d 100644
 +     *
 +     * @param app the blocked app that is alone in view, or null if there is none.
 +     * @return how long until then, at least.
-      */
--    @AnyThread
--    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
--        if (app != null) return home.sendHome(app, stillInFront = false)
--        // It may still be on its way out in the window list. That must not bring a second HOME.
--        if (home.settling() == 0L) home.forget()
--        return null
++     */
 +    private fun untilQuiet(app: String?, seen: List<ScreenWindow>, now: Long): Long? {
 +        if (app == null) {
 +            quiet = null
@@ -1458,6 +1544,7 @@ index e8702d9..568a06d 100644
          pages.clear()
 -        if (forgetHome) home.forget()
 +        if (forgetHome) {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.clear()
 +            home.forget()
 +            if (playing != null) service.getSystemService(AudioManager::class.java).unregisterAudioPlaybackCallback(playback)
 +            playing = null
@@ -1473,7 +1560,7 @@ index e8702d9..568a06d 100644
      }
  
      fun close() {
-@@ -445,28 +694,40 @@ internal class WindowEnforcer(
+@@ -445,28 +703,40 @@ internal class WindowEnforcer(
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
      }
  

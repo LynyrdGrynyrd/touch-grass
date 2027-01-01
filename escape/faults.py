@@ -9,6 +9,12 @@ import sys
 from run import CONTROL_MS, LIMIT_MS, UNBLOCKED
 
 
+# Where these gave no result in run 53142195058, or their first one. On 26 the page logs no touches, and on 31 typing loses
+# letters. A pop-up's button for the full screen isn't found on 37, and with focus on it did nothing on 26 and 29.
+UNPROVEN = {"website_stalled": ("26", "29", "31", "34", "36", "37.0"), "system_dialog": ("34", "36"),
+            "popup_full_screen": ("26", "29", "37.0")}
+
+
 def faults(result):
     """What kept the rig from measuring this row."""
     if result["status"] in ("rig_error", "not_measured"):
@@ -31,9 +37,7 @@ def faults(result):
 
 def stops(results):
     """Whether the other jobs shouldn't run: a fault in a route they can count on, or no results at all."""
-    # The button in a pop-up's title bar has no name on 37.
-    unproven = lambda result: result["route"] == "website_stalled" or (result["route"], result["image"]) in (
-        ("system_dialog", "34"), ("system_dialog", "36"), ("popup_full_screen", "37.0"))
+    unproven = lambda result: result["image"] in UNPROVEN.get(result["route"], ())
     return not results or any(faults(result) for result in results if not unproven(result))
 
 

@@ -128,6 +128,39 @@ index 6359438..420604c 100644
          if (inFront.isEmpty()) return null
          val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
          val blocked = inFront.filter { it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential) }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+index 5762bd3..ac46b12 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+@@ -37,14 +37,18 @@ internal class CardCovers(private val service: AccessibilityService) {
+         for (window in blocked) {
+             val card = cards[window]?.also { if (isNew(window)) it.since = now } ?: Card(surface() ?: return, now).also { cards[window] = it }
+             // Android 14 does not tell when the window has no surface yet, so try again. A second time changes nothing.
+-            if (now - card.since < SETTLE_MS) service.attachAccessibilityOverlayToWindow(window, card.surface)
++            if (now - card.since < SETTLE_MS) {
++                val start = SystemClock.elapsedRealtimeNanos()
++                service.attachAccessibilityOverlayToWindow(window, card.surface)
++                Trace.log("card attach window=$window since-listed=${now - card.since} took=${(SystemClock.elapsedRealtimeNanos() - start) / 1000}us")
++            }
+         }
+         val (kept, done) = (cards.keys - blocked).partition(keep)
+         // Android does not tell when a window is gone for good, so the oldest go.
+         (done + kept.dropLast(MAX)).forEach(::remove)
+     }
+ 
+-    private fun surface() = colour?.let { colour ->
++    private fun surface() = colour.also { if (it == null) Trace.log("card has no colour") }?.let { colour ->
+         SurfaceControl.Builder().setName("Blocked").build().also { surface ->
+             SurfaceControl.Transaction().setBuffer(surface, colour).setScale(surface, SCALE, SCALE)
+                 .setLayer(surface, Int.MAX_VALUE).setVisibility(surface, true).apply()
+@@ -55,6 +59,7 @@ internal class CardCovers(private val service: AccessibilityService) {
+         val card = cards.remove(window) ?: return
+         SurfaceControl.Transaction().reparent(card.surface, null).apply()
+         card.surface.release()
++        Trace.log("card remove window=$window")
+     }
+ 
+     fun clear() = cards.keys.toList().forEach(::remove)
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 index 685cd0d..138f30c 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
@@ -333,10 +366,10 @@ index 474ef62..fb677fc 100644
                  // Without an address on the screen, or while one is typed, the page is still the last one.
                  if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 568a06d..b80c614 100644
+index 5a630f5..3b26130 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -171,6 +171,7 @@ internal class WindowEnforcer(
+@@ -172,6 +172,7 @@ internal class WindowEnforcer(
              val known = playing ?: return
              val now = SystemClock.elapsedRealtime()
              playing = configs.associateWith { known[it] ?: now }
@@ -344,7 +377,7 @@ index 568a06d..b80c614 100644
              val check = now + SOUND_START_MS
              quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
                  it.again = check
-@@ -214,6 +215,7 @@ internal class WindowEnforcer(
+@@ -215,6 +216,7 @@ internal class WindowEnforcer(
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -352,7 +385,7 @@ index 568a06d..b80c614 100644
              val now = SystemClock.elapsedRealtime()
              // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
              // listed, but the next window is, sometimes before it reports itself. Later versions hold an event back
-@@ -246,6 +248,7 @@ internal class WindowEnforcer(
+@@ -247,6 +249,7 @@ internal class WindowEnforcer(
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
@@ -360,7 +393,7 @@ index 568a06d..b80c614 100644
          val now = SystemClock.elapsedRealtime()
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
-@@ -272,16 +275,22 @@ internal class WindowEnforcer(
+@@ -273,16 +276,22 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -383,7 +416,7 @@ index 568a06d..b80c614 100644
          val now = SystemClock.elapsedRealtime()
          val screen = screen()
          val exempt = phone.launchers + phone.essential
-@@ -402,7 +411,22 @@ internal class WindowEnforcer(
+@@ -403,7 +412,22 @@ internal class WindowEnforcer(
              else plan.covers
          fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
              sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
@@ -406,7 +439,7 @@ index 568a06d..b80c614 100644
          if (next.isNotEmpty()) warm = true
          // Not in this look: whoever started focus waits for it.
          if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
-@@ -415,6 +439,8 @@ internal class WindowEnforcer(
+@@ -423,6 +447,8 @@ internal class WindowEnforcer(
          val untilQuiet = untilQuiet(plan.home?.app, seen, now)
          // With the focus elsewhere, HOME has done its work, whatever the list says.
          val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
@@ -415,7 +448,7 @@ index 568a06d..b80c614 100644
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
-@@ -498,7 +524,11 @@ internal class WindowEnforcer(
+@@ -506,7 +532,11 @@ internal class WindowEnforcer(
      }
  
      /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
@@ -428,7 +461,7 @@ index 568a06d..b80c614 100644
  
      /** Since when each of them plays. */
      private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
-@@ -512,10 +542,14 @@ internal class WindowEnforcer(
+@@ -520,10 +550,14 @@ internal class WindowEnforcer(
              playing = activePlaybackConfigurations.associateWith { 0L }
          }
          if (nothingBlocked) {
@@ -444,7 +477,7 @@ index 568a06d..b80c614 100644
          clearSince = null
      }
  
-@@ -543,6 +577,7 @@ internal class WindowEnforcer(
+@@ -551,6 +585,7 @@ internal class WindowEnforcer(
      /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
      private fun warmUp() {
          val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
@@ -452,7 +485,7 @@ index 568a06d..b80c614 100644
          if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
          warm = true
          covers.warmUp()
-@@ -667,6 +702,7 @@ internal class WindowEnforcer(
+@@ -676,6 +711,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -460,7 +493,7 @@ index 568a06d..b80c614 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -681,7 +717,10 @@ internal class WindowEnforcer(
+@@ -690,7 +726,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {
@@ -472,7 +505,7 @@ index 568a06d..b80c614 100644
              stopNodeEvents()
          }
      }
-@@ -732,5 +771,5 @@ internal class WindowEnforcer(
+@@ -741,5 +780,5 @@ internal class WindowEnforcer(
  }
  
  /** The top of a window's content, without the rest of it that Android would otherwise send along. */

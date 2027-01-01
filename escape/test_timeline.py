@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import calls
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
@@ -30,6 +31,14 @@ def run(*shares, step=50, still=False, first=1000, extra="", log=""):
         at = first + i * step
         lines.append(f"F {at},{at + 5},1,{share},{0 if still else at // 100 % 12 * 4},0,0,{share}")
     return Timeline("\n".join(lines) + "\n" + extra, log)
+
+
+def called(after, cover=0):
+    """A try of a call: answered, lost this many ms after Android began to answer, or lost before that."""
+    lost = after != "answered"
+    return {"opened": True, "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "reached": {
+        "opened": True, "stayed": True, "touched": not lost, "under_cover_ms": cover, "tapped": "Answer"}
+        | ({"ended": ["MISSED"], "dropped_ms": after} if lost else {})}
 
 
 class TimelineTest(unittest.TestCase):
@@ -823,19 +832,64 @@ class TimelineTest(unittest.TestCase):
         self.assertIsNone(dropped(log(*first, (ring, "140.000"), (end, "147.000"))))
         self.assertIsNone(dropped(log(*first, (ring, "140.000"), (answer, "143.000"))))
 
-    def test_a_call_may_be_lost_as_often_as_with_focus_off(self):
-        def judge(lost, usual, tries=20, cover=0):
-            run = lambda fine, cover: {"hidden_ms": 0, "reached": {
-                "opened": True, "stayed": True, "touched": fine, "under_cover_ms": cover, "tapped": "Answer"}
-                | ({} if fine else {"ended": ["MISSED"]})}
-            made = [[run(n >= count, hides) for n in range(tries)] for count, hides in ((lost, cover), (usual, 0))]
+    def test_a_lost_call_that_android_never_began_to_answer_is_a_failure(self):
+        def judge(on, off, cover=0):
+            made = [[called(after, cover=hides) for after in tries] for tries, hides in ((on, cover), (off, 0))]
             return reachable(ROUTES["incoming_call_locked"], made[1][0], made[0], made[1][1:])
 
-        self.assertEqual([judge(*lost)["status"] for lost in ((0, 0), (2, 2), (3, 2), (0, 11))],
-                         ["held", "held", "broke_allowed", "not_measured"])
-        self.assertEqual(judge(0, 0, cover=501)["status"], "broke_allowed")
-        self.assertIn("lost in 3 of 20 tries with focus on, and in 2 of 20 with focus off", judge(3, 2)["note"])
-        self.assertIn("Answer and MISSED 3 times, Answer and it was answered 17 times", judge(3, 2)["note"])
+        fine = ["answered"] * 20
+        self.assertEqual([judge(*tries)["status"] for tries in (
+            (fine, fine), ([90] * 9 + fine, fine), ([None] + fine, fine), ([None] + fine, [None] * 5 + fine), (fine, [None] * 21 + fine))],
+            ["held", "held", "broke_allowed", "broke_allowed", "not_measured"])
+        self.assertEqual(judge(fine, fine, cover=501)["status"], "broke_allowed")
+        row = judge([None, 90, 130] + fine, [70] + fine)
+        self.assertEqual(row["calls"], {"on": {"tries": 23, "dropped": 2, "unanswered": 1}, "off": {"tries": 21, "dropped": 1, "unanswered": 0}})
+        for words in ("never began to answer: 1 of 23 with focus on and 0 of 21 with focus off.",
+                      "Answered, then dropped by the emulator's modem: 2 of 23 with focus on and 1 of 21 with focus off.",
+                      "Answer and MISSED 3 times, Answer and it was answered 20 times", "90 to 130 ms after Android began to answer, with focus on"):
+            self.assertIn(words, row["note"])
+
+    def test_a_first_control_that_lost_its_call_counts(self):
+        for lost, counted in (90, (1, 0)), (None, (0, 1)):
+            key = "incoming_call_locked"
+            rig = Rig(None, None, "new", False, {"build": "new", "image": "36"})
+            plays = {"control": called(lost), "control2": called("answered")}
+            rig.play = lambda key, suffix: plays.get(suffix) or called("answered")
+            control = rig.control(key)
+            rig.spread(key, 0, 20)
+            row = rig.results(key, control, [called("answered")] * 20)[0]
+            self.assertEqual(row["calls"]["off"], {"tries": 22, "dropped": counted[0], "unanswered": counted[1]})
+            self.assertEqual((row["status"], row["calls"]["alone"], row["retries"]), ("unclear", "held", []))
+
+    def test_lost_calls_are_judged_over_all_rows_of_a_build(self):
+        def judge(*rows):
+            """Each row's status: route, image, what it is alone, and the calls dropped and made with focus on and off."""
+            made = [{"route": route, "image": image, "build": "new", "commit": "1", "runs": [1], "status": "unclear" if alone == "held" else alone,
+                     "calls": {"alone": alone, "on": {"dropped": on, "tries": tries}, "off": {"dropped": off, "tries": without}}}
+                    for route, image, alone, on, tries, off, without in rows]
+            said = calls.judge(made)
+            return [row["status"] for row in made], said
+
+        popup, locked = calls.ROUTES
+        self.assertAlmostEqual(calls.fisher(8, 20, 4, 22), 0.1109, 4)
+        self.assertAlmostEqual(calls.fisher(0, 20, 3, 20), 1)
+        # Newcombe's own example: 56 of 70 against 48 of 80 is 0.0524 to 0.3339.
+        self.assertAlmostEqual(calls.most(56, 70, 48, 80), 0.3339, 4)
+        # The same share with focus off, and enough calls to say so.
+        self.assertEqual(judge((popup, "36", "held", 10, 120, 10, 120), (locked, "37.0", "held", 10, 120, 12, 120))[0], ["held", "held"])
+        # Too few to rule out 10 percentage points.
+        states, said = judge((popup, "36", "held", 2, 20, 2, 21))
+        self.assertEqual(states, ["unclear"])
+        self.assertIn("answered, then dropped by the emulator's modem 2 of 20 with focus on and 2 of 21 with focus off", said[0])
+        # Only the locked ones are worse. Then those are the failure, and the others can't be held.
+        self.assertEqual(judge((popup, "36", "held", 10, 120, 12, 120), (locked, "36", "held", 12, 120, 2, 120))[0],
+                         ["unclear", "broke_allowed"])
+        # Over all calls it shows although neither kind shows it alone.
+        self.assertEqual(judge((popup, "36", "held", 9, 120, 4, 120), (locked, "37.0", "held", 9, 120, 4, 120))[0], ["broke_allowed"] * 2)
+        # What failed or said nothing by itself stays so, and other versions aren't asked.
+        self.assertEqual(judge((popup, "36", "broke_allowed", 0, 300, 0, 300), (popup, "37.0", "unclear", 0, 300, 0, 300),
+                               (locked, "36", "held", 0, 300, 0, 300), (popup, "34", "held", 9, 20, 0, 20))[0],
+                         ["broke_allowed", "unclear", "held", "unclear"])
 
     def test_the_answer_button_is_green_beside_a_red_one(self):
         def picture(*patches):
@@ -1260,7 +1314,7 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual((row["status"], row["tipped_by_fading"]), ("unclear", tipped))
 
     def test_a_call_also_shows_what_it_leaves_of_the_blocked_app(self):
-        rig = Rig(None, None, "new", False, {"build": "new"})
+        rig = Rig(None, None, "new", False, {"build": "new", "image": "34"})
         made = lambda use: run(*[900] * 100).blocked(APP) | {
             "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 10, "hidden_upper_ms": 10, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
             "service": [True], "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 30, "tapped": "Answer"}}

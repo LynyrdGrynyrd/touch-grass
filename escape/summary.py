@@ -7,6 +7,8 @@ from pathlib import Path
 from statistics import median
 import sys
 
+import calls
+
 
 def span(low, high):
     return f"{low} to {high}"
@@ -61,6 +63,7 @@ def main():
     files = [json.loads(path.read_text()) for path in sorted(Path(sys.argv[1]).rglob("*.json"))
              if not path.name.startswith("cost")]
     results = [result for group in files for result in group]
+    lost = calls.judge(results)
     print("Measured: " + ", ".join(f"{build} at commit {commit[:7]}" for build, commit in
                                    sorted({(r["build"], r["commit"]) for r in results})) + ".")
     for release, allow, accessibility in product((False, True), (False, True), (True, False)):
@@ -104,7 +107,7 @@ def main():
           f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
     tipped = [f"{r['route']} on {r['image']}, build {r['build']}" for r in results if r.get("tipped_by_fading")]
     print(f"\nRows over the limit only because a darkened or faded app or cover counts too: {', '.join(tipped) or 'none'}.")
-    for line in louder(results):
+    for line in (*lost, *louder(results)):
         print("\n" + line)
     for result in results:
         for retry in result["retries"]:

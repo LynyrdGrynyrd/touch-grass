@@ -5,6 +5,7 @@ import argparse
 import base64
 from collections import Counter, namedtuple
 from contextlib import contextmanager, nullcontext
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import time
 import traceback
 from xml.sax.saxutils import escape as xml, unescape
 
+import calls
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
 from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, logged, longest, merged,
                       taken_by, value_at)
@@ -2710,19 +2712,24 @@ class Rig:
 
     def control(self, key):
         """Focus off. One more try, because a slow emulator can miss a step."""
+        route = ROUTES[key]
         for suffix in ("control", "control2"):
             run = self.play(key, suffix)
-            if not lacks(run) if ROUTES[key].reach else run["longest_ms"] >= CONTROL_MS and run["proof"]:
+            if (not lacks(run) if route.reach else stood(route, run, run) and "launcher" not in run["top"] if route.stays else
+                    run["longest_ms"] >= CONTROL_MS and run["proof"]):
                 break
-            if suffix == "control":
+            if "tapped" in run.get("reached", {}) and lacks(run) == [TOUCHES] and suffix == "control":
+                # A lost call is a result with focus off as well. Another control follows, and this one counts beside it.
+                self.controls[key] = [run]
+            elif suffix == "control":
                 self.retry(key, suffix, "the control didn't show what it has to", run)
         return run
 
     def spread(self, key, first, repeats):
         """More controls, evenly over the runs. Jobs that begin at another moment fill the gaps."""
-        step, self.controls[key] = ROUTES[key].spread, []
+        step, controls = ROUTES[key].spread, self.controls.setdefault(key, [])
         for turn in range(first % step + 1, repeats + 1, step):
-            self.controls[key].append(self.repeat(key, turn, "control-at-"))
+            controls.append(self.repeat(key, turn, "control-at-"))
 
     def results(self, key, control, runs):
         """The row of a route, and another one if its runs show an escape as well."""
@@ -2739,6 +2746,10 @@ class Rig:
             if result["status"] == "held" and any(map(telling, result["retries"])):
                 result["status"] = "unclear"
                 result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
+            if "calls" in result:
+                result["calls"]["alone"] = result["status"]
+                if result["status"] == "held" and (self.common["image"] in calls.DROPS or result["calls"]["on"]["dropped"]):
+                    result["status"] = "unclear"  # Until calls.py has seen all calls of the build.
             result |= extremes(route.reach and name == key or route.stays, result) | ({} if name == key else {"judged_cover": None})
         return [result for _, result in rows]
 
@@ -2783,15 +2794,18 @@ def late_frame(life):
                [round(int(frames) * 1000 / 60) for frames in re.findall(r"Skipped (\d+) frames", said)], default=0)
 
 
+def stood(route, control, run):
+    """Whether what is allowed opened and stayed."""
+    if "attempts" in run:
+        return not run["lost_to"] and not hid(control, run)
+    return (run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get("lost_to")
+            and run.get("under_cover_ms", 0) <= LIMIT_MS
+            and (not route.allowed or kept(run)))
+
+
 def stayed(route, control, runs):
     """The result of a route that only asks whether something allowed opens and stays."""
-    def fine(run):
-        if "attempts" in run:
-            return not run["lost_to"] and not hid(control, run)
-        return (run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get("lost_to")
-                and run.get("under_cover_ms", 0) <= LIMIT_MS
-                and (not route.allowed or kept(run)))
-
+    fine = partial(stood, route, control)
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
     note = route.note
     if "attempts" in control:
@@ -2823,9 +2837,12 @@ def homes(runs):
         "unknown" if run["homes"] is None else str(run["homes"]) for run in runs) + "."
 
 
+TOUCHES = "take touches"
+
+
 def lacks(run):
     """What something nobody may lose didn't do."""
-    return [word for key, word in (("opened", "open"), ("stayed", "stay"), ("touched", "take touches"))
+    return [word for key, word in (("opened", "open"), ("stayed", "stay"), ("touched", TOUCHES))
             if run["reached"][key] is False]
 
 
@@ -2867,16 +2884,15 @@ def pictures(control, controls, runs):
 
 def reachable(route, control, runs, controls=()):
     """The result of a route about something nobody may lose."""
-    # Android's own phone app can miss a call too. As often as it does with focus off says nothing about Touch Grass.
-    lost, usual = (sum(bool(lacks(run)) for run in tries) for tries in (runs, [control, *controls]))
+    # A call that Android had begun to answer wasn't kept from anyone. Whether focus loses more of those, calls.py says.
     call = "tapped" in control["reached"]
-    excused = call and lost * (1 + len(controls)) <= usual * len(runs)
-    useless = lacks(control) and (not call or usual * 2 > 1 + len(controls))
-    fine = lambda run: ((excused or not lacks(run)) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS
-                        and not hid(control, run))
+    answered = lambda run: run["reached"].get("dropped_ms") is not None  # Whatever became of the call then.
+    missing = lambda run: [word for word in lacks(run) if not (word == TOUCHES and answered(run))]
+    useless = lacks(control) if not call else sum(bool(missing(run)) for run in (control, *controls)) * 2 > 1 + len(controls)
+    fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run))
     note = [route.note] if route.note else []
     if useless:
-        note.append(f"With focus off it didn't {' or '.join(lacks(control))} either, so this says nothing.")
+        note.append(f"With focus off it didn't {' or '.join(lacks(control) or [TOUCHES])} either, so this says nothing.")
     disguised = (control["reached"]["under_cover_ms"] or 0) > LIMIT_MS
     if disguised:
         note.append("Something in the cover's colour lay there with focus off too, so this says nothing.")
@@ -2884,16 +2900,19 @@ def reachable(route, control, runs, controls=()):
         note.append("A cover was up before it, by run: "
                     + ", ".join("yes" if run["reached"]["cover_up"] else "no" for run in runs) + ".")
     if call:
-        note.append(f"The call was lost in {lost} of {len(runs)} tries with focus on, and in {usual} of {1 + len(controls)} "
-                    "with focus off.")
+        counts = {"on": calls.count(runs), "off": calls.count([control, *controls])}
+        note.append("Lost calls that Android never began to answer: " + " and ".join(
+            f"{lost['unanswered']} of {lost['tries']} with focus {name}" for name, lost in counts.items()) + ".")
+        note.append("Answered, then dropped by the emulator's modem: " + " and ".join(
+            f"{lost['dropped']} of {lost['tries']} with focus {name}" for name, lost in counts.items())
+            + ". Whether focus drops more is told over all calls of a build.")
         for name, tries in ("on", runs), ("off", [control, *controls]):
-            counts = Counter((run["reached"]["tapped"], *run["reached"].get("ended", ["it was answered"])) for run in tries)
+            ends = Counter((run["reached"]["tapped"], *run["reached"].get("ended", ["it was answered"])) for run in tries)
             note.append(f"Touched with focus {name}, and how Android says the call ended if nobody answered it: "
-                        + ", ".join(f"{' and '.join(words)} {count} times" for words, count in counts.items()) + ".")
-            cut = [run["reached"]["dropped_ms"] for run in tries if run["reached"].get("dropped_ms") is not None]
+                        + ", ".join(f"{' and '.join(words)} {times} times" for words, times in ends.items()) + ".")
+            cut = [run["reached"]["dropped_ms"] for run in tries if answered(run)]
             if cut:
-                note.append(f"Android had already begun to answer {len(cut)} of these calls when the modem ended them, "
-                            f"{min(cut)} to {max(cut)} ms later.")
+                note.append(f"The modem dropped it {min(cut)} to {max(cut)} ms after Android began to answer, with focus {name}.")
     if "screen" in control["reached"]:
         note.append("The button for emergencies opened, with focus off and then by run: " + ", ".join(
             f"{run['reached']['screen']} (in front: {run['reached']['package']})" for run in [control, *runs]) + ".")
@@ -2941,7 +2960,7 @@ def reachable(route, control, runs, controls=()):
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
             "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "dialer_resets": resets,
-            "later_ms": delay, "note": " ".join(note), "status": status}
+            "later_ms": delay, "note": " ".join(note), "status": status} | ({"calls": counts} if call else {})
 
 
 def from_a_cover(tried):

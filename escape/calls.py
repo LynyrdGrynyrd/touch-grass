@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Whether a build makes Android lose more calls: python3 -B escape/calls.py results
+
+On Android 16 and 17 the emulator's modem drops a call now and then just after Android began to answer it, with focus off too.
+One row can't tell whether focus makes that more likely, so all rows of a build are taken together."""
+
+import json
+from math import comb, sqrt
+from pathlib import Path
+import sys
+
+DROPS = "36", "37.0"                  # Where the modem does that.
+ROUTES = "incoming_call", "incoming_call_locked"
+LIKELY = 0.05                         # Below this the difference counts as real.
+MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.
+Z = 1.96                              # For an interval of 95 %.
+
+
+def count(tries):
+    """Calls and how they were lost: dropped by the modem after Android began to answer, or never answered at all."""
+    lost = [run["reached"] for run in tries if run["reached"]["touched"] is False]
+    dropped = [reached for reached in lost if reached.get("dropped_ms") is not None]
+    return {"tries": len(tries), "dropped": len(dropped), "unanswered": len(lost) - len(dropped)}
+
+
+def fisher(on, tries_on, off, tries_off):
+    """The chance of at least this many with focus on, if focus changed nothing."""
+    lost, every = on + off, comb(tries_on + tries_off, on + off)
+    return sum(comb(tries_on, n) * comb(tries_off, lost - n) for n in range(on, min(tries_on, lost) + 1)) / every
+
+
+def wilson(lost, tries):
+    share, spread = lost / tries, Z * Z / tries
+    middle, half = share + spread / 2, Z * sqrt(share * (1 - share) / tries + spread / tries / 4)
+    return (middle - half) / (1 + spread), (middle + half) / (1 + spread)
+
+
+def most(on, tries_on, off, tries_off):
+    """The upper end of how much larger the share with focus on is, by Newcombe's interval."""
+    with_on, with_off = on / tries_on, off / tries_off
+    return with_on - with_off + sqrt((wilson(on, tries_on)[1] - with_on) ** 2 + (with_off - wilson(off, tries_off)[0]) ** 2)
+
+
+def judge(results):
+    """Settles the status of these rows, and says what it rests on for each build."""
+    asked = [row for row in results if row["route"] in ROUTES and row["image"] in DROPS]
+    rows = [row for row in asked if row["runs"] and row["status"] != "not_measured"]
+    lines = [f"Build {row['build']}, {row['route']} on {row['image']} wasn't measured, so its calls aren't counted here."
+             for row in asked if not any(row is other for other in rows)]
+    for build in sorted({(row["build"], row["commit"]) for row in rows}):
+        mine, real = [row for row in rows if (row["build"], row["commit"]) == build], []
+        for name, routes in ("all calls", ROUTES), ("pop-up calls", ROUTES[:1]), ("calls with the phone locked", ROUTES[1:]):
+            chosen = [row for row in mine if row["route"] in routes]
+            if not chosen:
+                continue
+            on, off = ([sum(row["calls"][focus][key] for row in chosen) for key in ("dropped", "tries")] for focus in ("on", "off"))
+            chance = fisher(*on, *off)
+            if chance < LIKELY:
+                real += chosen
+            if routes == ROUTES:
+                upper = most(*on, *off)
+            lines.append(f"Build {build[0]}, {name} on {' and '.join(DROPS)}: answered, then dropped by the emulator's modem {on[0]} of "
+                         f"{on[1]} with focus on and {off[0]} of {off[1]} with focus off, p = {chance:.3f}"
+                         + (f", at most {upper * 100:.1f} percentage points more with focus on." if routes == ROUTES else "."))
+        for row in mine:
+            if any(row is other for other in real):
+                row["status"] = "broke_allowed"
+            elif row["calls"]["alone"] == "held":
+                row["status"] = "held" if not real and upper <= MOST else "unclear"
+    return lines
+
+
+if __name__ == "__main__":
+    found = [row for path in sorted(Path(sys.argv[1]).rglob("*.json")) if not path.name.startswith("cost")
+             for row in json.loads(path.read_text())]
+    print(*judge(found), *(f"{row['route']} on {row['image']}, build {row['build']}: {row['status']}"
+                           for row in found if row["route"] in ROUTES), sep="\n")

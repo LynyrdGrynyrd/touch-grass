@@ -1,8 +1,33 @@
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-index f7d5dbc..0762002 100644
+index 437e889..9aeabd7 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-@@ -113,6 +113,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -100,20 +100,24 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+         val view = CoverView(context, onTouch, silent = true)
+         val windows = context.getSystemService(WindowManager::class.java)
+         val params = params(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, Box(0, 0, 1, 1), fades = false, touchable = false)
++        val began = android.os.SystemClock.elapsedRealtime()
+         try {
+             windows.addView(view, params.apply { alpha = 0f })
+         } catch (e: RuntimeException) {
+             AppLogger.log("SERVICE", "Warm-up refused: ${e.javaClass.simpleName}")
+             return
+         }
++        val added = android.os.SystemClock.elapsedRealtime()
+         view.post {
+             runCatching { windows.removeViewImmediate(view) }
++            val gone = android.os.SystemClock.elapsedRealtime()
+             val display = context.resources.displayMetrics
+             BlockerPanel(context).run {
+                 showReason(null)
+                 measure(View.MeasureSpec.makeMeasureSpec(display.widthPixels, View.MeasureSpec.EXACTLY),
+                     View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.EXACTLY))
+             }
++            Trace.log("warm-up add=${added - began} first-frame-and-removal=${gone - added} words=${android.os.SystemClock.elapsedRealtime() - gone}")
+         }
+     }
+ 
+@@ -141,6 +145,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
          return try {
              if (current != null) {
                  if (current.box != box || current.fades != fades || current.view.waiting != waiting) {
@@ -10,7 +35,7 @@ index f7d5dbc..0762002 100644
                      current.view.waiting = waiting
                      current.windows.updateViewLayout(current.view, params)
                      current.box = box
-@@ -122,7 +123,25 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -150,7 +155,25 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
              } else {
                  val view = CoverView(display, onTouch, silent = key.belowSystem).apply { this.waiting = waiting }
                  val windows = display.getSystemService(WindowManager::class.java)
@@ -36,7 +61,7 @@ index f7d5dbc..0762002 100644
                  Shown(view, windows, box, fades)
              }
          } catch (e: RuntimeException) {
-@@ -135,6 +154,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -163,6 +186,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      private fun remove(cover: Shown) {
          // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
          runCatching { cover.windows.removeViewImmediate(cover.view) }
@@ -45,7 +70,7 @@ index f7d5dbc..0762002 100644
      }
  
      private fun contextFor(display: Int): Context? {
-@@ -184,7 +205,10 @@ internal class CoverView(
+@@ -212,7 +237,10 @@ internal class CoverView(
  
      private val getReady = Runnable {
          ready = true
@@ -56,6 +81,22 @@ index f7d5dbc..0762002 100644
      }
  
      /** Up but not shown yet. Screen readers are not told about it either. */
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+index fee9003..11c3516 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+@@ -46,7 +46,10 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+     }
+     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
+ 
+-    private val showMeadow = Runnable { meadow.visibility = VISIBLE }
++    private val showMeadow = Runnable {
++        meadow.visibility = VISIBLE
++        Trace.log("picture comes")
++    }
+     /**
+      * Drawing the picture for the first time can take a slow phone half a second, and the next cover needs the same
+      * thread. So the picture leaves its place empty until the thread has had nothing to do for a while. Android calls
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 index 6359438..420604c 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
@@ -192,10 +233,10 @@ index 0000000..60a81d0
 +    private const val SLOW_MS = 30
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index 53ccb8a..84710e0 100644
+index 568a06d..d26e9b8 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -168,6 +168,7 @@ internal class WindowEnforcer(
+@@ -171,6 +171,7 @@ internal class WindowEnforcer(
              val known = playing ?: return
              val now = SystemClock.elapsedRealtime()
              playing = configs.associateWith { known[it] ?: now }
@@ -203,7 +244,7 @@ index 53ccb8a..84710e0 100644
              val check = now + SOUND_START_MS
              quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
                  it.again = check
-@@ -208,6 +209,7 @@ internal class WindowEnforcer(
+@@ -214,6 +215,7 @@ internal class WindowEnforcer(
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -211,7 +252,7 @@ index 53ccb8a..84710e0 100644
              val now = SystemClock.elapsedRealtime()
              // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
              // listed, but the next window is, sometimes before it reports itself. Later versions hold an event back
-@@ -240,6 +242,7 @@ internal class WindowEnforcer(
+@@ -246,6 +248,7 @@ internal class WindowEnforcer(
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
@@ -219,7 +260,7 @@ index 53ccb8a..84710e0 100644
          val now = SystemClock.elapsedRealtime()
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
-@@ -266,16 +269,22 @@ internal class WindowEnforcer(
+@@ -272,16 +275,22 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -242,7 +283,7 @@ index 53ccb8a..84710e0 100644
          val now = SystemClock.elapsedRealtime()
          val screen = screen()
          val exempt = phone.launchers + phone.essential
-@@ -393,7 +402,22 @@ internal class WindowEnforcer(
+@@ -402,7 +411,22 @@ internal class WindowEnforcer(
              else plan.covers
          fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
              sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
@@ -262,10 +303,10 @@ index 53ccb8a..84710e0 100644
 +            "${cover.window}:${cover.app}:" + cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
 +        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
 +            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left")
-         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
-         // in its last place, an allowed app can have come since. So usage events have to name it first.
-         val covered = complete && plan.home?.let { home ->
-@@ -403,6 +427,8 @@ internal class WindowEnforcer(
+         if (next.isNotEmpty()) warm = true
+         // Not in this look: whoever started focus waits for it.
+         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
+@@ -415,6 +439,8 @@ internal class WindowEnforcer(
          val untilQuiet = untilQuiet(plan.home?.app, seen, now)
          // With the focus elsewhere, HOME has done its work, whatever the list says.
          val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
@@ -274,7 +315,7 @@ index 53ccb8a..84710e0 100644
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
-@@ -486,7 +512,11 @@ internal class WindowEnforcer(
+@@ -498,7 +524,11 @@ internal class WindowEnforcer(
      }
  
      /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
@@ -287,7 +328,7 @@ index 53ccb8a..84710e0 100644
  
      /** Since when each of them plays. */
      private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
-@@ -500,10 +530,14 @@ internal class WindowEnforcer(
+@@ -512,10 +542,14 @@ internal class WindowEnforcer(
              playing = activePlaybackConfigurations.associateWith { 0L }
          }
          if (nothingBlocked) {
@@ -303,7 +344,15 @@ index 53ccb8a..84710e0 100644
          clearSince = null
      }
  
-@@ -641,6 +675,7 @@ internal class WindowEnforcer(
+@@ -543,6 +577,7 @@ internal class WindowEnforcer(
+     /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
+     private fun warmUp() {
+         val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
++        if (!warm) Trace.log("warm-up due, call-opening=$opening call-on=${service.isCallOn()} own-screen-in-front=${isOwnScreenInFront()}")
+         if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
+         warm = true
+         covers.warmUp()
+@@ -667,6 +702,7 @@ internal class WindowEnforcer(
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -311,7 +360,7 @@ index 53ccb8a..84710e0 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -655,7 +690,10 @@ internal class WindowEnforcer(
+@@ -681,7 +717,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {

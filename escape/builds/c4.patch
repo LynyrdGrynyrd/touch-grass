@@ -1,4 +1,4 @@
-Commit 54e906d7e44904b1b7286e9934fe5278ca2af458
+Commit 6a420189985cfd219afa0e1fd31c662cdc538306
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
 index 97a24a1..3ed3793 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
@@ -123,18 +123,20 @@ index f1643f0..bab8d33 100644
                          // A schedule can cancel a pending resume. Only process
                          // deadlines that survived those changes, under the lock.
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-index d8a0fd0..f7d5dbc 100644
+index d8a0fd0..437e889 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-@@ -8,6 +8,7 @@ import android.os.Build
+@@ -7,7 +7,9 @@ import android.hardware.display.DisplayManager
+ import android.os.Build
  import android.view.Gravity
  import android.view.MotionEvent
++import android.view.View
  import android.view.WindowManager
 +import android.view.accessibility.AccessibilityEvent
  import android.widget.FrameLayout
  import androidx.annotation.MainThread
  import androidx.compose.ui.geometry.Size
-@@ -35,28 +36,46 @@ import com.andebugulin.nfcguard.ui.GrassPalette
+@@ -35,28 +37,47 @@ import com.andebugulin.nfcguard.ui.GrassPalette
  internal class BlockCovers(private val context: Context, private val onTouch: () -> Unit) {
  
      /** One app can need several rectangles, for example around the notification shade. */
@@ -151,9 +153,10 @@ index d8a0fd0..f7d5dbc 100644
 -    /** Returns false when Android refused one of the windows. */
 -    fun show(covers: List<WindowPlan.Cover>, reason: (app: String) -> BlockReason?): Boolean {
 +    /**
-+     * @param belowSystem covers for what the notification shade or the power menu lets through. These are ordinary
-+     *   overlays, which Android puts above every app and below both of them. They take no touch. From Android 12 on
-+     *   Android drops a tap that would go through one to another app, so one that goes late still costs that tap.
++     * @param belowSystem covers for what the notification shade, the power menu or a dialog about a crash lets through.
++     *   These are ordinary overlays, which Android puts above every app and below all three. They take no touch. From
++     *   Android 12 on Android drops a tap that would go through one to another app, so one that goes late still costs
++     *   that tap.
 +     * @param explain the cover of an app on its way out has been up for so long that it needs words.
 +     * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
 +     *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
@@ -190,10 +193,36 @@ index d8a0fd0..f7d5dbc 100644
                      // About to close, even if it has yet to shrink.
                      group.all { it.pip } -> CoverView.Says.LOCK
                      else -> CoverView.Says.WORDS
-@@ -70,27 +89,41 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -70,27 +91,67 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
          return complete
      }
  
++    /**
++     * The first window of a process can take a slow phone most of a second, and the first panel another quarter. Later
++     * ones take a tenth of that. So have both done before an app waits for them: in a window of one pixel, which
++     * nobody can see or touch, and only until its first frame.
++     */
++    fun warmUp() {
++        val view = CoverView(context, onTouch, silent = true)
++        val windows = context.getSystemService(WindowManager::class.java)
++        val params = params(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, Box(0, 0, 1, 1), fades = false, touchable = false)
++        try {
++            windows.addView(view, params.apply { alpha = 0f })
++        } catch (e: RuntimeException) {
++            AppLogger.log("SERVICE", "Warm-up refused: ${e.javaClass.simpleName}")
++            return
++        }
++        view.post {
++            runCatching { windows.removeViewImmediate(view) }
++            val display = context.resources.displayMetrics
++            BlockerPanel(context).run {
++                showReason(null)
++                measure(View.MeasureSpec.makeMeasureSpec(display.widthPixels, View.MeasureSpec.EXACTLY),
++                    View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.EXACTLY))
++            }
++        }
++    }
++
 +    /** Takes down what can be seen. */
 +    fun uncover() {
 +        shown = shown.mapValues { (_, covers) ->
@@ -239,7 +268,7 @@ index d8a0fd0..f7d5dbc 100644
              }
          } catch (e: RuntimeException) {
              // The accessibility service or the display went away. The next check tries again.
-@@ -110,9 +143,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -110,9 +171,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
              ?.let(context::createDisplayContext)?.also { otherDisplays[display] = it }
      }
  
@@ -251,7 +280,7 @@ index d8a0fd0..f7d5dbc 100644
          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
              WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
              WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-@@ -122,7 +154,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -122,7 +182,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      ).apply {
          // Window bounds are absolute, so START would mirror them in right-to-left languages.
          gravity = Gravity.TOP or Gravity.LEFT
@@ -260,7 +289,7 @@ index d8a0fd0..f7d5dbc 100644
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
              layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
              fitInsetsTypes = 0
-@@ -138,7 +170,9 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+@@ -138,7 +198,9 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
   * the panel, or only the lock when there is no room for words. Building the panel takes far longer than
   * drawing this, and Android shows a new window only once the main thread has reported its first frame.
   */
@@ -271,7 +300,7 @@ index d8a0fd0..f7d5dbc 100644
      enum class Says { NOTHING, LOCK, WORDS }
  
      private val scope = CanvasDrawScope()
-@@ -148,17 +182,40 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
+@@ -148,17 +210,40 @@ internal class CoverView(context: Context, private val onTouch: () -> Unit) : Fr
      private var marked = false
      private var ready = false
  
@@ -475,10 +504,64 @@ index 293e7f6..56c6bbd 100644
      }
  }
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
-index e4f2183..b193c29 100644
+index e4f2183..fee9003 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
-@@ -101,7 +101,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+@@ -7,6 +7,8 @@ import android.graphics.Typeface
+ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.LayerDrawable
+ import android.graphics.drawable.StateListDrawable
++import android.os.Looper
++import android.os.MessageQueue
+ import android.view.Gravity
+ import android.view.MotionEvent
+ import android.view.View
+@@ -28,7 +30,7 @@ import kotlin.math.roundToInt
+ 
+ /** Only the service dismisses this window, including after a gentle visit is approved. */
+ internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
+-    private val meadow = BlockerMeadow(context, CORNER_DP)
++    private val meadow = BlockerMeadow(context, CORNER_DP).apply { visibility = INVISIBLE }
+     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
+     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
+         visibility = GONE
+@@ -44,6 +46,17 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+     }
+     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
+ 
++    private val showMeadow = Runnable { meadow.visibility = VISIBLE }
++    /**
++     * Drawing the picture for the first time can take a slow phone half a second, and the next cover needs the same
++     * thread. So the picture leaves its place empty until the thread has had nothing to do for a while. Android calls
++     * this each time it runs out of work.
++     */
++    private val untilQuiet = MessageQueue.IdleHandler {
++        removeCallbacks(showMeadow)
++        meadow.visibility != VISIBLE && postDelayed(showMeadow, QUIET_MS)
++    }
++
+     init {
+         setBackgroundColor(GrassPalette.Night.toArgb())
+         isClickable = true
+@@ -88,6 +101,17 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+     }
+ 
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        Looper.myQueue().addIdleHandler(untilQuiet)
++    }
++
++    override fun onDetachedFromWindow() {
++        Looper.myQueue().removeIdleHandler(untilQuiet)
++        removeCallbacks(showMeadow)
++        super.onDetachedFromWindow()
++    }
++
+     internal fun showReason(reason: BlockReason?, newBlock: Boolean = false, site: String? = null) {
+         if (newBlock) meadow.newBlock()
+         val heading = reason?.title(context, site) ?: context.getString(R.string.tg_block_title)
+@@ -101,7 +125,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
          if (intention.text != reminder) intention.text = reminder
          intention.visibility = if (reminder.isBlank()) GONE else VISIBLE
          pause.bind(reason?.takeIf { it.gentle }?.packageName)
@@ -488,6 +571,14 @@ index e4f2183..b193c29 100644
      }
  
      override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+@@ -155,6 +180,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+ 
+     private companion object {
+         const val CORNER_DP = 28
++        const val QUIET_MS = 300L
+     }
+ }
+ 
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
 index 8fa4976..6359438 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
@@ -754,13 +845,14 @@ index 87f4056..685cd0d 100644
          private var instance: ForegroundDetectorService? = null
  
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index e8702d9..53ccb8a 100644
+index e8702d9..568a06d 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -1,17 +1,20 @@
+@@ -1,17 +1,21 @@
  package com.andebugulin.nfcguard.service
  
  import android.accessibilityservice.AccessibilityService
++import android.app.ActivityManager
 +import android.content.Context
  import android.graphics.Point
  import android.graphics.Rect
@@ -779,7 +871,7 @@ index e8702d9..53ccb8a 100644
  import androidx.annotation.MainThread
  import androidx.core.util.valueIterator
  import com.andebugulin.nfcguard.BlockDecider
-@@ -19,7 +22,9 @@ import com.andebugulin.nfcguard.Box
+@@ -19,7 +23,9 @@ import com.andebugulin.nfcguard.Box
  import com.andebugulin.nfcguard.ScreenWindow
  import com.andebugulin.nfcguard.WindowPlan
  import com.andebugulin.nfcguard.WindowPlanner
@@ -789,7 +881,7 @@ index e8702d9..53ccb8a 100644
  import kotlinx.coroutines.CoroutineScope
  import kotlinx.coroutines.Dispatchers
  import kotlinx.coroutines.SupervisorJob
-@@ -27,6 +32,9 @@ import kotlinx.coroutines.cancel
+@@ -27,6 +33,9 @@ import kotlinx.coroutines.cancel
  import kotlinx.coroutines.launch
  import kotlinx.coroutines.withContext
  
@@ -799,7 +891,16 @@ index e8702d9..53ccb8a 100644
  /**
   * Keeps blocked apps out of sight on every display, from the list of open windows.
   *
-@@ -92,6 +100,23 @@ internal class WindowEnforcer(
+@@ -63,6 +72,8 @@ internal class WindowEnforcer(
+ 
+     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+     private val covers = BlockCovers(service, requestCheck)
++    /** The first cover has been up, or [BlockCovers.warmUp] has done its part. */
++    private var warm = false
+     /** Remembers the last HOME, whoever sent it. */
+     val home = ForceCloseEnforcer(service)
+     private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
+@@ -92,6 +103,23 @@ internal class WindowEnforcer(
      /** Since when the list has had no app, though one could be seen. */
      private var noAppSince: Long? = null
  
@@ -823,7 +924,7 @@ index e8702d9..53ccb8a 100644
      /** A blocked app that was covered in place because it shared the screen with an allowed one. */
      private class Shared(val size: Long) {
          /** Once it is alone, the allowed app has until then to come back. */
-@@ -117,9 +142,51 @@ internal class WindowEnforcer(
+@@ -117,11 +145,55 @@ internal class WindowEnforcer(
      }
      private val outOfFocus = HashMap<Int, OutOfFocus>()
  
@@ -876,12 +977,17 @@ index e8702d9..53ccb8a 100644
 +        fun canBe(window: Int) = window == this.window || before != null && window !in before
      }
      private var call: Call? = null
++    /** Android's dialog about an app that has crashed or hangs. */
++    private var errorDialog: Int? = null
      /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
-@@ -132,29 +199,44 @@ internal class WindowEnforcer(
+     private var maybeCall: Call? = null
+     private var clearedForPhoneApp: Long? = null
+@@ -132,29 +204,45 @@ internal class WindowEnforcer(
      fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
          val owner = pages.ownerOf(app, activity, known = owners[window])
          owners[window] = owner
 -        if (app != service.packageName) home.overtakenBy(owner)
++        if (app == "android" && activity in ERROR_DIALOGS) errorDialog = window
 +        if (app != service.packageName) {
 +            home.overtakenBy(owner)
 +            // Another app may be opening, and the list can be 450 ms behind.
@@ -926,7 +1032,7 @@ index e8702d9..53ccb8a 100644
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
-@@ -162,8 +244,10 @@ internal class WindowEnforcer(
+@@ -162,8 +250,10 @@ internal class WindowEnforcer(
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
          }
@@ -938,7 +1044,7 @@ index e8702d9..53ccb8a 100644
      }
  
      fun contentChanged(window: Int) = pages.contentChanged(window)
-@@ -184,43 +268,73 @@ internal class WindowEnforcer(
+@@ -184,43 +274,75 @@ internal class WindowEnforcer(
      ): Look? {
          // Android may have a newer list than the one it has told us about.
          if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
@@ -986,9 +1092,11 @@ index e8702d9..53ccb8a 100644
 +            it.kind == ScreenWindow.Kind.SYSTEM && it.focused && it.display == ScreenWindow.MAIN_DISPLAY
 +        }
 +        val takesAllTouches = couldBeSeen && onTop != null && !WindowPlanner.isFilled(inList, screen)
-+        // Without a name it can still be an alarm of some app, and our overlay would lie above that.
-+        val seeThrough = hidden && onTop?.app != null && canCoverBelowSystem()
-+        val below = lastApps?.takeIf { (takesAllTouches || seeThrough) && !it.moved }?.windows.orEmpty()
++        // Without a name it can still be an alarm of some app, and our overlay would lie above that. So it would above
++        // some of Android's dialogs, and above all of them up to Android 9.
++        val coverBelow = (hidden && onTop?.app != null || takesAllTouches && onTop?.id == errorDialog &&
++            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && canCoverBelowSystem()
++        val below = lastApps?.takeIf { (takesAllTouches || coverBelow) && !it.moved }?.windows.orEmpty()
 +            .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
 +        val listed = shown + below
 +        val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })
@@ -1032,7 +1140,7 @@ index e8702d9..53ccb8a 100644
          val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
          // It hides every app if it is the notification shade, but not if an app floats it.
          val hiding = seen.filter { hidden && !locked && it.kind == ScreenWindow.Kind.SYSTEM && it.focused }
-@@ -233,8 +347,10 @@ internal class WindowEnforcer(
+@@ -233,8 +355,10 @@ internal class WindowEnforcer(
          val inView = apps.filter { it.id !in left }
          val visit = visiting(if (unclear) null
              else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
@@ -1045,7 +1153,7 @@ index e8702d9..53ccb8a 100644
          var plan = plan()
          val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
          shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
-@@ -245,23 +361,21 @@ internal class WindowEnforcer(
+@@ -245,23 +369,21 @@ internal class WindowEnforcer(
          val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
          if (waiting != null) plan = plan(stuck + shared.keys)
          else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
@@ -1076,15 +1184,16 @@ index e8702d9..53ccb8a 100644
                  stuck += it.window
                  leaving = null
                  home.forget()
-@@ -269,18 +383,47 @@ internal class WindowEnforcer(
+@@ -269,18 +391,51 @@ internal class WindowEnforcer(
              }
          }
  
 -        val complete = covers.show(plan.covers, reason)
 -        val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
 +        val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
-+        // The notification shade and the power menu can be see-through, and only they know where.
-+        val belowSystem = if (!hidden || callFirst) emptyList() else below.mapTo(HashSet()) { it.id }
++        // The notification shade and the power menu can be see-through, and only they know where. A dialog has round
++        // corners and a margin.
++        val belowSystem = if (!coverBelow || callFirst) emptyList() else below.mapTo(hashSetOf(UNLISTED)) { it.id }
 +            .let { ids -> fullPlan(stay = ids, of = windows.filter { it.id in ids }).covers }
 +        if (hidden) noAppSince = if (belowSystem.isEmpty()) null else noAppSince ?: now
 +        // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
@@ -1093,6 +1202,9 @@ index e8702d9..53ccb8a 100644
 +        fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
 +            sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
 +        val complete = cover() || callFirst
++        if (next.isNotEmpty()) warm = true
++        // Not in this look: whoever started focus waits for it.
++        if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
 +        // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
 +        // in its last place, an allowed app can have come since. So usage events have to name it first.
 +        val covered = complete && plan.home?.let { home ->
@@ -1128,7 +1240,7 @@ index e8702d9..53ccb8a 100644
              outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
              waiting?.let { it.until - now },
              opening?.takeIf { callFirst }?.let { it.until - now },
-@@ -296,32 +439,112 @@ internal class WindowEnforcer(
+@@ -296,32 +451,126 @@ internal class WindowEnforcer(
              otherApp = otherApp,
              nextLook = waits.min(),
              noApp = noApp && unlisted == null,
@@ -1173,13 +1285,7 @@ index e8702d9..53ccb8a 100644
 +    /**
 +     * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
 +     * send it and closes whatever is in front by then, and nothing takes it back.
-      */
--    @AnyThread
--    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
--        if (app != null) return home.sendHome(app, stillInFront = false)
--        // It may still be on its way out in the window list. That must not bring a second HOME.
--        if (home.settling() == 0L) home.forget()
--        return null
++     */
 +    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
 +        // Without a cover the first one can't wait.
 +        if (!covered && home.tries == 0) return !service.isCallOn()
@@ -1214,7 +1320,13 @@ index e8702d9..53ccb8a 100644
 +     *
 +     * @param app the blocked app that is alone in view, or null if there is none.
 +     * @return how long until then, at least.
-+     */
+      */
+-    @AnyThread
+-    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
+-        if (app != null) return home.sendHome(app, stillInFront = false)
+-        // It may still be on its way out in the window list. That must not bring a second HOME.
+-        if (home.settling() == 0L) home.forget()
+-        return null
 +    private fun untilQuiet(app: String?, seen: List<ScreenWindow>, now: Long): Long? {
 +        if (app == null) {
 +            quiet = null
@@ -1228,6 +1340,20 @@ index e8702d9..53ccb8a 100644
 +        if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.moved(now)
 +        quiet.windows = windows
 +        return quiet.untilDue(now)
++    }
++
++    /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
++    private fun warmUp() {
++        val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
++        if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
++        warm = true
++        covers.warmUp()
++    }
++
++    /** From the moment it is started, long before it has a window. On Android 8 the service alone counts as much. */
++    private fun isOwnScreenInFront() = ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).run {
++        importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ||
++            importanceReasonCode != ActivityManager.RunningAppProcessInfo.REASON_SERVICE_IN_USE)
      }
  
      fun clear(forgetHome: Boolean = true) {
@@ -1251,7 +1377,7 @@ index e8702d9..53ccb8a 100644
      }
  
      fun close() {
-@@ -445,28 +668,38 @@ internal class WindowEnforcer(
+@@ -445,28 +694,40 @@ internal class WindowEnforcer(
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
      }
  
@@ -1295,6 +1421,8 @@ index e8702d9..53ccb8a 100644
           */
 -        const val NO_APP_WAIT_MS = 200L
 +        private const val NO_APP_WAIT_MS = 200L
++        private val ERROR_DIALOGS =
++            setOf("com.android.server.am.AppErrorDialog", "com.android.server.am.AppNotRespondingDialog")
          /** Stands for the window of an app that Android left out of the list. */
 -        const val UNLISTED = -1
 -        const val MAX_CLOSE_TRIES = 3
@@ -1483,7 +1611,7 @@ index 741cf53..1a3fb8c 100644
          <item name="android:windowExitAnimation">@anim/block_cover_exit</item>
      </style>
 diff --git a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
-index 51f2dfe..5c10fb2 100644
+index 51f2dfe..2275d5e 100644
 --- a/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
 +++ b/domain/src/main/kotlin/com/andebugulin/nfcguard/WindowPlan.kt
 @@ -71,7 +71,8 @@ data class WindowPlan(
@@ -1552,7 +1680,7 @@ index 51f2dfe..5c10fb2 100644
                  }
  
                  // A picture-in-picture window has no address bar, only a place where it used to be.
-@@ -170,7 +177,7 @@ object WindowPlanner {
+@@ -170,19 +177,26 @@ object WindowPlanner {
                      host = site?.host, pip = window.pip)
              }
  
@@ -1561,22 +1689,29 @@ index 51f2dfe..5c10fb2 100644
              val shared = stack.any { it.kind == ScreenWindow.Kind.APP && !it.pip && it.app !in launchers &&
                  !blocked(it) && it.isInView(stack) }
              // Home does not end a split screen before Android 12. While one is being set up, the other half
-@@ -178,10 +185,13 @@ object WindowPlanner {
+             // is Recents or the home screen, and the app about to open there may be allowed.
              val split = stack.any { it.kind == ScreenWindow.Kind.DIVIDER }
-             val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
+-            val atHome = stack.any { it.app in launchers && it.focused && it.isInView(stack) }
++            val homes = stack.filter { it.app in launchers && it.isInView(stack) }
++            val atHome = homes.any { it.focused }
              if (!locked && display == ScreenWindow.MAIN_DISPLAY && top != null && !shared && !split && !atHome) {
 -                home = WindowPlan.Home(top.id, requireNotNull(top.app))
                  val stays = stack.filter { it.layer > top.layer && it.app !in launchers &&
                      it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
                  val area = stays.fold(listOf(screen)) { left, above -> left.uncoveredBy(above) }
+-                covers += WindowPlan.Cover(top.id, home.app, display, area, leaving = true)
 +                val inView = leavable.getValue(top)
 +                val open = area.fold(inView) { left, box -> left - box }.sumOf { (it and screen).size }
 +                home = WindowPlan.Home(top.id, requireNotNull(top.app),
 +                    showsThrough = open > 0L && open * OPEN_FRACTION >= inView.sumOf { it.size })
-                 covers += WindowPlan.Cover(top.id, home.app, display, area, leaving = true)
++                // A pop-up in use leaves the home screen around it free. An app that opens from there has no focus
++                // yet, or Android no longer lists the home screen.
++                covers += if (top.focused && homes.isNotEmpty()) exact
++                    else listOf(WindowPlan.Cover(top.id, home.app, display, area, leaving = true))
              } else covers += exact
          }
-@@ -191,9 +201,13 @@ object WindowPlanner {
+ 
+@@ -191,9 +205,13 @@ object WindowPlanner {
          return WindowPlan(covers, home, dismiss, inUseFirst.map { it.second }.distinct())
      }
  
@@ -1593,7 +1728,7 @@ index 51f2dfe..5c10fb2 100644
          .fold(listOf(screen)) { left, above -> left.uncoveredBy(above) }.isEmpty()
  
      /**
-@@ -228,6 +242,28 @@ object WindowPlanner {
+@@ -228,6 +246,28 @@ object WindowPlanner {
          }.mapTo(HashSet()) { it.id }
      }
  
@@ -1622,7 +1757,7 @@ index 51f2dfe..5c10fb2 100644
      /**
       * Android leaves fully hidden windows out of its list. So when an unfocused system window seems to
       * hide everything, its bounds are too coarse: the menu over a picture-in-picture window and the
-@@ -241,7 +277,7 @@ object WindowPlanner {
+@@ -241,7 +281,7 @@ object WindowPlanner {
      private operator fun List<Box>.minus(box: Box): List<Box> = flatMap { it - box }
  
      /** While one app opens over another, the old one is still listed with only an edge showing. */

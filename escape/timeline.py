@@ -24,6 +24,8 @@ SCREEN = (1 << COLUMNS * ROWS) - 1          # A bit for every cell.
 FIRST = sum(1 << COLUMNS * row for row in range(ROWS)) << COLUMNS - 1   # The first column of every row.
 LAST = FIRST >> COLUMNS - 1
 NIGHT = 0x0D, 0x17, 0x12                    # The colour of a cover.
+# What its words come with, from the app's Theme.kt: their panel and the two buttons. Then the sky and the hills of its picture.
+WORDS = (0x1B, 0x30, 0x24), (0x23, 0x3D, 0x2F), (0xC8, 0xF3, 0x6C), (0xD7, 0xE6, 0xEC), (0x78, 0x9D, 0xA7)
 LEFT = 0.15         # A cover is there until less than this share of it is left. The probe does the same for the app.
 GOING_MS = 1_000    # A cover that goes is gone by then. The probe keeps the colours for as long.
 BLACK = 3           # No channel of a black screen is above this. A cover fading to black has 2, 3.45 and 2.7 when LEFT of it is left.
@@ -99,10 +101,24 @@ def covering(colour):
     return max(abs(a - night * colour[1] / NIGHT[1]) for a, night in zip(colour, NIGHT)) <= 4 and BLACK <= colour[1] <= NIGHT[1] + 4
 
 
+def with_words(colour):
+    """Whether this is the cover's colour, one that its words come with, or on its way there from the plain cover."""
+    if covering(colour):
+        return True
+    gone = [a - night for a, night in zip(colour, NIGHT)]
+    for words in WORDS:
+        way = [a - night for a, night in zip(words, NIGHT)]
+        part = sum(a * b for a, b in zip(gone, way)) / sum(b * b for b in way)
+        if 0 <= part <= 1.03 and max(abs(a - part * b) for a, b in zip(gone, way)) <= 4:
+            return True
+    return False
+
+
 def ours(colour):
     """Whether this comes from the cover or the fill of the blocked or the allowed app, also darkened or faded."""
     red, green, blue = colour
-    return covering(colour) or abs(red - blue) < 30 and (green - max(red, blue) >= 15 or min(red, blue) - green >= 15)
+    return (with_words(colour)
+            or abs(red - blue) < 30 and (green - max(red, blue) >= 15 or min(red, blue) - green >= 15))
 
 
 def remains(now, then):
@@ -650,14 +666,23 @@ class Timeline:
         for (at, old), (after, _) in zip(known, [*known[1:], (end, None)]):
             if old.count(False) >= LEFT * len(old):
                 came = came or at
-            elif came and not any(map(covering, value_at(rows, at))):
+            elif came and not any(map(with_words, value_at(rows, at))):
                 came = None  # It was only the change from one of them to another.
         return came
 
     def covers(self, box, start, end, part=2, but=0):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
-        for 3 and so on. Some cells can be left out."""
-        return self._fills([(at, cover & ~but) for at, cover, _ in self.cells], box, start, end, part)
+        for 3 and so on. Some cells can be left out.
+
+        The cells only know the cover's own colour. Where the recording has the others too, its words count as well. Touch
+        Grass's card after a block looks like them, but has none of the cover's own colour beside it."""
+        plain = self._fills([(at, cover & ~but) for at, cover, _ in self.cells], box, start, end, part)
+        inside = cells_in(box) & ~but
+        places = [i for i, cell in enumerate(KEPT) if cell & inside]
+        worded = [(at, sum(with_words(row[i]) for i in places) * part >= max(1, len(places))
+                   and any(map(covering, row))) for at, row in self.drawn]
+        return joined(merged(plain + clipped([[at, after] for (at, hides), (after, _) in zip(worded, [*worded[1:], (self.last, 0)])
+                                              if hides], start, end)))
 
     def _fills(self, pictures, box, start, end, part):
         inside = cells_in(box)

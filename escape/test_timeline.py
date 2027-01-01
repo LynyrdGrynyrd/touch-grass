@@ -393,6 +393,10 @@ class TimelineTest(unittest.TestCase):
         faded = mix(app, home, .5)
         self.assertEqual(came((100, home), (2_000, app), (2_200, faded), (2_300, home), (2_600, dialer)), 2_600)
         self.assertEqual(came((100, home), (2_000, cover), (2_200, mix(cover, "ffffff", .6)), (2_300, app), (2_600, dialer)), 2_600)
+        # The cover gets its words first, little by little, and the dialer comes below them.
+        panel = "1b3024"
+        self.assertEqual(came((100, home), (2_000, cover), (2_200, mix(panel, cover, .4)), (2_250, panel, panel, cover, "c8f36c"),
+                              (2_600, panel, dialer, dialer)), 2_600)
         # It was there before the cover came over it.
         self.assertEqual(came((100, home), (2_000, app), (2_200, dialer), (2_400, cover), (2_900, dialer)), 2_200)
         # On the lock screen, where the button that was touched changes its colour first.
@@ -411,9 +415,12 @@ class TimelineTest(unittest.TestCase):
                            f"{'0' * 288}\nF {at},0,0,0,0,0,0,0\n" for at, box, rest in pictures)
             told = popped_up(Timeline(rows + "F 9000,0,0,0,0,0,0,0\n"), 1_000, 5_000, (0, 0, 1000, 166))
             return told["picture_ms"], told["under_cover_ms"], told["cover_from_ring_ms"]
-        night, app, white, green, words = "0d1712", "ff14ff", "f0f0f8", "14ff14", "c8f36c"
-        # The words of a cover aren't in its colour, and go at 1400.
-        self.assertEqual(call((100, words, green), (1_400, night, green), (2_300, white, green)), (1_300, 0, 900))
+        night, app, white, green, words = "0d1712", "ff14ff", "f0f0f8", "14ff14", "1b3024"
+        # The words of a cover have another colour behind them. They go at 1400, and the cover at 2300.
+        self.assertEqual(call((100, words, night), (1_400, night, night), (2_300, white, green)), (1_300, 0, 1_300))
+        self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, night), (2_700, white, green)), (500, 700, 700))
+        # Touch Grass's card after a block has the same colour, and is no cover.
+        self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, green), (2_700, white, green)), (500, 0, 0))
         # Something looked just like the call before, so its first picture can't be told.
         self.assertEqual(call((100, white, green), (1_400, night, green), (2_300, white, green)), (None, 900, 900))
         # A cover that comes over it, and one with no call.

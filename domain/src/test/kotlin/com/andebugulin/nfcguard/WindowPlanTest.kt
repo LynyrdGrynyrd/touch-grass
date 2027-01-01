@@ -179,8 +179,8 @@ class WindowPlanTest {
         assertEquals(listOf(right), area(right, 1, window(2, "notes", left, 4)))
     }
 
-    @Test fun `an app that slides in over the lock screen is covered where it will rest`() {
-        val plan = plan(window(1, "social", screen.lower(900), 1, focused = true), statusBar, locked = true, animated = true)
+    @Test fun `an app that slides in over the whole screen is covered where it will rest`() {
+        val plan = plan(window(1, "social", screen.lower(900), 1, focused = true), statusBar, animated = true)
         assertEquals(listOf(Box(0, 80, 1000, 2000)), plan.covers.single().area)
     }
 
@@ -481,14 +481,15 @@ class WindowPlanTest {
 
     // Lock screen, visits, other displays
 
-    @Test fun `over the lock screen a listed app is covered without going Home`() {
-        val plan = plan(window(1, "social", screen, 1), locked = true)
-        assertNull(plan.home)
-        assertEquals(listOf(screen), plan.covers.single().area)
+    /** It can be a call in a blocked messenger, or an alarm that an allow list does not name. */
+    @Test fun `nothing is covered over the lock screen, whatever kind of list it is`() {
+        for (rule in listOf(blockList, allowList)) {
+            assertUntouched(plan(window(1, "social", screen, 1, focused = true), rule = rule, locked = true))
+            assertUntouched(plan(window(1, "social", top, 1, pip = true), rule = rule, locked = true))
+            assertUntouched(plan(window(1, "browser", screen, 1, focused = true), rule = rule, locked = true,
+                sites = mapOf(1 to BlockedSite("video", "video.example", AddressStrip(0, 100, 1000, 2000)))))
+        }
     }
-
-    @Test fun `an allow list does nothing over the lock screen`() =
-        assertUntouched(plan(window(1, "alarm.clock", screen, 1), rule = allowList, locked = true))
 
     @Test fun `a visit opens one app and leaves the other covered`() {
         assertUntouched(plan(window(1, "social", screen, 1), visiting = "social"))

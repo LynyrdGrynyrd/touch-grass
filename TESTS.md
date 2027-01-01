@@ -293,8 +293,8 @@ once. That happens once each time accessibility connects, and waits while one of
 the phone is locked or a call is there or on its way. If a blocked app is open from the start, its cover is
 still that first window.
 
-A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
-too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
+A call screen or the emergency dialer takes the covers down with its own event. Until the window list
+has it in front, half a second at most, nothing is covered or sent Home.
 From Android 12 the covers also go when the phone rings or dials. They come back around the call
 pop-up, or after 300 ms. In recordings from the Android 12 emulator that was too soon for the emergency dialer
 opened from the power menu: a cover lay over it from 0.8 to 1.0 seconds after its first event. So up to
@@ -410,9 +410,9 @@ Known limits:
 - **Up to Android 12L a cover can come back for a moment while a call opens in split screen.** For that the
   phone app must show yet another window first, one that is listed before the call and has not reported itself.
   The call's next event takes the cover down.
-- **With an allow list, nothing is covered over the lock screen.** An alarm, the
-  camera or a call must never be hidden there, and an allow list cannot tell them
-  from other apps. A block list does cover its apps there.
+- **Nothing is covered over the lock screen.** What an app shows there can be a call, and an app that
+  rings by itself does not always tell Android. So a blocked app that shows itself over the lock screen can
+  be used there, as before. Once the phone is unlocked it is covered, its call included.
 - **With an allow list, the floating windows of preinstalled apps stay open,** except
   those of apps in `SiteRules` such as Messenger. They can be an alarm, the assistant
   or a navigation control. Apps the person installed are covered.
@@ -971,7 +971,7 @@ Use the [field scorecard](docs/phone-pilot.html) and [safety checklist](docs/bet
 Record separate results for each phone, OS version, launcher, build code and case. Use a dedicated phone and nonessential test apps. Record totals locally. Leave identifiers, package names and screenshots with personal data out of shared reports.
 
 - With Accessibility connected, open a blocked nonessential app. Look for a cover at once, HOME after about a second, then one **App blocked** card on the home screen and a single lock animation. Reopen the app while the card is up. The same card should stay and play its lock again. The launcher must respond immediately. Check the default 2.8-second timeout, Android’s extended reading time, a rapid switch to an allowed app, locking, stopping focus and disconnecting Accessibility. Look for a text fallback if the device rejects the card. Check that the card and fallback reveal no app, mode, tag or reminder.
-- With Accessibility connected, put a blocked test app in split screen, a pop-up window, a bubble and picture-in-picture, and open one over the lock screen. Check that only its own area is covered, the allowed app next to it stays usable and picture-in-picture closes. Reopen a blocked app ten times quickly. Place and receive a call during each.
+- With Accessibility connected, put a blocked test app in split screen, a pop-up window, a bubble and picture-in-picture. Check that only its own area is covered, the allowed app next to it stays usable and picture-in-picture closes. Open one over the lock screen and take a call in a blocked messenger there. Check that nothing is covered until the phone is unlocked. Reopen a blocked app ten times quickly. Place and receive a call during each.
 - Repeat with Gentle focus. Check **App paused**, then open Touch Grass and verify the visit still requires a deliberate pause. Add an overlapping strict mode and check that the visit invitation disappears. With Accessibility off, confirm the same lock animation on the full blocking panel, its working buttons and a still closed lock with motion off.
 - Watch the meadow for 20 seconds on Home, setup, first tap, the empty screens for modes, schedules, stickers and stats, Meadow style, Discovery journal, transfer review, the finish card and a blocked test app. Look for a steady breeze across the eight-second loop at normal speed. Check for a single ripple per change. Reopening Home should never replay a tap.
 - Scroll the art fully out of view and back. Cover the app, lock the phone, then return. Check for stopped drawing while hidden and a breeze without a new ripple on return. Check the overlay with a long block explanation and 200% text. The screen should time out normally.

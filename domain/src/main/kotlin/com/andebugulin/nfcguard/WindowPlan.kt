@@ -116,8 +116,8 @@ object WindowPlanner {
      * @param dialers phone apps besides [BlockDecider.CALL_APPS].
      * @param chosen apps the person installed. Only these have floating windows an allow list can block.
      * @param visiting the app of a gentle visit.
-     * @param locked the lock screen is up. Only apps the user picked by name are covered there, so an
-     *   allow list never hides an alarm, the camera or an incoming call.
+     * @param locked the lock screen is up. Nothing is covered there: what an app shows over it can be a call that
+     *   rings, and apps that ring by themselves do not always tell Android.
      * @param stuck windows HOME has proved unable to remove. They stay covered where they are.
      * @param sites browser windows showing a blocked site, by window ID.
      * @param left windows that are listed but no longer on the screen. See [outOfFocus].
@@ -138,7 +138,7 @@ object WindowPlanner {
         left: Set<Int> = emptySet(),
         animated: Boolean = false
     ): WindowPlan {
-        if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
+        if (locked) return WindowPlan()
         val exempt = launchers + essential
         /** Nobody can drag a covered window off the keypad or the answer button. */
         fun liesOverAPhoneApp(window: ScreenWindow) = windows.any { below ->

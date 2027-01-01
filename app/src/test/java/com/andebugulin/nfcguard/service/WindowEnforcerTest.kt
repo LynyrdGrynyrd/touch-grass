@@ -2617,14 +2617,14 @@ class WindowEnforcerTest {
     }
 
     /** On Android 14 the list can be 450 ms behind, and a call may not wait that long. */
-    @Test fun `a phone app that opens takes the cover down before the list has it, on the lock screen too`() {
+    @Test fun `a phone app that opens takes the cover down before the list has it`() {
         dialers = setOf("example.phone")
         var id = 10
-        for (phone in listOf("com.android.phone", "com.android.incallui", "example.phone")) for (locked in listOf(false, true)) {
+        for (phone in listOf("com.android.phone", "com.android.incallui", "example.phone")) {
             val blocked = id++
             val call = id++
             opened(blocked, social)
-            look(openWindow(blocked, screen, focused = true), locked = locked)
+            look(openWindow(blocked, screen, focused = true))
             assertEquals(1, covers().size)
             val homes = homes()
 
@@ -2632,20 +2632,20 @@ class WindowEnforcerTest {
             assertTrue("at once, without a look", covers().isEmpty())
             repeat(4) {
                 // The list still has the blocked app in front.
-                val look = requireNotNull(look(openWindow(blocked, screen, focused = true), locked = locked))
+                val look = requireNotNull(look(openWindow(blocked, screen, focused = true)))
                 assertTrue(covers().isEmpty())
                 assertTrue("no card over a call", look.otherApp && look.blocked.isEmpty() && look.nextLook <= 500)
-                assertEquals("only a cover that stays is kept ready", if (locked) 1 else 0, views().size)
+                assertEquals("only a cover that stays is kept ready", 0, views().size)
                 ShadowSystemClock.advanceBy(Duration.ofMillis(100))
             }
-            look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2), locked = locked)
+            look(openWindow(call, screen, layer = 1), openWindow(blocked, screen, focused = true, layer = 2))
             assertTrue("the call has yet to come to the front", covers().isEmpty())
-            val inFront = look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2), locked = locked)
+            val inFront = look(openWindow(call, screen, focused = true, layer = 1), openWindow(blocked, screen, layer = 2))
             assertTrue("the blocked app is only sliding away above it", covers().isEmpty())
             assertFalse("nothing left to ask", requireNotNull(inFront).askUsage)
             assertEquals("HOME would close the call", homes, homes())
 
-            look(openWindow(blocked, screen, focused = true), locked = locked)
+            look(openWindow(blocked, screen, focused = true))
             assertEquals("back to the blocked app", 1, covers().size)
             enforcer.clear()
         }
@@ -2958,11 +2958,26 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
-    @Test fun `over the lock screen a listed app is covered and Home is left alone`() {
+    /** A messenger that is blocked rings there, sometimes in the window that it already had. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, Layer::class, LayerChanges::class, HardwareBitmap::class])
+    @Test fun `no cover stays or comes over the lock screen, inside a window or outside`() {
         opened(1, social)
-        val look = requireNotNull(look(openWindow(1, screen), locked = true))
-        assertEquals(listOf(social), look.blocked)
-        assertEquals(1, covers().size)
+        opened(2, social)
+        for (ringing in listOf(1, 2)) {
+            look(openWindow(1, screen, focused = true))
+            assertEquals(1, covers().size)
+            assertEquals(setOf(1), cards.inside())
+            repeat(3) {
+                val look = requireNotNull(look(openWindow(ringing, screen, focused = true), locked = true))
+                assertTrue(look.blocked.isEmpty())
+                assertTrue(covers().isEmpty())
+                assertTrue(cards.inside().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            }
+        }
+        look(openWindow(1, screen, focused = true))
+        assertEquals("unlocked", 1, covers().size)
+        assertEquals(setOf(1), cards.inside())
         assertEquals(0, homes())
     }
 

@@ -811,26 +811,28 @@ class BlockerServiceTickTest {
 
     // ---------------- the lock screen ----------------
 
-    @Test fun `a listed app over the lock screen is covered but not confirmed`() {
-        val service = service()
-        windowsOf(blocked)
-        screen(interactive = true, locked = true)
-        assertEquals(5_000L, tick(service))
-        assertTrue(covered())
-        assertFalse(sentHome())
-        assertEquals(null, BlockerService.enforcement.value)
-        assertEquals(null, BlockerService.recentBlock.value)
-        shadowOf(app).registeredReceivers.last { it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT) }
-            .broadcastReceiver.onReceive(app, Intent(Intent.ACTION_SCREEN_OFF))
-        assertFalse(covered())
-    }
-
-    @Test fun `an allow list leaves the lock screen alone`() {
-        val service = service(blockedApps = setOf("com.example.notes"), blockMode = BlockMode.ALLOW_SELECTED)
-        windowsOf("com.example.alarm")
-        screen(interactive = true, locked = true)
-        tick(service)
-        assertFalse(covered() || sentHome())
+    /** An app that rings there by itself does not always tell Android, so nothing else would show that it is a call. */
+    @Test fun `nothing is covered or confirmed over the lock screen, whatever kind of list it is`() {
+        fun lockedBehaviour(service: BlockerService) {
+            windowsOf(blocked)
+            tick(service)
+            assertTrue(covered())
+            screen(interactive = true, locked = true)
+            assertEquals("the phone can be unlocked without an event", 5_000L, tick(service))
+            assertFalse("the cover that stood goes too", covered())
+            assertFalse(sentHome())
+            assertEquals(null, BlockerService.enforcement.value)
+            assertEquals(null, BlockerService.recentBlock.value)
+            screen(interactive = true, locked = false)
+            tick(service)
+            assertTrue("unlocked", covered())
+            shadowOf(app).registeredReceivers.last { it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT) }
+                .broadcastReceiver.onReceive(app, Intent(Intent.ACTION_SCREEN_OFF))
+            assertFalse("the screen is off", covered())
+        }
+        lockedBehaviour(service())
+        controller?.destroy()
+        lockedBehaviour(service(blockedApps = setOf("com.example.notes"), blockMode = BlockMode.ALLOW_SELECTED))
     }
 
     @Test fun `ending focus takes the cover down before the next check`() {

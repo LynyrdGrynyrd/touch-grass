@@ -487,7 +487,7 @@ internal class WindowEnforcer(
             },
             isNew = { it !in known },
             keep = { id ->
-                !isFloated(id) &&
+                !locked && !isFloated(id) &&
                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
             }
         )

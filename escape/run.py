@@ -954,6 +954,7 @@ def allowed_after_block(rig, name):
     left = timeline.left_front(ALLOWED, start, timeline.end)
     timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
                       "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
+                      "under_cover_ms": timeline.covered(WHOLE, came[1] or start, timeline.end, 10),
                       "front": rig.device.front(timeline, start)}
     return timeline
 
@@ -1800,8 +1801,9 @@ def stayed(route, control, runs):
     def fine(run):
         if "attempts" in run:
             return not run["lost_to"] and not hid(control, run)
-        return run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get(
-            "lost_to") and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"])
+        return (run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get("lost_to")
+                and run.get("under_cover_ms", 0) <= LIMIT_MS
+                and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]))
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
     note = route.note

@@ -99,13 +99,22 @@ class TimelineTest(unittest.TestCase):
 
         def timeline(*cells, log):
             return Timeline("X 0 mark\nX 9000 left\n" + "\n".join(f"M {at},{c},{b}" for at, c, b in cells), log)
-        split = timeline((1000, nothing, screen), (1200, nothing, top), log=f"{APP} resume 900").places(APP)
+        split = timeline((1000, nothing, screen), (1200, nothing, top),
+                         log=f"{APP} resume 900\n{APP} windowed 900").places(APP)
         both = f"{APP} resume 900\n{APP} stop 7000"
         self.assertEqual(timeline((2000, top, nothing), (6000, nothing, nothing), log=both).hidden(APP, split, "own"), 0)
         self.assertEqual(timeline((2000, screen, nothing), (2700, top, nothing), (6000, nothing, nothing),
                                   log=both).hidden(APP, split, "own"), 700)
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
+
+    def test_an_app_that_was_never_in_a_window_has_the_whole_screen(self):
+        # Something else opened 50 ms later, so the control only saw it small, on its way in.
+        small, screen, nothing = "0" * 96 + "f" * 96 + "0" * 96, "f" * 288, "0" * 288
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{small}\nM 1100,{nothing},{nothing}", f"{APP} resume 900")
+        run = Timeline(f"X 9000 left\nM 1000,{screen},{nothing}\nM 4000,{nothing},{nothing}",
+                       f"{APP} resume 900\n{APP} stop 3800")
+        self.assertEqual(run.hidden(APP, control.places(APP), "own"), 200)
 
     def test_an_app_shows_in_its_half_before_it_resumes(self):
         # As on Android 8, where it resumes only once the app in the other half has opened.
@@ -125,7 +134,7 @@ class TimelineTest(unittest.TestCase):
     def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
         half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288
         run = Timeline(f"X 9000 left\nM 1000,{nothing},{more}\nM 1300,{more},{nothing}", f"{APP} resume 900")
-        control = Timeline(f"X 9000 left\nM 1000,{nothing},{half}", f"{APP} resume 900")
+        control = Timeline(f"X 9000 left\nM 1000,{nothing},{half}", f"{APP} resume 900\n{APP} windowed 900")
         self.assertEqual(run.hidden(APP, control.places(APP), "own"), 0)
 
     def test_a_cover_may_be_up_before_the_app_logs_anything(self):

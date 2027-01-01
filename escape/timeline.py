@@ -311,7 +311,12 @@ class Timeline:
 
         Picture-in-picture sits higher over the home screen than over an app, so each place it rested in counts."""
         states, places = self.states(app), {}
+        events = {event for name, event, _ in self.log if name == app}
         for state in ("whole", "card", "pip"):
+            if state == "whole" and "resume" in events and events.isdisjoint(("windowed", "float")):
+                # It had the whole screen, even if it showed only for a moment, still small on its way in.
+                places[state] = SCREEN
+                continue
             shown = []
             for (at, _, blocked), (after, *_) in zip(self.cells, [*self.cells[1:], (self.end,)]):
                 if blocked and at < self.end and (value_at(states, at) or "whole") == state:

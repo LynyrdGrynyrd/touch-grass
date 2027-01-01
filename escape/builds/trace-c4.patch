@@ -300,7 +300,7 @@ index 0000000..587c627
 +    private const val SLOW_MS = 30
 +}
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
-index 9b6b236..0e584f5 100644
+index 474ef62..fb677fc 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
 @@ -79,7 +79,7 @@ internal class WebPages(
@@ -326,7 +326,7 @@ index 9b6b236..0e584f5 100644
                  val reading = withContext(Dispatchers.IO) { readAddress(window, page.browser) }
 +                Trace.log("address window=$id waited=${page.readAt - asked} took=${SystemClock.elapsedRealtime() - page.readAt} " +
 +                    "${if (reading == null) "none" else if (reading.editing) "typing" else if (reading.host == null) "no site" else if (reading.host == page.host) "same" else "new"} " +
-+                    "bar=${reading?.bar?.toShortString()} last-bar=${page.bar.run { "$left,$top,$right,$bottom" }}")
++                    "bar=${reading?.bar?.run { "$top-$bottom of ${width}x$height" }} last-bar=${page.bar.run { "$top-$bottom of ${width}x$height" }}")
 +                asked = SystemClock.elapsedRealtime()
 +                if (reading != null && !reading.editing && page.host != null && reading.host != page.host) Trace.watchBar(scope, window, page.browser, afterReading)
                  afterReading()

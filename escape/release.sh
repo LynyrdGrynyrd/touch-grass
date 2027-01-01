@@ -3,6 +3,7 @@
 #
 # new is this commit and old is $OLD_COMMIT. Any other name is a patch in escape/builds over this commit: a build that
 # is only tried out. trace-c is c with a second patch, which logs windows and each HOME. Only for these emulators.
+# The first line of a patch names the commit it was made from, and that is the one the results give for the build.
 set -euo pipefail
 
 key="$RUNNER_TEMP/throwaway.p12"
@@ -23,6 +24,11 @@ for build in "$@"; do
     case "$patch" in new | old) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
     [ "$patch" = "$build" ] && break
   done
+  case "${build#trace-}" in
+    new) git rev-parse HEAD ;;
+    old) echo "$OLD_COMMIT" ;;
+    *) sed -En '1s/^Commit ([0-9a-f]{40})$/\1/p' "escape/builds/${build#trace-}.patch" | grep . ;;
+  esac > "apks/$build-release.commit"
   # The same for the same code, whatever it is called and whenever it is built.
   (cd "$tree" && find app/src/main domain/src/main gradle ./*.gradle.kts ./*/build.gradle.kts -type f ! -path ./settings.gradle.kts |
     LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c 1-16) > "apks/$build-release.source"

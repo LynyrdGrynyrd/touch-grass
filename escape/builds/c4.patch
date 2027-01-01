@@ -1,3 +1,4 @@
+Commit 309a0ada24f316fafb2f6e18babe10b991b1f5a6
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
 index 97a24a1..3ed3793 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt

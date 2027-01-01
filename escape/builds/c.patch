@@ -1,3 +1,4 @@
+Commit 67bc1a8c11f727e02518b4d31d17d092c6540e01
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 index d8a0fd0..71bef35 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt

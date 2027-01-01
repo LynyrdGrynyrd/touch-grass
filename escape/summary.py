@@ -61,6 +61,8 @@ def main():
     files = [json.loads(path.read_text()) for path in sorted(Path(sys.argv[1]).rglob("*.json"))
              if not path.name.startswith("cost")]
     results = [result for group in files for result in group]
+    print("Measured: " + ", ".join(f"{build} at commit {commit[:7]}" for build, commit in
+                                   sorted({(r["build"], r["commit"]) for r in results})) + ".")
     for release, allow, accessibility in product((False, True), (False, True), (True, False)):
         chosen = [r for r in results if (r["build"].endswith("-release"), r["block_mode"] == "allow",
                                          r["accessibility"]) == (release, allow, accessibility)]

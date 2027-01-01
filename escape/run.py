@@ -2528,8 +2528,9 @@ def main():
     device.prepare(sorted(args.helpers.glob("*.apk")), freeform="popup" in keys)
     app = TouchGrass(device, args.apk, not args.no_accessibility) if args.apk else Bare(device)
     rig = Rig(device, app, args.build, args.allow, {
-        "build": args.build, "commit": args.commit, "api": device.api, "image": args.image,
-        "accessibility": app.accessibility, "block_mode": "allow" if args.allow else "block"})
+        "build": args.build, "commit": args.commit, "rig_commit": os.environ.get("GITHUB_SHA"),
+        "api": device.api, "image": args.image, "accessibility": app.accessibility,
+        "block_mode": "allow" if args.allow else "block"})
 
     device.dialogs = device.close_dialogs()
     rig.before = args.before

@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 from statistics import median
@@ -156,7 +157,7 @@ def main():
     device = Device(args.serial, args.out)
     device.prepare(sorted((args.apks / "helpers").glob("*.apk")), freeform=False)
 
-    results = {build: {"build": build, "commit": commit, "api": device.api, "image": args.image, "runs": []}
+    results = {build: {"build": build, "commit": commit, "rig_commit": os.environ.get("GITHUB_SHA"), "api": device.api, "image": args.image, "runs": []}
                for build, commit in args.build}
     if args.screen_on:
         for build, result in results.items():

@@ -477,7 +477,10 @@ class Device:
         kinds = ("system_server_crash", "system_server_watchdog", "system_server_native_crash", "SYSTEM_TOMBSTONE")
         (self.out / f"{name}-android-restarted.log").write_text("\n".join(
             self.sh(f"dumpsys dropbox --print {kind} | tail -n 150", check=False) for kind in kinds)
-            + "\n" + self.sh("logcat -d -b crash -t 300", check=False))
+            + "\n" + self.sh("logcat -d -b crash -t 300", check=False)
+            # Android also restarts its core when a process dies that it depends on, and then only the kernel's log says which.
+            + "\n" + self.sh("dumpsys dropbox; su 0 dmesg | grep -iE 'init: |killed|memory' | tail -n 200; "
+                             "logcat -d -b all -v epoch | grep -iE ' died|signal [0-9]+|zygote|surfaceflinger' | tail -n 200", check=False))
         self.up()
 
     def settle(self):

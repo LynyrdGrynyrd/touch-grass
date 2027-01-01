@@ -186,7 +186,13 @@ def main():
                for build, commit in args.build}
     if args.screen_on:
         for build, result in results.items():
-            result |= screen_on(device, TouchGrass(device, args.apks / f"{build}.apk", accessibility=True), args.repeats)
+            measure = lambda: screen_on(device, TouchGrass(device, args.apks / f"{build}.apk", accessibility=True), args.repeats)
+            try:
+                result |= measure()
+            except RigError as error:
+                # In run 53148007314 Android 10 once refused to start the service again. It does for an app that is installed anew.
+                print(build, error, "- once more", flush=True)
+                result |= measure() | {"again_because": str(error)}
             print(build, json.dumps(result), flush=True)
         (args.out / f"cost-{args.image}-screen-on.json").write_text(json.dumps(list(results.values()), indent=1))
         return

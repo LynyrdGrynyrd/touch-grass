@@ -230,10 +230,10 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 50 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 51 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
-| `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
-| `BlockerServiceTickTest` | 46 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
+| `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
+| `BlockerServiceTickTest` | 48 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 6 | accessibility reconnect restores blocking, and windows are watched only while something is blocked |
@@ -263,6 +263,12 @@ it happens in one step on the main thread, so HOME always answers what is on
 screen now and an old event cannot throw anyone out of the next app. Window
 events ask for a look at once. The 5-second check is a backstop. Android calls the
 covers `TYPE_ACCESSIBILITY_OVERLAY`. It leaves the windows under them in the list.
+
+HOME closes whatever is in front when it takes effect, and the window list can be half a second
+behind. So a second HOME for the same app needs proof that the first one did not work: a second has
+passed, usage events still have the app as the last one in front, no other app's window has reported
+itself, and no call has started. If any of these is missing, the app stays covered in place. The same goes
+after two HOMEs.
 
 The blocking screen, the covers and the card are drawn without Android's render thread. On a busy
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
@@ -317,6 +323,7 @@ the whole screen, or goes Home when an allowed app shares it.
 
 Known limits:
 
+- **A blocked app that HOME does not close stays open behind its cover.** Its sound can go on there.
 - **With an allow list, nothing is covered over the lock screen.** An alarm, the
   camera or a call must never be hidden there, and an allow list cannot tell them
   from other apps. A block list does cover its apps there.

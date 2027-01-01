@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
+import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.testing.setDetectorState
 import java.time.Duration
@@ -102,34 +103,57 @@ class ForceCloseEnforcerTest {
         assertTrue(forceCloses().isEmpty())
         assertEquals(null, ShadowToast.getTextOfLatestToast())
 
-        gone()
-        assertTrue(block(blocked))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        assertTrue("nothing was sent yet that could have closed anything", block(blocked))
         assertTrue(block(blocked))
         assertEquals(2, attempts)
         assertEquals(1, forceCloses().size)
     }
 
     @Test fun `only fresh HOME actions qualify for block feedback`() {
-        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome(blocked))
-        assertEquals(ForceCloseEnforcer.HomeResult.ALREADY_SENT, enforcer.sendHome(blocked))
-        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome("com.example.other"))
+        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome(blocked, stillInFront = true))
+        assertEquals(ForceCloseEnforcer.HomeResult.ALREADY_SENT, enforcer.sendHome(blocked, stillInFront = true))
+        assertEquals(ForceCloseEnforcer.HomeResult.SENT, enforcer.sendHome("com.example.other", stillInFront = false))
     }
 
     @Test fun `HOME is not repeated while the last one is still at work`() {
         block(blocked)
         assertEquals(1, forceCloses().size)
-        assertEquals(500L, enforcer.settling())
+        assertEquals(1_000L, enforcer.settling())
 
-        ShadowSystemClock.advanceBy(Duration.ofMillis(499))
-        block(blocked)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(999))
+        enforcer.sendHome(blocked, stillInFront = true)
         assertEquals(0, forceCloses().size)
         assertEquals(1, enforcer.tries)
 
         ShadowSystemClock.advanceBy(Duration.ofMillis(1))
         assertEquals(0L, enforcer.settling())
-        block(blocked)
+        enforcer.sendHome(blocked, stillInFront = true)
         assertEquals("the app is still there, so HOME did not work", 1, forceCloses().size)
         assertEquals(2, enforcer.tries)
+    }
+
+    /** It would close whatever has come to the front since. */
+    @Test fun `HOME is not repeated without proof that the first one did not work`() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        fun repeated(stillInFront: Boolean = true, meanwhile: () -> Unit = {}): Int {
+            gone()
+            block(blocked)
+            meanwhile()
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            enforcer.sendHome(blocked, stillInFront)
+            return forceCloses().size - 1
+        }
+        assertEquals(1, repeated())
+        assertEquals("its own next window", 1, repeated { enforcer.overtakenBy(blocked) })
+        assertEquals(0, repeated(stillInFront = false))
+        assertEquals("another app has opened a window", 0, repeated { enforcer.overtakenBy("com.android.phone") })
+        assertEquals("a call came and went", 0, repeated { enforcer.overtakenBy(null) })
+        for (mode in listOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)) {
+            assertEquals("audio mode $mode", 0, repeated { audio.mode = mode })
+        }
+        audio.mode = AudioManager.MODE_NORMAL
+        assertEquals("only what came since the last time counts", 1, repeated())
     }
 
     @Test fun `a different app is closed immediately`() {

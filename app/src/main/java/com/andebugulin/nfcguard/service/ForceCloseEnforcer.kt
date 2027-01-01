@@ -5,6 +5,7 @@ import com.andebugulin.nfcguard.data.AppLogger
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 
@@ -17,8 +18,9 @@ import android.os.SystemClock
  * (b) the SYSTEM_ALERT_WINDOW overlay races badly with accessibility's
  * own window-state events on Samsung and some MIUI builds.
  *
- * HOME takes a few hundred milliseconds to move an app out of view. It is
- * repeated only when the app is still there after [SETTLE_MS].
+ * HOME takes a few hundred milliseconds to work, and then closes whatever is
+ * in front. Nothing takes it back. So for the same app it is repeated only
+ * with proof that the first one did not work, see [mayRepeat].
  *
  * Can be used from any thread.
  */
@@ -27,6 +29,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     private var app: String? = null
     private var sentAt = 0L
     private var accepted = false
+    private var overtaken = false
 
     /** How often HOME was asked to remove the app that is in view now. */
     @get:Synchronized internal var tries = 0
@@ -34,16 +37,33 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
     internal enum class HomeResult { SENT, ALREADY_SENT, FAILED }
 
-    override suspend fun block(packageName: String): Boolean = sendHome(packageName) != HomeResult.FAILED
+    override suspend fun block(packageName: String): Boolean =
+        sendHome(packageName, stillInFront = false) != HomeResult.FAILED
 
-    @Synchronized internal fun sendHome(packageName: String): HomeResult {
+    /** @param stillInFront see [mayRepeat]. Counts only if HOME was sent for this app before. */
+    @Synchronized internal fun sendHome(packageName: String, stillInFront: Boolean): HomeResult {
         if (packageName != app) forget()
-        if (settling() > 0) return if (accepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
+        if (settling() > 0 || tries > 0 && !mayRepeat(stillInFront)) {
+            return if (accepted) HomeResult.ALREADY_SENT else HomeResult.FAILED
+        }
         app = packageName
         sentAt = SystemClock.elapsedRealtime()
         tries++
         accepted = forceClose(packageName)
         return if (accepted) HomeResult.SENT else HomeResult.FAILED
+    }
+
+    /**
+     * The window list can show an app half a second after it has left, so it is no proof.
+     *
+     * @param stillInFront usage events, read after [SETTLE_MS], say that the app is the last one in front.
+     */
+    @Synchronized internal fun mayRepeat(stillInFront: Boolean) = !accepted || stillInFront && !overtaken &&
+        context.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+
+    /** A window of this app has reported itself, or a call starts. Another HOME could close it. */
+    @Synchronized internal fun overtakenBy(other: String?) {
+        if (tries > 0 && other != app) overtaken = true
     }
 
     @Synchronized internal fun sentFor(packageName: String) = tries > 0 && packageName == app
@@ -58,6 +78,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
     @Synchronized internal fun forget() {
         app = null
         tries = 0
+        overtaken = false
     }
 
     override fun onDestroy() {
@@ -103,6 +124,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
 
     private companion object {
         const val TAG = "FORCE_CLOSE_ENFORCER"
-        const val SETTLE_MS = 500L
+        /** By now the window list and usage events know whether the app has left. They can be 500 ms behind. */
+        const val SETTLE_MS = 1_000L
     }
 }

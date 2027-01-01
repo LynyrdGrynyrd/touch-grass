@@ -57,13 +57,14 @@ internal class WindowEnforcer(
         val nextLook: Long,
         /** No app was found on the main display, so a blocked one may still be there. */
         val noApp: Boolean,
-        /** For a while now the list has had no app, though one could be seen. Find out which app is in front. */
+        /** Find out which app is in front: the list has had none for a while, or still has one that was sent Home. */
         val askUsage: Boolean
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val covers = BlockCovers(service, requestCheck)
-    private val home = ForceCloseEnforcer(service)
+    /** Remembers the last HOME, whoever sent it. */
+    val home = ForceCloseEnforcer(service)
     private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
 
     /** Whose window is whose. Android sends the name with an event, once the window comes into view. */
@@ -129,7 +130,9 @@ internal class WindowEnforcer(
 
     /** @param at when it happened, on the clock that stops in deep sleep. The main thread may hear of it much later. */
     fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
-        owners[window] = pages.ownerOf(app, activity, known = owners[window])
+        val owner = pages.ownerOf(app, activity, known = owners[window])
+        owners[window] = owner
+        if (app != service.packageName) home.overtakenBy(owner)
         val age = SystemClock.uptimeMillis() - at
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -160,6 +163,7 @@ internal class WindowEnforcer(
             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
         }
         covers.clear()
+        home.overtakenBy(null)
     }
 
     fun contentChanged(window: Int) = pages.contentChanged(window)
@@ -178,12 +182,14 @@ internal class WindowEnforcer(
         visiting: (inView: Set<String>?) -> String?,
         reason: (app: String) -> BlockReason?
     ): Look? {
+        // Android may have a newer list than the one it has told us about.
+        if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
         val listed = read()
         val known = lastList.mapTo(HashSet()) { it.id }
         lastList = listed
         dialers = phone.dialers
         if (listed.isEmpty()) {
-            clear()
+            clear(forgetHome = false)
             return null
         }
         val now = SystemClock.elapsedRealtime()
@@ -242,14 +248,20 @@ internal class WindowEnforcer(
         val covered = plan.covers.mapTo(HashSet()) { it.window }
         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
         closing.keys.retainAll(plan.dismiss.toSet())
-        if (leaving !in covered) {
-            // HOME can come before we know the window: from usage events, or while this thread was busy.
-            leaving = plan.home?.takeIf { (leaving == null || leaving == UNLISTED) && home.sentFor(it.app) }?.window
-            if (leaving == null) home.forget()
+        if (!callFirst && leaving !in covered) {
+            // HOME can come before we know the window: from usage events, or while this thread was busy. Or the app
+            // has gone on to its next window meanwhile.
+            leaving = plan.home?.takeIf { home.sentFor(it.app) }?.window
+            // While one app makes way for another there is none in the list. That does not tell whether it has left.
+            if (leaving == null && !noApp) home.forget()
         }
-        // Some pop-up windows survive HOME. Stop taking the person Home and cover the window instead.
-        plan.home?.let {
-            if (it.window == leaving && home.tries >= MAX_HOME_TRIES && home.settling() == 0L) {
+        var checkHome = false
+        // With the focus elsewhere, HOME has done its work, whatever the list says.
+        plan.home?.takeIf { it.window == leaving && it.window !in outOfFocus && home.settling() == 0L }?.let {
+            val again = home.tries < MAX_HOME_TRIES && home.mayRepeat(inFront == null || inFront.firstOrNull() == it.app)
+            checkHome = again && inFront == null
+            // Some pop-up windows survive HOME, and another HOME could close what has opened since. So only cover it in place.
+            if (!again) {
                 stuck += it.window
                 leaving = null
                 home.forget()
@@ -258,10 +270,9 @@ internal class WindowEnforcer(
         }
 
         val complete = covers.show(plan.covers, reason)
-        // With the focus elsewhere, HOME has done its work. Once more would close the app opened since.
-        val sent = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }?.let {
+        val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
             leaving = it.window
-            home.sendHome(it.app)
+            home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
         }
         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
@@ -269,6 +280,7 @@ internal class WindowEnforcer(
             SAFETY_CHECK_MS,
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
+            0L.takeIf { checkHome },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             waiting?.let { it.until - now },
             opening?.takeIf { callFirst }?.let { it.until - now },
@@ -284,7 +296,7 @@ internal class WindowEnforcer(
             otherApp = otherApp,
             nextLook = waits.min(),
             noApp = noApp && unlisted == null,
-            askUsage = askUsage
+            askUsage = askUsage || checkHome
         )
     }
 
@@ -294,16 +306,16 @@ internal class WindowEnforcer(
      */
     @AnyThread
     fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
-        if (app != null) return home.sendHome(app)
+        if (app != null) return home.sendHome(app, stillInFront = false)
         // It may still be on its way out in the window list. That must not bring a second HOME.
         if (home.settling() == 0L) home.forget()
         return null
     }
 
-    fun clear() {
+    fun clear(forgetHome: Boolean = true) {
         covers.clear()
         pages.clear()
-        home.forget()
+        if (forgetHome) home.forget()
         leaving = null
         stuck.clear()
         outOfFocus.clear()
@@ -446,7 +458,7 @@ internal class WindowEnforcer(
         const val CALL_WAIT_MS = 500L
         const val RING_WAIT_MS = 300L
         const val PHONE_APP_REST_MS = 10_000L
-        const val MAX_HOME_TRIES = 3
+        const val MAX_HOME_TRIES = 2
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events
          * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.

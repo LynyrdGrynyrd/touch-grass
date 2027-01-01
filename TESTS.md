@@ -204,14 +204,14 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 66 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 97 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
-| `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
+| `BlockerServiceTickTest` | 50 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
 | `BlockerServiceLifecycleTest` | 16 | onCreate/onStartCommand/onDestroy, the notification, and the restart guard |
 | `BlockerServiceScreenGateTest` | 5 | enforcement gated on interactive + unlocked |
 | `ForegroundDetectorServiceTest` | 7 | accessibility reconnect and app switches restore blocking, and windows are watched only while something is blocked |
-| `WebPagesTest` | 15 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
+| `WebPagesTest` | 18 | from a made-up address to the cover: when an address is read, what keeps or ends a decision, and web apps on the Home screen |
 | `AddressBarTest` | 19 | the site and toolbar strip in each browser, reading no other text. The view ids need checking on a phone |
 
 `BlockerServiceLifecycleTest` covers the service's own lifecycle, which was
@@ -332,6 +332,9 @@ Known limits:
   On Android 12 to 13 so can music that was already playing, when the person changes headphones.
 - **A blocked app goes on working behind its cover.** It can also keep the screen on, because the cover leaves
   the status bar free. It stops when the person leaves the app or turns the screen off.
+- **While a call is answered or dialled, a blocked app beside it can be open for up to 0.8 seconds, and up to
+  Android 12L for 1.3.** The covers go for 300 ms when Android reports the call and for half a second with the
+  phone app's window, or with two of them up to Android 12L. Each wait ends sooner once the list has the call.
 - **Up to Android 12L a cover can come back for a moment while a call opens in split screen.** For that the
   phone app must show yet another window first, one that is listed before the call and has not reported itself.
   The call's next event takes the cover down.

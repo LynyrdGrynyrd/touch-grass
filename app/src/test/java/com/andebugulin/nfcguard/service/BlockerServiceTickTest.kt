@@ -57,6 +57,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowChoreographer
@@ -728,6 +729,41 @@ class BlockerServiceTickTest {
         assertEquals(null, BlockerService.enforcement.value)
     }
 
+    @Config(shadows = [WindowEnforcerTest.RefusingWindows::class])
+    @Test fun `a refused cover cannot confirm the block and checks continue`() {
+        val service = service()
+        windowsOf(blocked)
+        tick(service)
+        assertTrue("without a cover HOME goes at once", sentHome())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+
+        app.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        tick(service)
+        // Nothing is meant to be covered until the call has had its time to open.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        assertNotNull(tick(service))
+        assertFalse("HOME would close the call", sentHome())
+        assertNull(BlockerService.enforcement.value)
+        assertNull(BlockerService.recentBlock.value)
+    }
+
+    @Config(shadows = [WindowEnforcerTest.RefusingWindows::class])
+    @Test fun `a refused overlay cannot confirm the block and checks continue`() {
+        val service = service()
+        usageEventsReport("com.example.notes", blocked)
+        tick(service)
+        assertTrue(sentHome())
+        assertEquals(blocked, BlockerService.recentBlock.value)
+        assertEquals(setOf("m1"), BlockerService.enforcement.value?.modes)
+
+        usageEvents(blocked)
+        assertEquals(200L, tick(service))
+        assertNull(BlockerService.enforcement.value)
+        assertNull(BlockerService.recentBlock.value)
+    }
+
     @Test fun `a second request for the same rule needs a fresh service check`() {
         val service = service()
         windowsOf(app.packageName)
@@ -883,6 +919,21 @@ class BlockerServiceTickTest {
         assertTrue(sentHome())
     }
 
+    /** Nothing looks in between, so the visit never ends early but can outlast a switch that was this quick. */
+    @Test fun `a switch to another app and back between two checks does not end a gentle visit`() {
+        val service = confirmedGentleBlock()
+        val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        assertTrue(BlockerService.openVisit(app, pause))
+        windowsOf(blocked)
+        tick(service)
+        windowsOf("example.other")
+        windowsOf(blocked)
+        sentHome()
+        tick(service)
+        assertFalse(sentHome() || covered())
+    }
+
     @Test fun `a fresh command cancels a gentle pause even for the same rule`() {
         val service = confirmedGentleBlock()
         val pause = requireNotNull(BlockerService.beginPause(app, blocked, true))
@@ -936,7 +987,7 @@ class BlockerServiceTickTest {
 
         tick(service)
 
-        assertFalse(sentHome())
+        assertFalse(sentHome() || covered())
         assertFalse(overlayShowing(service))
     }
 
@@ -957,7 +1008,7 @@ class BlockerServiceTickTest {
 
         tick(service)
 
-        assertFalse("blocking Settings would trap the user", sentHome())
+        assertFalse("blocking Settings would trap the user", sentHome() || covered())
         assertFalse(overlayShowing(service))
     }
 
@@ -970,6 +1021,31 @@ class BlockerServiceTickTest {
             usageEvents(launcher)
             tick(service)
             assertFalse(covered())
+        }
+    }
+
+    @Test fun `without accessibility a blocked app that is reopened at once gets the overlay at once`() {
+        val service = service()
+        disconnectAccessibility()
+        repeat(5) {
+            usageEvents(blocked)
+            tick(service)
+            assertTrue(overlayShowing(service))
+            usageEvents(launcher)
+            tick(service)
+            assertFalse(overlayShowing(service))
+        }
+    }
+
+    @Test fun `without accessibility a shared screen that is opened again at once is sent Home again at once`() {
+        val service = service()
+        disconnectAccessibility()
+        repeat(5) {
+            usageEvents("com.example.notes", blocked)
+            tick(service)
+            assertTrue("time ${it + 1}", sentHome())
+            usageEvents(launcher)
+            tick(service)
         }
     }
 
@@ -1097,6 +1173,6 @@ class BlockerServiceTickTest {
 
         tick(service)
 
-        assertFalse(sentHome())
+        assertFalse(sentHome() || covered())
     }
 }

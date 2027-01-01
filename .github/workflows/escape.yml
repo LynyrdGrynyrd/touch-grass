@@ -162,13 +162,18 @@ jobs:
           - {api: '34', group: dialogs, build: trace-c5-release}
           - {api: '36', group: dialogs, build: trace-c5-release}
           - {api: '37.0', group: dialogs, build: trace-c5-release}
+          # In what order the cover goes and a new app comes after a touch on something in the shade, and after a call is answered.
+          - {api: '26', group: shade, build: trace-c5-release}
+          - {api: '29', group: shade, build: trace-c5-release}
+          - {api: '31', group: shade, build: trace-c5-release}
+          - {api: '34', group: call, build: trace-c5-release, repeats: 10}
           - {api: '34', group: pip_on_leaving, build: trace-c5-release}
           - {api: '34', group: pip_on_leaving, build: trace-c5-pip-release}
           - {api: '34', group: pip_on_leaving, build: trace-c5-pip-2-release}
     env:
       BUILD: ${{ matrix.build || 'c5-release' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -187,7 +192,7 @@ jobs:
           for turn in 1 2; do
             python3 -B escape/run.py --serial emulator-5554 --apk "apks/$BUILD.apk" --build "$BUILD" \
               --commit "$(cat "apks/$BUILD.commit")" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
-              --repeats ${{ startsWith(matrix.group, 'dialogs ') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
+              --repeats ${{ matrix.repeats || startsWith(matrix.group, 'dialogs ') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
             python3 -B escape/faults.py "try/$turn" && exit 0
           done
           exit 1

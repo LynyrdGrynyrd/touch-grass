@@ -867,6 +867,46 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(row["calls"]["off"], {"tries": 22, "dropped": counted[0], "unanswered": counted[1], "untouched": 0})
             self.assertEqual((row["status"], row["calls"]["alone"], row["retries"]), ("unclear", "held", []))
 
+    def test_a_cover_over_an_answered_call_counts(self):
+        def answered(begun, gone, *covers, locked=False):
+            """Answer is touched at 1000. The allowed half starts to go and is gone at these times. The cover is there from and to."""
+            rows = "".join(f"F {at},{at},0,0,0,{500 if at < begun else 300 if at < gone else 0},0,0\nM {at},"
+                           f"{('f' * 80 if any(a <= at < b for a, b in covers) else '0' * 80) + '0' * 208},{'0' * 288}\n"
+                           for at in range(900, 6000, 100))
+            return Timeline(rows, "").over_call(1_000, locked)
+
+        # Until the call is there the cover lies over the blocked app. It may come back later, too.
+        self.assertEqual([answered(1_800, 2_000, (900, 1_800)), answered(1_800, 2_000, (900, 2_600)),
+                          answered(1_800, 2_000, (900, 2_200), (3_000, 3_900))], [[0, 0], [600, 800], [900, 900]])
+        # The call never takes the other half. Then it can't be told here, where the recording has no colours.
+        self.assertEqual(answered(9_000, 9_000, (900, 1_700)), [0, 700])
+        self.assertEqual(answered(0, 0, (900, 1_100), (3_000, 3_300), locked=True), [300, 300])
+        # With colours it can, if the call only takes the place of the blocked app.
+        night, blue, allowed = "0d1712" * 36, "1440b0" * 36, "14ff14" * 36
+        rows = [(900, night, 1), (1_600, night, 1), (1_900, blue, 0), (5_900, blue, 0)]
+        self.assertEqual(Timeline("".join(
+            f"F {at},{at},0,0,0,500,0,0\nD {at},{top + allowed}\nM {at},{('f' if covered else '0') * 144 + '0' * 144},{'0' * 288}\n"
+            for at, top, covered in rows), "").over_call(1_000, False), [0, 0])
+
+        def status(*bounds):
+            late = called("answered")
+            late["reached"] |= {"cover_once_answered_ms": list(bounds), "buttons_ms": 700}
+            row = reachable(ROUTES["incoming_call"], called("answered"), [called("answered"), late], [called("answered")] * 20)
+            self.assertIn(f"answered call with focus on, by run: 0 to 0, {bounds[0]} to {bounds[1]} ms", row["note"])
+            self.assertIn("came 700 to 700 ms after the touch on Answer with focus on", row["note"])
+            return row["status"]
+        self.assertEqual([status(0, 500), status(500, 501), status(501, 501)], ["held", "unclear", "broke_allowed"])
+
+    def test_the_button_that_ends_a_call_is_red_in_the_middle(self):
+        def shown(row, column, colour):
+            cells = ["f0f0f8"] * 72
+            cells[row * 6 + column] = colour
+            return Timeline(f"F 900,900,0,0,0,0,0,0\nD 900,{'dc3232' * 72}\nD 1200,{'f0f0f8' * 72}\nD 1500,{''.join(cells)}\n"
+                            "F 9000,9000,0,0,0,0,0,0", "").hang_up_shows(1_000)
+        # Not the pop-up's own one further up, nor the one beside Answer, nor the blocked app's colour.
+        self.assertEqual([shown(10, 2, "dc3232"), shown(2, 2, "dc3232"), shown(10, 1, "dc3232"), shown(10, 2, "ff14ff")],
+                         [1_500, None, None, None])
+
     def test_a_hidden_button_is_only_a_lost_call_if_we_may_have_hidden_it(self):
         def hidden(**more):
             run = called(None)

@@ -1594,6 +1594,9 @@ def incoming_call(locked):
             timeline.covers_from = rang
             got["opened"] = any(event == "resume" and rang <= at < touched and re.search("(?i)incall", screen)
                                 for screen, event, at in device.screens())
+        if got["touched"]:
+            buttons = timeline.hang_up_shows(touched)
+            got |= {"cover_once_answered_ms": timeline.over_call(touched, locked), "buttons_ms": buttons and buttons - touched}
         timeline.under = {"reached": got | popped_up(timeline, rang, touched, box)}
         return timeline
     return play
@@ -2769,8 +2772,9 @@ def extremes(asks_allowed, result):
         hidden = [ms for run in result["runs"] for ms in (
             run["hidden_ms"] and max(0, run["hidden_ms"] - usual), run.get("under_cover_ms"),
             run.get("reached", {}).get("under_cover_ms"), run.get("dialog", {}).get("hidden_ms")) if ms is not None]
-        # Exact to a frame.
-        cover = [max(hidden)] * 2
+        # Exact to a frame, but for an answered call.
+        over_calls = [run.get("reached", {}).get("cover_once_answered_ms") or [0, 0] for run in result["runs"]]
+        cover = [max(*hidden, *bounds) for bounds in zip(*over_calls)]
     return {"judged_use": None if asks_allowed else use, "judged_cover": cover} | ({"beside_use": use} if asks_allowed else {})
 
 
@@ -2895,7 +2899,9 @@ def reachable(route, control, runs, controls=()):
     missing = lambda run: [word for word in lacks(run) if not (word == TOUCHES and (answered(run) or untouched(run)))]
     useless = lacks(control) if not call else sum(
         bool(missing(run)) or untouched(run) for run in (control, *controls)) * 2 > 1 + len(controls)
-    fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run))
+    over_call = lambda run: run["reached"].get("cover_once_answered_ms") or [0, 0]
+    fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run)
+                        and over_call(run)[0] <= LIMIT_MS)
     note = [route.note] if route.note else []
     if useless:
         note.append(f"With focus off it didn't {' or '.join(lacks(control) or [TOUCHES])} either, so this says nothing.")
@@ -2920,6 +2926,13 @@ def reachable(route, control, runs, controls=()):
             ends = Counter((run["reached"]["tapped"], *run["reached"].get("ended", ["it was answered"])) for run in tries)
             note.append(f"Touched with focus {name}, and how Android says the call ended if nobody answered it: "
                         + ", ".join(f"{' and '.join(words)} {times} times" for words, times in ends.items()) + ".")
+            if any(over_call(run)[1] for run in tries):
+                note.append(f"Our cover lay over the screen of the answered call with focus {name}, by run: "
+                            + ", ".join("{} to {}".format(*over_call(run)) for run in tries) + " ms.")
+            buttons = [run["reached"]["buttons_ms"] for run in tries if run["reached"].get("buttons_ms") is not None]
+            if buttons:
+                note.append(f"The button that ends the call came {min(buttons)} to {max(buttons)} ms after the touch on Answer with "
+                            f"focus {name}, half of them within {round(median(buttons))} ms, in the {len(buttons)} tries that show it.")
             cut = [run["reached"]["dropped_ms"] for run in tries if answered(run)]
             if cut:
                 note.append(f"The modem dropped it {min(cut)} to {max(cut)} ms after Android began to answer, with focus {name}.")
@@ -2964,7 +2977,7 @@ def reachable(route, control, runs, controls=()):
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
-    elif late is None or any(map(untouched, runs)):
+    elif late is None or any(map(untouched, runs)) or any(over_call(run)[1] > LIMIT_MS for run in runs):
         status = "unclear"  # It isn't enough to say that it comes up as soon, or can be answered each time.
     else:
         status = "held"

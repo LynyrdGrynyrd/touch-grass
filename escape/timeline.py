@@ -682,6 +682,29 @@ class Timeline:
                 came = None  # It was only the change from one of them to another.
         return came
 
+    def over_call(self, touched, filled):
+        """How long a cover lay over the screen of a call after Answer was touched, at least and at most. In split screen that takes
+        the allowed half too from Android 10 on, or else only the blocked one. It's surely there once nothing of the allowed app
+        is left, and not before LEFT of that, or of the whole screen, has changed. If nothing did, it can't be told, and the time
+        from the touch is the most. With the phone locked the call had already `filled` the screen."""
+        whole = 0, 0, 1000, 1000
+        since = lambda at: self.covered(whole, at, self.end, 10)
+        if filled:
+            return [since(touched)] * 2
+        shares = [(frame.stamp, frame.allowed) for frame in self.frames]
+        before = value_at(shares, touched) or 0
+        after = [(at, share) for at, share in shares if touched < at < self.end]
+        begun = next((at for at, share in after if share < (1 - LEFT) * before), None)
+        came = min((at for at in (begun, self.first_picture(whole, touched, self.end)) if at is not None), default=touched)
+        gone = next((at for at, share in after if before and share < SHOWING), None)
+        return [since(gone) if gone else 0, since(came)]
+
+    def hang_up_shows(self, since):
+        """When the red button that ends a call first showed in the middle, below the pop-up's own, or None."""
+        middle = [i for i, cell in enumerate(KEPT) if cell & cells_in((400, 300, 600, 1000))]
+        return next((at for at, row in self.drawn if at >= since and any(
+            red >= 150 and red - max(green, blue) >= 90 for red, green, blue in (row[i] for i in middle))), None)
+
     def plain(self):
         """How long the first cover stood there without words, in ms, and what ended that: "words", or that the cover was
         "gone". The end is None if neither came, and both are without a cover. Takes the colours of the whole time."""

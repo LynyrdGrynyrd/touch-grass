@@ -328,8 +328,11 @@ Known limits:
 - **With an allow list, the floating windows of preinstalled apps stay open,** except
   those of apps in `SiteRules` such as Messenger. They can be an alarm, the assistant
   or a navigation control. Apps the person installed are covered.
-- **A blocked chat head stays usable over the phone app.** Once covered it can no
-  longer be dragged off the keypad or the answer button.
+- **A blocked app's floating window stays usable over the phone app,** from a chat head to a large
+  video player. Once covered it can no longer be dragged away or closed, and could keep someone from
+  the keypad or the answer button. An emergency call matters more than this gap.
+- **On Android 17 no HOME goes out during a conversation with an assistant.** Android has an audio mode
+  of its own for that, and every mode but the normal one counts as a call here. Covers stay up.
 - **Without accessibility, picture-in-picture is not seen.** Neither are websites,
   chat heads or the exact halves of a split screen.
 - **With an allow list, a site stays open when none of its apps is installed.** So

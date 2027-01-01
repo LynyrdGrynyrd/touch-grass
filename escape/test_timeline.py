@@ -152,6 +152,19 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(timeline.busy(2700), 0)
         self.assertEqual(timeline.busy(4100), 0)  # Not late enough.
 
+    def test_before_the_taps_are_on_only_the_screen_can_tell(self):
+        taps = "T 900,9,500,500\nX 1040 taps on\nT 1050,9,500,500\nT 1100,9,500,500\nT 1150,9,500,500"
+        result = run(0, 900, 900, 0, 0, extra=taps, log=f"{APP} touch 1060\n{APP} touch 1110").blocked(APP)
+        self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (60, 1167 - 1033))
+
+    def test_use_before_the_service_connects_is_told_apart(self):
+        timeline = run(0, 900, 900, 900, 0, 0, 900, 0, 0, extra="L 1000,0\nL 1120,1")
+        told = timeline.connecting(APP)
+        self.assertEqual((told["connected_ms"], told["before_connecting_ms"]), (120, 70))
+        self.assertEqual(told["after_connecting_ms"][0], 30)
+        self.assertEqual(timeline.start, 1000)
+        self.assertEqual(run(0, 900, extra="L 1000,0").connecting(APP), {"connected_ms": None})
+
     def test_an_allowed_app_has_to_keep_the_front(self):
         timeline = Timeline("X 0 mark\nX 9000 left", "allowed resume 1100\nallowed pause 2000\n"
                             "allowed resume 3100\nallowed pause 3200\n")

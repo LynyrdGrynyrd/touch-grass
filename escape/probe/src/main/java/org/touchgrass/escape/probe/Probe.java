@@ -31,6 +31,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -541,6 +542,7 @@ public final class Probe extends Instrumentation {
                     break;
                 }
                 case "close": close(rest); break;
+                case "connections": started("connections", () -> connections(rest)); break;
                 case "ask":
                     started("asker", () -> {
                         long asked = SystemClock.elapsedRealtime();
@@ -642,6 +644,19 @@ public final class Probe extends Instrumentation {
             }
             write("W " + at + ',' + area * 1000 / ((long) width * height));
             SystemClock.sleep(200);
+        }
+    }
+
+    /** Note when Android connects an app's accessibility service, and when it loses it. */
+    private void connections(String app) {
+        AccessibilityManager manager = getContext().getSystemService(AccessibilityManager.class);
+        Boolean before = null;
+        for (; SystemClock.elapsedRealtime() < end; SystemClock.sleep(50)) {
+            boolean now = false;
+            for (AccessibilityServiceInfo service : manager.getEnabledAccessibilityServiceList(
+                    AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) now |= service.getId().startsWith(app + "/");
+            if (before == null || now != before) write("L " + SystemClock.elapsedRealtime() + ',' + (now ? 1 : 0));
+            before = now;
         }
     }
 

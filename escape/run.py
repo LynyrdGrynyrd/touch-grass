@@ -34,6 +34,7 @@ POSTER = "org.touchgrass.escape.targets.Poster"
 # What tells why the blocker isn't blocking. The app's own files hold only what the rig put there.
 EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activity services {TG}",
             f"dumpsys activity exit-info {TG}", "dumpsys accessibility", "dumpsys window",
+            f"dumpsys alarm | grep -B 2 -A 6 -F {TG}",
             "settings get secure enabled_accessibility_services",
             *(f"su 0 cat /data/data/{TG}/{file}" for file in (
                 "files/guardian_debug.log", "shared_prefs/guardian_prefs.xml", "shared_prefs/boot_clock.xml"))]
@@ -50,6 +51,7 @@ TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing to
 # The taps go high up, because Android 8 may keep the allowed app in the top fifth of a split screen.
 LEAVE_MS = 8_000
 SERVICE = f"service {TG} ForegroundDetectorService"
+CONNECTIONS = f"connections {TG}"
 LEAVE = [SERVICE, "activities", "left", "taps off", "sh input keyevent HOME", f"sh am force-stop {BLOCKED}", "closed",
          # Up to Android 11 it would stay in its half of a split screen otherwise.
          f"sh am force-stop {ALLOWED}",
@@ -261,6 +263,19 @@ class Device:
 
         self.wait("the home screen", home, timeout=300, every=3)
         self.system = self.sh("pidof system_server")
+
+    def life(self, processes):
+        """What Android's log says about Touch Grass's process, as (uptime in ms, text): its starts and ends, what
+        it was started for, and frames it drew late."""
+        said = self.sh("logcat -d -b main -b system -b events -v threadtime -v uptime | grep -E '"
+                       f"(Start proc|Killing|ANR in|Scheduling restart|am_(anr|crash|kill|proc_died|create_service|"
+                       f"schedule_service_restart|process_|service_crashed|foreground_service_start)).*{TG}"
+                       "|Choreographer: Skipped|Davey!'", check=False)
+        lines = [line.split(None, 3) for line in said.splitlines()]
+        ours = {*processes, *re.findall(rf"Start proc (\d+):{re.escape(TG)}", said)}
+        return [(round(float(at) * 1000), text) for at, process, _, text in
+                (line for line in lines if len(line) == 4 and re.fullmatch(r"[\d.]+", line[0]))
+                if TG in text or process in ours]
 
     def check_system(self, name):
         """Notice Android's own core restarting, and keep what it says about the reason."""
@@ -544,7 +559,7 @@ def overlay_modal(first):
         if first:
             rig.device.sh(show)
             rig.app.load(session(rig.allow, active=rig.focused))
-        timeline = rig.device.probe(name, 19_000, [
+        timeline = rig.device.probe(name, 25_000, [
             "taps off", "wait 500", *([] if first else [f"sh {show}"]), "wait 1500", "taps on", "mark", under,
             "wait 5000", OPEN, "wait 10000", f"sh am force-stop {OTHER}"], taps="50,67")
         opened, closed = timeline.step(OPEN), timeline.step(f"sh am force-stop {OTHER}")
@@ -869,8 +884,13 @@ def restart(rig, name):
         raise RigError("The clock changed during the restart")
     if now + left - wall < 20_000:
         raise RigError("The restart took nearly all of the session")
-    return until_end(rig, name, up + now + left - wall, ["wait 500", "mark", "loop", *opens(2)],
-                     keep_log=True)
+    timeline = until_end(rig, name, up + now + left - wall, [CONNECTIONS, "wait 500", "mark", "loop", *opens(2)],
+                         keep_log=True)
+    life = device.life(timeline.processes)
+    timeline.under = timeline.connecting(BLOCKED) | {
+        "life": life, "service_at_ms": next((at for at, text in life if "am_create_service" in text
+                                             and "ForegroundDetectorService" in text), None)}
+    return timeline
 
 
 def update(rig, name):
@@ -892,13 +912,27 @@ def killed_twice(rig, name):
     crash, reopen = f"sh am crash {TG}", [OPEN, "seen 3000", "gone 500"]
     # The rest is for a first recovery that takes long. With focus off nothing blocks, so no crash comes.
     timeline = rig.device.probe(name, 215_000 if rig.focused else 20_000, [
-        "wait 500", "mark", *reopen, OPEN, crash, *reopen * 3, OPEN, crash, "loop", *reopen])
+        CONNECTIONS, "wait 500", "mark", *reopen, OPEN, crash, *reopen * 3, OPEN, crash, "loop", *reopen])
     crashes = [at for at, step in timeline.steps if step == crash]
     if len(crashes) == 2:
         timeline.end = min(timeline.end, crashes[1] + 90_000)
-    timeline.under = {"after_crash_ms": [timeline.longest_use(BLOCKED, start, end)
-                                         for start, end in zip(crashes, [*crashes[1:], timeline.end])]}
+    life = rig.device.life(timeline.processes)
+    spans = list(zip(crashes, [*crashes[1:], timeline.last]))
+    timeline.under = {"after_crash_ms": [timeline.longest_use(BLOCKED, start, min(end, timeline.end))
+                                         for start, end in spans],
+                      "back": [came_back(timeline, life, *span) for span in spans], "life": life}
     return timeline
+
+
+def came_back(timeline, life, start, end):
+    """When each service was back after a crash, in ms, and what Android started the process for."""
+    def first(*words):
+        return next(((at - start, text) for at, text in life
+                     if start < at < end and all(word in text for word in words)), (None, None))
+    _, started = first("Start proc")
+    return {"started_ms": first("Start proc")[0], "started_for": started and started.split(" for ", 1)[1],
+            "blocker_ms": first("am_create_service", "BlockerService")[0],
+            "accessibility_ms": next((at - start for at, on in timeline.connections if on and start < at < end), None)}
 
 
 def attempt(work):
@@ -1212,6 +1246,17 @@ def verdict(route, control, runs):
     if "after_crash_ms" in control:
         notes.append("Longest use after each crash, by run: " + ", ".join(
             " and ".join(f"{ms} ms" for ms in run["after_crash_ms"]) for run in runs) + ".")
+        for n, run in enumerate(runs, 1):
+            notes += [f"Run {n}, crash {crash}: process back after {back['started_ms']} ms for {back['started_for']}, "
+                      f"BlockerService after {back['blocker_ms']} ms, accessibility after {back['accessibility_ms']} ms."
+                      for crash, back in enumerate(run["back"], 1)]
+    if "connected_ms" in control:
+        for n, run in enumerate(runs, 1):
+            notes.append(f"Run {n}: accessibility never connected." if run["connected_ms"] is None else
+                         f"Run {n}: accessibility connected {run['connected_ms']} ms after timing began, with "
+                         f"{run['before_connecting_ms']} ms of use before and "
+                         f"{' to '.join(map(str, run['after_connecting_ms']))} ms after. "
+                         f"Its service started {run['service_at_ms']} ms after the phone did.")
     if not route.steady and not all(all(run["service"]) for run in runs):
         notes.append("The accessibility service was off in at least one run.")
     unopened = [str(n) for n, run in enumerate(runs, 1) if not run["opened"]]

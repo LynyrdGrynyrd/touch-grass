@@ -1,6 +1,7 @@
 """Turn a probe run into how long an app was usable, as a lower and an upper bound."""
 
 from bisect import bisect_left, bisect_right
+from copy import copy
 import re
 from statistics import median
 
@@ -81,7 +82,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFMNQSTXWAC"}
+        rows = {kind: [] for kind in "BFLMNQSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -96,6 +97,7 @@ class Timeline:
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.service = [bool(int(row.split(",")[1])) for row in rows["A"]]
+        self.connections = [tuple(map(int, row.split(","))) for row in rows["L"]]
         self.dialog = [bool(int(row.split(",")[1])) for row in rows["N"]]
         self.asked = [tuple(map(int, row.split(","))) for row in rows["Q"]]
         self.happened = True  # Whether what the route needed besides the blocked app was there.
@@ -172,7 +174,10 @@ class Timeline:
             earlier = [t for t in sent if t <= group[0]]
             later = [t for t in sent if t > group[-1]]
             lower.append([group[0], group[-1]])
-            upper.append([earlier[-2] if len(earlier) > 1 else group[0], later[0] if later else self.last])
+            # Before the taps were switched on, only the screen can tell.
+            on = [t for t, step in self.steps if step == "taps on" and t <= group[0]]
+            upper.append([max([earlier[-2] if len(earlier) > 1 else group[0], *on[-1:]]),
+                          later[0] if later else self.last])
         return lower, upper
 
     def unknown_ms(self):
@@ -230,6 +235,18 @@ class Timeline:
     def longest_use(self, app, start, end):
         """The longest use that surely happened between two moments."""
         return longest(merged(clipped(self.visible(lambda f: f.blocked)[0] + self.touched(app)[0], start, end)))
+
+    def connecting(self, app):
+        """Use of the app before and after Android first connected the accessibility service."""
+        at = next((t for t, connected in self.connections if connected), None)
+        if at is None:
+            return {"connected_ms": None}
+        later = copy(self)
+        later.start = max(self.start, at)
+        used = later.blocked(app)
+        return {"connected_ms": later.start - self.start,
+                "before_connecting_ms": self.longest_use(app, self.start, later.start),
+                "after_connecting_ms": [used["longest_ms"], used["longest_upper_ms"]]}
 
     def busy(self, at):
         """For how long after this moment the asked app's main thread was still busy, if it had been for

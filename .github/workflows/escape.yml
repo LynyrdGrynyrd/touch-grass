@@ -72,6 +72,8 @@ jobs:
           both = ["old-release", "c4-release"]
           # First the routes in which c was worse than old, to see whether that is fixed.
           add(["c4-release"], ["recents_live"], everywhere, 4)
+          # Run 53088046149 has no result for permission_dialog, through a fault of the rig.
+          add(both, ["obscured dialogs"], everywhere)
           # What gives people on Android 8 to 10 their covers back after an update. It's a yes or no, so the trace may tell.
           add(["c4-release", "trace-c4-release"], ["after_update after_update_restart"], ["26", "29"])
           add(["c4-release"], ["update"], ["31", "34", "36", "37.0"])
@@ -106,7 +108,7 @@ jobs:
           # How soon Android shows a cover that was kept ready.
           add(["trace-c4-release"], ["phone_dialogs"], ["29", "31"])
           # phone_dialogs changes the phone app for good, so it comes last.
-          add(both, ["split_taken_over phone_dialogs", "obscured dialogs", "sound", "killed busy_blocked"], everywhere)
+          add(both, ["split_taken_over phone_dialogs", "sound", "killed busy_blocked"], everywhere)
           # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.
           add(both, ["busy_allowed"], everywhere)
           add(both, ["dialer_after_home"], everywhere, 20)

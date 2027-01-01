@@ -302,6 +302,13 @@ class TimelineTest(unittest.TestCase):
         android_12 = hexes(*["000000"] * 4, "270127", "710571", *["303030"] * 8, "222222", "0e0e0e", "050505", "010101", "000000",
                            "000000")
         self.assertEqual([lasts(*frames)[0] for frames in (android_14, android_12)], [0, 0])
+        # On Android 12 the cover can go while that grey fades to the black dialer, which has its keys by then.
+        keys, cells = [(220, 220, 220), (8, 175, 77)], lambda *greys: [[(grey,) * 3] * 70 + keys for grey in greys]
+        dialer = [over(0.9, grey), over(0.5, grey), *cells(8, 8, 7, 6, 5, 4, 0, 0)]
+        self.assertEqual(lasts(*dialer, more="O 313131\n")[0], 100)
+        self.assertEqual(lasts(*dialer)[1], lasts(*dialer, more="O 313131\n")[1])
+        # Nor does a white one that fades in from the grey.
+        self.assertEqual(lasts(*cells(0x3F, 0x5E, 0x7F, 0xBE, 0xFF, 0xFF))[0], 0)
         # That is the proof. Without it the cover might have been over something else, so it counts as before.
         for more in "", "O 393939\n":
             self.assertGreater(lasts(*android_14, more=more)[0], 400)

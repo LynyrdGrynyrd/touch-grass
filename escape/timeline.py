@@ -132,10 +132,16 @@ def remains(now, then):
     return min(mixed, *((255 - a) / (255 - night) for a, night in zip(now, NIGHT)))
 
 
+def fades(now, before, then):
+    """Whether this is a pure grey on the way from one colour to another. Every mix with a cover is greener than that."""
+    return len(set(now)) == 1 and all(min(a, b) <= n <= max(a, b) for n, a, b in zip(now, before, then))
+
+
 def remains_if(now, then, others):
     """The same with what rules a cover out. Nothing under one can be darker than black, so a black screen has nothing left of it.
-    Nor has one of the other colours, which also filled the screen with focus off. Android shows one while an app starts."""
-    if any(alike([now], [other]) for other in others):
+    Nor has one of the other colours, which also filled the screen with focus off. Android shows one while an app starts. Nor has
+    a grey between one of them and what comes in the end, which is how a dialer fades in."""
+    if any(alike([now], [other]) or fades(now, other, then) for other in others):
         return 0
     return min(remains(now, then), *(a / night for a, night in zip(now, NIGHT)))
 

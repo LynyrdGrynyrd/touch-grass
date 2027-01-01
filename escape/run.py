@@ -1466,6 +1466,19 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
     return play
 
 
+def dropped(said):
+    """How long after Android began to answer the last call the modem ended it, by the phone's own log, or None if it never began."""
+    began = ended = None
+    for at, text in re.findall(r"^ *(\d+\.\d+) (.*)$", said, re.M):
+        if "update phone state, old=IDLE new=RINGING" in text:
+            began = ended = None
+        elif "answerCall: Beginning" in text:
+            began = float(at)
+        elif began and not ended and "missed/rejected call" in text:
+            ended = float(at)
+    return ended and round((ended - began) * 1000)
+
+
 def answer_button(pixels, width, height):
     """The same in a picture with four bytes a pixel, red first."""
     step = max(1, width // 90)
@@ -1567,6 +1580,7 @@ def incoming_call(locked):
                 said = device.sh("logcat -d -b all -v epoch | grep -iE 'telecom|telephony|incall|gsm|callmanager'", check=False)
                 (device.out / f"{name}-call.log").write_text(said)
                 got["ended"] = re.findall(r"DisconnectCause \[ Code: \((\w+)\)", said)[-1:]
+                got["dropped_ms"] = dropped(said)
         finally:
             device.hang_up()
             device.home()
@@ -2876,6 +2890,10 @@ def reachable(route, control, runs, controls=()):
             counts = Counter((run["reached"]["tapped"], *run["reached"].get("ended", ["it was answered"])) for run in tries)
             note.append(f"Touched with focus {name}, and how Android says the call ended if nobody answered it: "
                         + ", ".join(f"{' and '.join(words)} {count} times" for words, count in counts.items()) + ".")
+            cut = [run["reached"]["dropped_ms"] for run in tries if run["reached"].get("dropped_ms") is not None]
+            if cut:
+                note.append(f"Android had already begun to answer {len(cut)} of these calls when the modem ended them, "
+                            f"{min(cut)} to {max(cut)} ms later.")
     if "screen" in control["reached"]:
         note.append("The button for emergencies opened, with focus off and then by run: " + ", ".join(
             f"{run['reached']['screen']} (in front: {run['reached']['package']})" for run in [control, *runs]) + ".")

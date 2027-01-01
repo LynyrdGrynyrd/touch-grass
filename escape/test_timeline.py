@@ -13,7 +13,7 @@ from unittest.mock import patch
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
-                 answer_button, astray, button, changed, film, may_read_windows, nothing_there, phone, pictures, popped_up,
+                 answer_button, astray, button, changed, dropped, film, may_read_windows, nothing_there, phone, pictures, popped_up,
                  reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar,
                  WORDS_MS)
 from sites import LONG_PAGE, Sites
@@ -811,6 +811,17 @@ class TimelineTest(unittest.TestCase):
     def test_digits_are_counted_where_the_field_has_no_known_name(self):
         nodes = lambda text: [Node("0", (0, 0, 9, 9), True, "", said, "") for said in (text, "5", "JKL", "Call 5 people")]
         self.assertEqual([typed(nodes(text)) for text in ("", "5", "55")], [1, 2, 3])
+
+    def test_the_log_tells_a_call_the_modem_dropped_from_one_nobody_answered(self):
+        ring, answer, end = ("   {}  1279  1279 D GsmCdmaCallTracker: [0] update phone state, old=IDLE new=RINGING",
+                             "   {}   684   703 I Telecom : CallSequencingController: answerCall: Beginning call sequencing transaction",
+                             "   {}  1279  1279 D GsmCdmaCallTracker: [0] missed/rejected call, conn.cause=0")
+        log = lambda *lines: "\n".join(line.format(at) for line, at in lines)
+        first = (ring, "100.000"), (answer, "103.400"), (end, "103.428")
+        self.assertEqual(dropped(log(*first)), 28)
+        # What an earlier call did says nothing about the last one.
+        self.assertIsNone(dropped(log(*first, (ring, "140.000"), (end, "147.000"))))
+        self.assertIsNone(dropped(log(*first, (ring, "140.000"), (answer, "143.000"))))
 
     def test_a_call_may_be_lost_as_often_as_with_focus_off(self):
         def judge(lost, usual, tries=20, cover=0):

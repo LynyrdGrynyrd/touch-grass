@@ -72,6 +72,8 @@ jobs:
           add(["c5-release"], ["dialer_after_block inside_left_over killed_then_over"], ["34"])
           add(["c5-release"], ["recents_live inside_left_over"], ["36"])
           add(["c5-release"], ["call"], ["37.0"])
+          # Whether these images start here, and whether the rig reads their picture right.
+          add(["c5-release"], ["reopen dialer"], ["37.2", "35"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END

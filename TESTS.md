@@ -364,6 +364,9 @@ grows they can be a little apart until the next reading. A web app installed by 
 like the app whose site it shows, but not sent Home, because usage events name the browser.
 Below a system dialog its cover goes after 200 ms for the same reason.
 
+Android dates usage events with a clock of its own, which can be up to two seconds ahead of the phone's. So they are
+read up to two seconds ahead too. On the Android 8 emulator a blocked app was otherwise found 1.5 seconds late.
+
 Without accessibility, `BlockerService` reads usage events every 200 ms and covers
 the whole screen, or goes Home when an allowed app shares it. With accessibility on but no
 window list, usage events must have been quiet for a second before HOME.

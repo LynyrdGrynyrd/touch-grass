@@ -32,6 +32,7 @@ class ForegroundAppDetector(private val context: Context) {
     private val resumed = LinkedHashMap<String, Resumed>()
     private var readUntil = 0L
     private var newestEvent = 0L
+    private var changedAt = 0L
     private var clockOffset = 0L
     private var mostRecent: String? = null
 
@@ -55,7 +56,7 @@ class ForegroundAppDetector(private val context: Context) {
     }
 
     /** For how long no app has come or gone, as of the last look at the events. */
-    fun quietFor(): Long = System.currentTimeMillis() - newestEvent
+    fun quietFor(): Long = System.currentTimeMillis() - changedAt
 
     private fun readNewEvents(launchers: Set<String>) {
         val now = System.currentTimeMillis()
@@ -69,8 +70,9 @@ class ForegroundAppDetector(private val context: Context) {
             mostRecent = null
         }
         try {
+            // Android stamps events with a clock of its own, which it only corrects once it is off by more than this.
             val events = usageStatsManager.queryEvents(
-                if (startOver) now - FIRST_READ_MS else readUntil - OVERLAP_MS, now
+                if (startOver) now - FIRST_READ_MS else readUntil - CLOCK_STEP_MS - OVERLAP_MS, now + CLOCK_STEP_MS
             )
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
@@ -89,6 +91,7 @@ class ForegroundAppDetector(private val context: Context) {
                 }
                 if (event.timeStamp > newestEvent) {
                     newestEvent = event.timeStamp
+                    changedAt = minOf(now, event.timeStamp)
                     mostRecent = null
                 }
             }
@@ -112,7 +115,7 @@ class ForegroundAppDetector(private val context: Context) {
         const val TAG = "FG_DETECTOR"
         const val FIRST_READ_MS = 60L * 60 * 1000
         /** Events are stamped a moment before they can be read. Reading one twice changes nothing. */
-        const val OVERLAP_MS = 2_000L
+        const val OVERLAP_MS = 1_000L
         const val CLOCK_STEP_MS = 2_000L
         const val USAGE_STATS_LOOKBACK_MS = 5L * 60 * 1000
     }

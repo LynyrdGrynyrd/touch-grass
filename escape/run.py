@@ -1793,6 +1793,14 @@ def may_read_windows(device):
             "traced_reading": last(r"may-read-windows=(\d+)", device.sh("logcat -d -v raw -s TGEscape:I", check=False))}
 
 
+def killed(rig):
+    """Android ends Touch Grass's process, as it does for memory. That isn't a force stop."""
+    process = rig.device.sh(f"pidof {TG}")
+    rig.device.sh(f"su 0 kill -9 {process}")
+    rig.device.wait("Touch Grass's old process to end", lambda: rig.device.sh(f"pidof {TG}", check=False) != process)
+    time.sleep(10)
+
+
 def switched(rig):
     """Someone turns the accessibility service off and on again."""
     rig.app.connect()
@@ -1981,6 +1989,7 @@ ROUTES = {
                           note="Touch Grass is crashed on purpose, and again once it blocks again. "
                                "Timed until 90 s after the second crash."),
     "update": Route(update(), own_state=True, steady=False, note=UPDATED),
+    "update_killed": Route(update(killed), own_state=True, steady=False, note=UPDATED + " Its process was ended first."),
     "update_switched": Route(update(switched), own_state=True, steady=False,
                              note=UPDATED + " The accessibility service was turned off and on first."),
     "update_restarted": Route(update(restarted), own_state=True, steady=False,
@@ -2021,7 +2030,7 @@ GROUPS = {
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
-    "after_update": ["update", "update_switched"],
+    "after_update": ["update", "update_killed", "update_switched"],
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
 }

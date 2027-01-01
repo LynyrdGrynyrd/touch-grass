@@ -1,4 +1,4 @@
-Commit f623356e6fea2862acdff79021aba1f673464480
+Commit 78a71c2ee283d28f9e4c6373356d815949ac641d
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt b/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
 index 97a24a1..3ed3793 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/data/AppStateRepository.kt
@@ -1121,7 +1121,7 @@ index 9b6b236..474ef62 100644
              }
              page.reading = false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index e8702d9..fd4e6a9 100644
+index e8702d9..2ea7cc2 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -1,17 +1,21 @@
@@ -1177,7 +1177,7 @@ index e8702d9..fd4e6a9 100644
      /** Remembers the last HOME, whoever sent it. */
      val home = ForceCloseEnforcer(service)
      private val pages = WebPages(service, scope, requestCheck, watchContent, readAddress, ::stopNodeEvents)
-@@ -92,6 +104,23 @@ internal class WindowEnforcer(
+@@ -92,6 +104,26 @@ internal class WindowEnforcer(
      /** Since when the list has had no app, though one could be seen. */
      private var noAppSince: Long? = null
  
@@ -1191,6 +1191,9 @@ index e8702d9..fd4e6a9 100644
 +        /** Apps that were just opening when these went out of the list, maybe beside them. */
 +        val joining = HashSet<String>()
 +
++        /** These apps are where they were. */
++        fun hasAll(shown: List<ScreenWindow>) = shown.all { app -> listed.any { it.id == app.id && it.area == app.area } }
++
 +        /** Android can list an app for a moment after another one has come over it. */
 +        fun inView() = apps.filter { app -> listed.first { it.id == app.id }.run { isInView(listed) } }.map { it.id }
 +    }
@@ -1201,7 +1204,7 @@ index e8702d9..fd4e6a9 100644
      /** A blocked app that was covered in place because it shared the screen with an allowed one. */
      private class Shared(val size: Long) {
          /** Once it is alone, the allowed app has until then to come back. */
-@@ -117,11 +146,92 @@ internal class WindowEnforcer(
+@@ -117,11 +149,92 @@ internal class WindowEnforcer(
      }
      private val outOfFocus = HashMap<Int, OutOfFocus>()
  
@@ -1296,7 +1299,7 @@ index e8702d9..fd4e6a9 100644
      /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
      private var maybeCall: Call? = null
      private var clearedForPhoneApp: Long? = null
-@@ -132,29 +242,46 @@ internal class WindowEnforcer(
+@@ -132,29 +245,46 @@ internal class WindowEnforcer(
      fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
          val owner = pages.ownerOf(app, activity, known = owners[window])
          owners[window] = owner
@@ -1347,7 +1350,7 @@ index e8702d9..fd4e6a9 100644
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
-@@ -162,8 +289,11 @@ internal class WindowEnforcer(
+@@ -162,8 +292,11 @@ internal class WindowEnforcer(
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
          }
@@ -1360,7 +1363,7 @@ index e8702d9..fd4e6a9 100644
      }
  
      fun contentChanged(window: Int) = pages.contentChanged(window)
-@@ -184,46 +314,88 @@ internal class WindowEnforcer(
+@@ -184,46 +317,95 @@ internal class WindowEnforcer(
      ): Look? {
          // Android may have a newer list than the one it has told us about.
          if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
@@ -1390,12 +1393,19 @@ index e8702d9..fd4e6a9 100644
 +        moves.look(inList, now)
 +        val noApp = inList.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
 +        val hidden = noApp && WindowPlanner.isHidden(inList, screen, exempt)
++        // While the notification shade closes it still takes every touch. Android then lists no app but the one that has
++        // the focus again, not the other half of a split screen or the divider.
++        val filled = inList.filter { it.kind == ScreenWindow.Kind.SYSTEM && it.display == ScreenWindow.MAIN_DISPLAY }
++            .flatMap { it.area }.fold(listOf(screen)) { left, box -> left.flatMap { it - box } }.isEmpty()
 +        val couldBeSeen = noApp && !locked && !hidden
 +        noAppSince = if (couldBeSeen) noAppSince ?: now else noAppSince?.takeIf { hidden }
 +        val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
 +        opened.values.removeAll { now - it >= CALL_WAIT_MS }
 +        opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
-+        if (!noApp) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
++        val leftOut = filled && !noApp && !locked && lastApps?.let { last ->
++            !last.moved && last.screen == screen && last.hasAll(inList.filter { it.kind == ScreenWindow.Kind.APP && it.display == ScreenWindow.MAIN_DISPLAY })
++        } == true
++        if (!noApp && !leftOut) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
 +        else lastApps?.let { last ->
 +            fun isBlocked(app: String) = app != visiting(null) &&
 +                BlockDecider.blocks(rule, pages.appBehind(app, rule, exempt), exempt)
@@ -1413,7 +1423,7 @@ index e8702d9..fd4e6a9 100644
 +        // some of Android's dialogs, and above all of them up to Android 9.
 +        val coverBelow = (hidden && onTop?.app != null || takesAllTouches && onTop?.id == errorDialog &&
 +            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && canCoverBelowSystem()
-+        val below = lastApps?.takeIf { (takesAllTouches || coverBelow) && !it.moved }?.windows.orEmpty()
++        val below = lastApps?.takeIf { (takesAllTouches || coverBelow || leftOut) && !it.moved }?.windows.orEmpty()
 +            .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
 +        val listed = shown + below
 +        val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })
@@ -1471,7 +1481,7 @@ index e8702d9..fd4e6a9 100644
          findNames(listed, apps + hiding, now)
          val newest = nameless.values.maxOfOrNull { it.since }?.let { now - it }
  
-@@ -233,8 +405,10 @@ internal class WindowEnforcer(
+@@ -233,11 +415,13 @@ internal class WindowEnforcer(
          val inView = apps.filter { it.id !in left }
          val visit = visiting(if (unclear) null
              else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
@@ -1483,8 +1493,12 @@ index e8702d9..fd4e6a9 100644
 +        fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else fullPlan(stay)
          var plan = plan()
          val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
-         shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
-@@ -245,23 +419,21 @@ internal class WindowEnforcer(
+-        shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }
++        shared.values.forEach { it.until = if (filled) Long.MAX_VALUE else minOf(it.until, now + SHARED_WAIT_MS) }
+         shared.values.removeAll { it.until <= now }
+         fun sizeOf(window: Int) = windows.first { it.id == window }.area.sumOf { it.size }
+         // While the allowed app moves to the front, Android can leave it out for a moment, and give the focus to
+@@ -245,23 +429,21 @@ internal class WindowEnforcer(
          val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
          if (waiting != null) plan = plan(stuck + shared.keys)
          else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
@@ -1515,7 +1529,7 @@ index e8702d9..fd4e6a9 100644
                  stuck += it.window
                  leaving = null
                  home.forget()
-@@ -269,21 +441,69 @@ internal class WindowEnforcer(
+@@ -269,21 +451,69 @@ internal class WindowEnforcer(
              }
          }
  
@@ -1589,7 +1603,7 @@ index e8702d9..fd4e6a9 100644
              CLOSE_WAIT_MS.takeIf { closing.values.any { it.tries < MAX_CLOSE_TRIES } },
              noAppSince?.let {
                  if (!askUsage) it + NO_APP_WAIT_MS - now else if (inFront == null) 0L else NO_APP_WAIT_MS
-@@ -296,32 +516,126 @@ internal class WindowEnforcer(
+@@ -296,32 +526,126 @@ internal class WindowEnforcer(
              otherApp = otherApp,
              nextLook = waits.min(),
              noApp = noApp && unlisted == null,
@@ -1726,7 +1740,7 @@ index e8702d9..fd4e6a9 100644
      }
  
      fun close() {
-@@ -445,28 +759,51 @@ internal class WindowEnforcer(
+@@ -445,28 +769,51 @@ internal class WindowEnforcer(
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
      }
  

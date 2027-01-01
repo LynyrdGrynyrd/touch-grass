@@ -349,10 +349,10 @@ index 474ef62..fb677fc 100644
                  // Without an address on the screen, or while one is typed, the page is still the last one.
                  if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index a51a27d..e2c96be 100644
+index bdbceef..eb80408 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -208,6 +208,7 @@ internal class WindowEnforcer(
+@@ -211,6 +211,7 @@ internal class WindowEnforcer(
              val known = playing ?: return
              val now = SystemClock.elapsedRealtime()
              playing = configs.associateWith { known[it] ?: now }
@@ -360,7 +360,7 @@ index a51a27d..e2c96be 100644
              val check = now + SOUND_START_MS
              quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
                  it.again = check
-@@ -253,6 +254,7 @@ internal class WindowEnforcer(
+@@ -256,6 +257,7 @@ internal class WindowEnforcer(
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -368,7 +368,7 @@ index a51a27d..e2c96be 100644
              val now = SystemClock.elapsedRealtime()
              moves.opens(now)
              // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
-@@ -286,6 +288,7 @@ internal class WindowEnforcer(
+@@ -289,6 +291,7 @@ internal class WindowEnforcer(
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
@@ -376,7 +376,7 @@ index a51a27d..e2c96be 100644
          val now = SystemClock.elapsedRealtime()
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
-@@ -313,16 +316,22 @@ internal class WindowEnforcer(
+@@ -316,16 +319,22 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -399,7 +399,7 @@ index a51a27d..e2c96be 100644
          val now = SystemClock.elapsedRealtime()
          val screen = screen()
          val exempt = phone.launchers + phone.essential
-@@ -453,7 +462,23 @@ internal class WindowEnforcer(
+@@ -463,7 +472,23 @@ internal class WindowEnforcer(
              else plan.covers
          fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
              sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
@@ -423,7 +423,7 @@ index a51a27d..e2c96be 100644
          if (next.isNotEmpty()) warm = true
          // Not in this look: whoever started focus waits for it.
          if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
-@@ -480,6 +505,8 @@ internal class WindowEnforcer(
+@@ -490,6 +515,8 @@ internal class WindowEnforcer(
          val untilQuiet = untilQuiet(plan.home?.app, seen, now)
          // With the focus elsewhere, HOME has done its work, whatever the list says.
          val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
@@ -432,7 +432,7 @@ index a51a27d..e2c96be 100644
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
-@@ -569,7 +596,11 @@ internal class WindowEnforcer(
+@@ -579,7 +606,11 @@ internal class WindowEnforcer(
      }
  
      /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
@@ -445,7 +445,7 @@ index a51a27d..e2c96be 100644
  
      /** Since when each of them plays. */
      private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
-@@ -583,10 +614,14 @@ internal class WindowEnforcer(
+@@ -593,10 +624,14 @@ internal class WindowEnforcer(
              playing = activePlaybackConfigurations.associateWith { 0L }
          }
          if (nothingBlocked) {
@@ -461,7 +461,7 @@ index a51a27d..e2c96be 100644
          clearSince = null
      }
  
-@@ -613,6 +648,7 @@ internal class WindowEnforcer(
+@@ -623,6 +658,7 @@ internal class WindowEnforcer(
      /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
      private fun warmUp() {
          val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
@@ -469,7 +469,7 @@ index a51a27d..e2c96be 100644
          if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
          warm = true
          covers.warmUp()
-@@ -735,9 +771,11 @@ internal class WindowEnforcer(
+@@ -745,9 +781,11 @@ internal class WindowEnforcer(
              owner.askedAt = now
              owner.tries++
              val window = listed.first { it.id == id }
@@ -481,7 +481,7 @@ index a51a27d..e2c96be 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -754,7 +792,10 @@ internal class WindowEnforcer(
+@@ -764,7 +802,10 @@ internal class WindowEnforcer(
          if (waits) return
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {
@@ -493,7 +493,7 @@ index a51a27d..e2c96be 100644
              stopNodeEvents()
          }
      }
-@@ -816,5 +857,5 @@ internal class WindowEnforcer(
+@@ -826,5 +867,5 @@ internal class WindowEnforcer(
  }
  
  /** The top of a window's content, without the rest of it that Android would otherwise send along. */

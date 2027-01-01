@@ -328,7 +328,9 @@ internal class WindowEnforcer(
     private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
         // Without a cover the first one can't wait.
         if (!covered && home.tries == 0) return !service.isCallOn()
-        return quiet && inFront?.firstOrNull() == app && !service.isCallOn()
+        // Behind a cover only its sound still reaches the person.
+        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() &&
+            (!covered || service.getSystemService(AudioManager::class.java).isMusicActive)
     }
 
     /**

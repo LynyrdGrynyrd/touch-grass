@@ -99,6 +99,7 @@ class BlockerServiceTickTest {
 
     @Before fun setUp() {
         ShadowToast.reset()
+        shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
         // Otherwise every frame of the breeze moves the clock, however short the wait.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))

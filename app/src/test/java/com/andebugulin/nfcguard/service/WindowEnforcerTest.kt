@@ -74,6 +74,7 @@ class WindowEnforcerTest {
     private var checks = 0
 
     @Before fun setUp() {
+        playing(true)
         resetAppStateRepository()
         grantOverlayPermission()
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
@@ -115,6 +116,8 @@ class WindowEnforcerTest {
         service.get().getSystemService(WindowManager::class.java)).views.toList()
 
     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
+
+    private fun playing(sound: Boolean) = shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(sound)
 
     private fun homes() = shadowOf(service.get()).globalActionsPerformed
         .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
@@ -285,6 +288,25 @@ class WindowEnforcerTest {
         assertTrue(requireNotNull(look(*windows)).askUsage)
         look(*windows, inFront = listOf(social))
         assertEquals(2, homes())
+    }
+
+    @Test fun `behind a cover only an app that plays sound is sent Home`() {
+        opened(1, social)
+        val blocked = openWindow(1, screen, focused = true)
+        playing(false)
+        val seen = quiet(blocked)
+        assertFalse(seen.sentHome)
+        assertTrue(seen.applied)
+        repeat(20) {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            if (requireNotNull(look(blocked)).askUsage) look(blocked, inFront = listOf(social))
+        }
+        assertEquals(0, homes())
+        assertEquals(1, covers().size)
+        playing(true)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        assertTrue(requireNotNull(look(blocked)).askUsage)
+        assertTrue(requireNotNull(look(blocked, inFront = listOf(social))).sentHome)
     }
 
     @Test fun `a call screen, a ring or the emergency dialer cancels a HOME that is waiting`() {

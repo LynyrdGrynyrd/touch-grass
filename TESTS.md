@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 56 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 57 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
 | `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -240,7 +240,8 @@ HOME takes effect a moment after it is sent and closes whatever is in front by t
 be an allowed app opened just after the blocked one. So it waits under the cover for a quiet second:
 the blocked app is alone, no window but ours came, went or changed, no other app reported one,
 and no system window is there that was not there when the cover went up. Then usage events have to name
-the blocked app as the last one in front, and no phone may ring or be in a call. After a check that
+the blocked app as the last one in front, and no phone may ring or be in a call. Some sound has to be
+playing too, because behind a cover only that still reaches the person. After a check that
 fails, only a change or 5 seconds lead to the next one. Without that second the cover stays. After
 1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
 floats a window over the whole screen. Without usage access nothing is sent Home.

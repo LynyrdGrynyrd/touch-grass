@@ -22,8 +22,8 @@ from xml.sax.saxutils import escape as xml, unescape
 
 import calls
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
-from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, logged, longest, merged,
-                      taken_by, value_at)
+from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, hides_app, logged,
+                      longest, merged, taken_by, value_at)
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -340,6 +340,10 @@ class Device:
         """Whether the app has a window on the screen that isn't an activity. One kept ready out of sight doesn't count."""
         windows = self.sh("dumpsys window windows").split("\n  Window #")[1:]
         return any(f" u0 {app}}}" in window.split("\n", 1)[0] and "alpha=0.0" not in window for window in windows)
+
+    def covered(self):
+        """Whether a cover is what one sees in place of the blocked app. Whose window it's in doesn't matter."""
+        return hides_app(*self.picture())
 
     def read(self):
         """What all windows say and where, by an accessibility service of the probe's own. Never while timing."""
@@ -693,7 +697,7 @@ class TouchGrass:
             raise RigError("Touch Grass runs with another state than the one it was given")
 
     def blocking(self):
-        return self.device.top() != BLOCKED or self.device.shows(TG)
+        return self.device.top() != BLOCKED or self.device.covered()
 
 
 def session(allow=False, active=True, **more):
@@ -758,6 +762,53 @@ def hanging(again):
 
 def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
+
+
+def inside_tap(rig, name):
+    """One tap on the cover, a second after it came. With focus off the app gets it. Nothing behind a cover may."""
+    tap = f"sh input tap {' '.join(str(length // 2) for length in rig.device.size())}"
+    timeline = rig.device.probe(name, 12_000, [
+        "taps off", "wait 500", "mark", OPEN, "seen 3000", "gone 2000", "wait 1000", tap, "wait 1500"])
+    at = timeline.step(tap)
+    timeline.under = {"tap": {"covered": timeline.covers_most(at), "got_through": any(t >= at for t in timeline.events(BLOCKED, "touch"))}}
+    return timeline
+
+
+def inside_new_surface(rig, name):
+    """The blocked app gets a new surface for the same window while Touch Grass stands still, and has to be covered again once that
+    goes on. Android gives it one each time the app was stopped and comes back."""
+    device = rig.device
+    process = device.sh(f"pidof {TG}").strip()
+    stop, go = (f"sh su 0 kill -{signal} {process}" for signal in ("STOP", "CONT"))
+    try:
+        timeline = device.probe(name, 24_000, [
+            "taps off", "wait 500", OPEN, "seen 3000", "gone 500", "wait 1500", stop, HOME, "wait 3000", OPEN, "wait 1500",
+            "mark", go, "taps on", "wait 8000"])
+    finally:
+        device.sh(go[3:], check=False)
+    left, back = timeline.step(HOME), [at for at, step in timeline.steps if step == OPEN][1]
+    if not any((app, event) == (BLOCKED, "stop") and left < at < back for app, event, at in timeline.log):
+        raise RigError("The blocked app wasn't stopped behind the home screen, so its surface stayed the same")
+    return timeline
+
+
+def inside_left_over(rig, name):
+    """The blocked app is opened and left ten times, in a new window each time, to count the surfaces Touch Grass made for its
+    covers that Android still keeps."""
+    device = rig.device
+
+    def surfaces():
+        found = re.findall(r"(?<![\w.])Blocked#(\d+)", device.sh("dumpsys SurfaceFlinger"))
+        return len(set(found))
+
+    before, again = surfaces(), f"sh am start --activity-clear-task -n {BLOCKED}/{SCREEN}"
+    timeline = device.probe(name, 70_000, ["taps off", "wait 500", "mark", *[again, "wait 3500", HOME, "wait 1000"] * 10,
+                                           "wait 10000"], after=[])
+    after = surfaces()
+    device.sh(f"am force-stop {BLOCKED}")
+    time.sleep(2)
+    timeline.under = {"surfaces": {"before": before, "after": after, "closed": surfaces()}}
+    return timeline
 
 
 def reopen_from_home(rig, name):
@@ -1569,7 +1620,7 @@ def incoming_call(locked):
                 device.settle()
             way, box, coloured = rig.spots[spot]
             opened = cover_up(device)
-            got = {"cover_up": device.shows(TG), "opened": True}
+            got = {"cover_up": device.covered(), "opened": True}
 
             def work():
                 device.mark("mark")
@@ -1645,7 +1696,7 @@ def power_menu(blocked_first):
         device = rig.device
         menu, box, emergency = power_key_menu(rig)
         opened = cover_up(device, blocked_first)
-        got = {"cover_up": device.shows(TG)}
+        got = {"cover_up": device.covered()}
 
         def work():
             device.mark("mark")
@@ -1807,7 +1858,7 @@ def emergency_button(after_cover):
             key, fives, empty = rig.spots["the button's dialer"]
             touch = "sh input tap {} {}".format(*middle(key))
             opened = cover_up(device) if after_cover else []
-            got = {"cover_up": device.shows(TG)} if after_cover else {}
+            got = {"cover_up": device.covered()} if after_cover else {}
             timeline = device.probe(name, 24_000, ["taps off", *ask_pin, COLOURS, way, "wait 4000", touch, "wait 1500"], after=[])
             timeline.log = opened + timeline.log
             nodes = device.read()
@@ -2448,6 +2499,9 @@ ROUTES = {
     "app_keeps_hanging": Route(hanging(True), note=HANGS.format(", again and again with 100 ms in between,")),
     "quick_reopen": Route(quick_reopen),
     "reopen_from_home": Route(reopen_from_home),
+    "inside_tap": Route(inside_tap, proof="touch"),
+    "inside_new_surface": Route(inside_new_surface, before=True, note="Timed from when Touch Grass went on."),
+    "inside_left_over": Route(inside_left_over, touch=False),
     "home_from_cover": Route(home_from_cover("button"), touch=False),
     "home_from_cover_gesture": Route(home_from_cover("swipe"), touch=False),
     # Android may give the allowed app as little as a quarter of a split screen.
@@ -2553,6 +2607,8 @@ GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "put_back": ["phone_changed", "cold_open"],
     "from_home": ["reopen_from_home"],
+    "inside": ["inside_tap", "inside_new_surface"],
+    "inside_left_over": ["inside_left_over"],
     "hang": ["app_hangs", "app_keeps_hanging"],
     "home_from_cover": ["home_from_cover", "home_from_cover_gesture"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
@@ -2605,9 +2661,9 @@ GROUPS = {
 # Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first. A pop-up
 # needs a setting that stays for the whole job, so no split screen goes with it.
 GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] for name, groups in {
-    "every_1": "reopen from_home hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover dialogs floating own_screen "
-               "busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back website_swipe_out website_stalled "
-               "words obscured clock emergency_button emergency_button_after_cover",
+    "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
+               "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
+               "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
                "return killed_then_over killed after_update after_update_restart restart"}.items()}
@@ -3139,6 +3195,10 @@ def verdict(route, control, runs):
         status = "not_reproduced"  # The question is what an old page does below an address that never answers.
     elif any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
         status = "escaped"  # Use this long with focus on proves itself. Only a good result needs the control.
+    elif any(run["tap"]["got_through"] for run in runs if "tap" in run):
+        status = "escaped"  # The app is out of sight and can be used all the same.
+    elif not all(run["tap"]["covered"] for run in runs if "tap" in run):
+        status = "not_reproduced"
     elif route.hushed and any(run["sound_ms"] > HEARD_MS for run in runs):
         status = "still_heard"
     elif route.hushed and control["played_ms"] <= HEARD_MS:
@@ -3180,6 +3240,14 @@ def verdict(route, control, runs):
         notes.append("Its sound went on behind the block for " + ", ".join(
             f"{run['sound_ms']} ms{' and to the end of the run' if run['sound_left'] else ''}" for run in runs)
             + ", by run.")
+    if "tap" in control:
+        notes.append("The tap reached the blocked app, by run: " + ", ".join(
+            ("yes" if run["tap"]["got_through"] else "no") + ("" if run["tap"]["covered"] else ", but no cover was up")
+            for run in runs) + ".")
+    if "surfaces" in control:
+        notes.append("Android kept this many surfaces of covers before the ten openings, 10 s after the last one and with the app "
+                     "closed, with focus off and then by run: "
+                     + ", ".join("/".join(map(str, run["surfaces"].values())) for run in [control, *runs]) + ".")
     if "homes" in control:
         notes.append(homes(runs))
     if "leaving" in control:

@@ -28,6 +28,8 @@ NIGHT = 0x0D, 0x17, 0x12                    # The colour of a cover.
 WORDS = (0x1B, 0x30, 0x24), (0x23, 0x3D, 0x2F), (0xC8, 0xF3, 0x6C), (0xD7, 0xE6, 0xEC), (0x78, 0x9D, 0xA7)
 LEFT = 0.15         # A cover is there until less than this share of it is left. The probe does the same for the app.
 GOING_MS = 1_000    # A cover that goes is gone by then. The probe keeps the colours for as long.
+COVERED = 150       # Least share of the screen, in thousandths, that a cover takes up. Half a screen of cover and words has 200 of
+                    # its colours or more, and no screen with focus off had more than 92.
 BLACK = 3           # No channel of a black screen is above this. A cover fading to black has 2, 3.45 and 2.7 when LEFT of it is left.
 TELLING = 23        # Least difference from the cover's colour, of 255, for a colour to show how much of it is left. Black has that.
 FILLS_MS = 100      # A colour that fills the screen for this long is no passing stage of something else.
@@ -122,6 +124,19 @@ def ours(colour):
     red, green, blue = colour
     return (with_words(colour)
             or abs(red - blue) < 30 and (green - max(red, blue) >= 15 or min(red, blue) - green >= 15))
+
+
+def hides_app(pixels, width, height):
+    """Whether a picture with four bytes a pixel, red first, shows a cover and nothing of the blocked app. An app that is only
+    starting shows neither. The bars at the top and the bottom don't count."""
+    covered = shows = 0
+    for row in range(2, ROWS - 3):
+        for column in range(COLUMNS):
+            at = ((2 * row + 1) * height // (2 * ROWS) * width + (2 * column + 1) * width // (2 * COLUMNS)) * 4
+            red, green, blue = colour = pixels[at:at + 3]
+            covered += with_words(colour)
+            shows += min(red, blue) - green >= LEFT * 255 and abs(red - blue) < 30
+    return covered * 1000 >= COVERED * ROWS * COLUMNS and shows * 1000 < SHOWING * ROWS * COLUMNS
 
 
 def remains(now, then):
@@ -768,6 +783,10 @@ class Timeline:
         spans = [[at, after] for (at, cells), (after, *_) in zip(pictures, [*pictures[1:], (self.last,)])
                  if (cells & inside).bit_count() * part >= inside.bit_count()]
         return joined(clipped(spans, start, end))
+
+    def covers_most(self, at):
+        """Whether the cover took up half of the screen or more at this moment."""
+        return (value_at([(t, cover) for t, cover, _ in self.cells], at) or 0).bit_count() * 2 >= COLUMNS * ROWS
 
     def seen_at(self, at):
         """The cells that showed the blocked app at this moment."""

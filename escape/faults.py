@@ -23,6 +23,8 @@ def faults(result):
         # A button that Android itself hides only spoils the rows of calls.
         hidden = any(result["calls"][focus]["untouched"] for focus in ("on", "off")) if "calls" in result else False
         return [] if UNBLOCKED in result["note"] or hidden else [result["note"][-500:]]
+    if result["status"] == "not_offered":
+        return []  # Nothing to measure on this version, which is no fault of the rig.
     found, control = [], result["control"]
     if "reached" in control:
         # Here it counts whose HOME took the front away.

@@ -84,23 +84,24 @@ def memory(device):
         "TOTAL PSS": "TOTAL(?: PSS)?", "Java Heap": "Java Heap", "Native Heap": "Native Heap", "Graphics": "Graphics"}.items()}
 
 
-def while_up(device):
-    """Its memory while its cover or card is up, or None if neither was all the time."""
-    before, now = device.shows(TG), memory(device)
-    return now if before and device.shows(TG) else None
+def while_up(device, up):
+    """Its memory while its cover or card is up, or None if it wasn't all the time."""
+    before, now = up(), memory(device)
+    return now if before and up() else None
 
 
 def covering(device):
     """Memory with the card up, and with the cover on half of the screen, and processor time over 30 s of the latter."""
     device.start(BLOCKED)
     time.sleep(1.5)
-    card = while_up(device)
+    # The card covers nothing, so only its window tells that it's there.
+    card = while_up(device, lambda: device.shows(TG))
     time.sleep(3)
     device.start(ALLOWED)
     time.sleep(1.5)
     device.sh(device.move_to_half(BLOCKED, 0))
     time.sleep(4)
-    cost, cover = over(device, lambda: time.sleep(30)), while_up(device)
+    cost, cover = over(device, lambda: time.sleep(30)), while_up(device, device.covered)
     device.sh(f"am force-stop {BLOCKED}; am force-stop {ALLOWED}")
     device.home()
     return {"card_kb": card, "cover_kb": cover, "cover_30_s": cost}
@@ -117,7 +118,7 @@ def left_open(device, seconds, still):
     opened = device.clocks()[0]
     cost = over(device, work)
     homes = [round((at - opened) / 1000, 1) for at in device.homes() if at >= opened] if device.notes_home else None
-    return {"left_open": cost | {"home_s": homes, "covered_at_end": device.shows(TG), "in_front": device.top()}}
+    return {"left_open": cost | {"home_s": homes, "covered_at_end": device.covered(), "in_front": device.top()}}
 
 
 def lit(device, awake):
@@ -138,7 +139,7 @@ def lit(device, awake):
                 return {"off_s": [on, round(time.monotonic() - began, 1)], "looks": looks}
             on = round(time.monotonic() - began, 1)
             if on >= 10 * (len(looks) + 1):
-                looks.append({"s": on, "our_window": device.shows(TG), "in_front": device.top()})
+                looks.append({"s": on, "covered": device.covered(), "in_front": device.top()})
             time.sleep(1)
         return {"off_s": None, "looks": looks}
     finally:

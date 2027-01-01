@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import socket
 import ssl
+import struct
 import tempfile
 import time
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ from unittest.mock import patch
 import calls
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
+from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
                  popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS)
@@ -1032,6 +1033,33 @@ class TimelineTest(unittest.TestCase):
         self.assertIsNone(picture((20, 300, 80, 320, red), (100, 60, 160, 80, green)))
         self.assertIsNone(picture((20, 60, 80, 80, red), (100, 60, 160, 80, wallpaper)))
 
+    def test_the_picture_says_whether_the_app_in_front_is_blocked(self):
+        """Not a window of Touch Grass, since a build can cover the app inside the app's own window."""
+        rig, front = TouchGrass.__new__(TouchGrass), BLOCKED
+        rig.device = device = Device.__new__(Device)
+        device.top = lambda: front
+
+        def blocking(*parts):
+            """The colours of the screen from the top down, each with its height in hundredths."""
+            lines = b"".join(bytes((*color, 255)) * 72 * (high * 152 // 100) for color, high in parts).ljust(72 * 152 * 4, b"\0")
+            device.run = lambda *_, binary: struct.pack("<4I", 72, 152, 1, 0) + lines
+            return rig.blocking()
+
+        cover, panel, app, allowed = (13, 23, 18), (27, 48, 36), (255, 0, 255), (20, 255, 20)
+        # The trial on 37: the cover from top to bottom in its first try, the open app in its second.
+        self.assertTrue(blocking((cover, 100)))
+        self.assertFalse(blocking((app, 100)))
+        for start in (0, 0, 0), (48, 48, 48), (255, 255, 255):
+            self.assertFalse(blocking((start, 100)))
+        # Half a screen with the words, and the same with a strip of the app beside it, bright or so dark that one just sees it.
+        self.assertTrue(blocking((cover, 20), (panel, 30), (allowed, 50)))
+        self.assertFalse(blocking((cover, 20), (panel, 26), (app, 4), (allowed, 50)))
+        self.assertFalse(blocking((cover, 20), (panel, 26), ((45, 0, 45), 4), (allowed, 50)))
+        # Under the navigation bar nobody can use it.
+        self.assertTrue(blocking((cover, 95), (app, 5)))
+        front = ALLOWED
+        self.assertTrue(blocking((allowed, 100)))
+
     def test_the_last_thing_on_the_screen_may_lack_names(self):
         device = Device.__new__(Device)
         device.hidden_api, device.sh = "", lambda *_: "INSTRUMENTATION_RESULT: tg_result=ok"
@@ -1098,7 +1126,7 @@ class TimelineTest(unittest.TestCase):
     def test_an_app_left_open_is_timed_from_when_it_is_opened(self):
         now, started = [50_000], []
         device = SimpleNamespace(
-            clocks=lambda: (now[0], 0), notes_home=True, homes=lambda: [49_000, 50_400, 110_400], shows=lambda _: False, top=lambda: "home",
+            clocks=lambda: (now[0], 0), notes_home=True, homes=lambda: [49_000, 50_400, 110_400], covered=lambda: False, top=lambda: "home",
             start=lambda app, options: started.append(options) or now.__setitem__(0, now[0] + 500))
         with patch.object(cost, "time", SimpleNamespace(sleep=lambda s: now.__setitem__(0, now[0] + s * 1000))), \
                 patch.object(cost, "over", lambda device, work: work() or {"both_ms": now[0]}):
@@ -1110,7 +1138,7 @@ class TimelineTest(unittest.TestCase):
             now, said = [0], []
             device = SimpleNamespace(
                 sh=lambda command: said.append(command) or f"mWakefulness={'Awake' if now[0] < off_after else 'Asleep'}",
-                home=lambda: None, start=lambda *_: None, shows=lambda _: True, top=lambda: APP)
+                home=lambda: None, start=lambda *_: None, covered=lambda: True, top=lambda: APP)
             with patch.object(cost, "time", SimpleNamespace(
                     monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))):
                 result = cost.lit(device, True)
@@ -1212,6 +1240,50 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home), {"hidden_ms": 0, "taken": True, "app_below": True})
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
+
+    def test_a_touch_may_not_get_through_a_cover_out_of_which_nothing_shows(self):
+        cells = f"M 1200,{'f' * 288},{'0' * 288}"
+
+        def play(log, cells=cells):
+            def probe(name, ms, script, **more):
+                steps = ((6_000 if "input tap" in step else 1_000, step) for step in script)
+                return Timeline("\n".join(f"X {at} {step}" for at, step in steps) + f"\n{cells}\nF 9000,9000,1,0,0,0,0,0", log)
+            return ROUTES["inside_tap"].play(SimpleNamespace(device=SimpleNamespace(size=lambda: (720, 1520), probe=probe)), "n").under
+
+        def judge(**tap):
+            made = lambda *shares, **more: run(*shares).blocked(APP) | {
+                "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
+            return verdict(ROUTES["inside_tap"], made(*[900] * 100, tap={"covered": False, "got_through": True}), [made(0, 0, **tap)])["status"]
+
+        # A touch before ours was the script's own way in.
+        self.assertEqual(play(f"{BLOCKED} touch 5900"), {"tap": {"covered": True, "got_through": False}})
+        self.assertEqual(play(f"{BLOCKED} touch 6040"), {"tap": {"covered": True, "got_through": True}})
+        self.assertEqual(play("", cells=""), {"tap": {"covered": False, "got_through": False}})
+        self.assertEqual(judge(**play("")), "held")
+        self.assertEqual(judge(**play(f"{BLOCKED} touch 6040")), "escaped")
+        self.assertEqual(judge(**play("", cells="")), "not_reproduced")
+
+    def test_surfaces_of_covers_are_told_from_other_layers(self):
+        said = iter(["", "Layer (Blocked#71) hidden\n parent Blocked#71\n org.touchgrass.escape.blocked/x.Blocked#9\n Blocked#80", "Blocked#80"])
+        device = SimpleNamespace(sh=lambda command, **_: next(said) if "Flinger" in command else "", probe=lambda *_, **more: Timeline("", ""))
+        with patch("time.sleep"):
+            self.assertEqual(ROUTES["inside_left_over"].play(SimpleNamespace(device=device), "name").under["surfaces"],
+                             {"before": 0, "after": 2, "closed": 1})
+
+    def test_a_new_surface_takes_an_app_that_was_stopped_while_touch_grass_stood_still(self):
+        said = []
+
+        def play(stopped):
+            def probe(name, ms, script, **more):
+                return Timeline("\n".join(f"X {at} {step}" for at, step in enumerate(script, 1_000)), f"{BLOCKED} stop {stopped}")
+            device = SimpleNamespace(sh=lambda command, **_: said.append(command) or "77\n", probe=probe)
+            return ROUTES["inside_new_surface"].play(SimpleNamespace(device=device), "name")
+
+        # It opens in step 2, home is step 7, and it opens again in step 9. Timing starts when Touch Grass goes on.
+        self.assertEqual(play(1_008).start, 1_011)
+        self.assertEqual(said[-1], "su 0 kill -CONT 77")
+        with self.assertRaisesRegex(RigError, "wasn't stopped"):
+            play(1_010)
 
     def test_a_page_whose_address_bar_scrolls_away_is_longer_than_the_screen(self):
         self.assertIn('style="margin:0;height:500vh"', LONG_PAGE)
@@ -1359,6 +1431,8 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([found({"reached": {}}), found({"reached": {}}, notes_home=False)], [0, 1])
         self.assertEqual([found(None, "rig_error", "No crash dialog"), found(None, "not_measured", "No button"),
                           found(None, "rig_error", UNBLOCKED)], [1, 1, 0])
+        # Such a row has no control at all.
+        self.assertEqual(faults({"route": "turned", "image": "26", "status": "not_offered", "note": "No command for it"}), [])
         # No other job counts on the routes whose script is still unproven.
         failed = lambda route, image="29": {"route": route, "image": image, "status": "rig_error", "note": "No dialog"}
         self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36")]),

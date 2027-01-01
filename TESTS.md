@@ -246,7 +246,7 @@ sound still reaches the person. Android numbers the players without saying which
 So while something is blocked Android tells us each start and stop, and what had been playing for a second when the
 app came was there before. An app that comes back within a second counts as never gone. After a check that
 fails, a change or 5 seconds lead to the next one, or 200 ms after a player has started. If it can't be heard
-yet, we look again every second. Without that quiet second the cover stays. After
+yet, we look again every second until 5 seconds after its start. Without that quiet second the cover stays. After
 1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or other apps
 float windows over a quarter of the app or more. Without usage access nothing is sent Home.
 

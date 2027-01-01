@@ -444,6 +444,15 @@ class WindowEnforcerTest {
             playing(2)
             pass(3_000)
         })
+        assertFalse("music plays as its app is left, and for a moment the list has no app", homeAfter {
+            playing(2)
+            pass(3_000)
+            look(homeScreen)
+            look(openWindow(8, dialog, AccessibilityWindowInfo.TYPE_SYSTEM))
+            look(homeScreen)
+            pass(1_500)
+            look(homeScreen)
+        })
         assertFalse("nor does a look right before the next visit change that", homeAfter {
             look(blocked)
             look(homeScreen)
@@ -542,8 +551,12 @@ class WindowEnforcerTest {
         assertEquals("many short sounds don't put it off", 1, checks)
         pass(50)
         audio.setIsMusicActive(false)
-        next(1_000)
-        pass(1_000)
+        repeat(5) {
+            next(1_000)
+            pass(1_000)
+        }
+        next(5_000)
+        pass(5_000)
         audio.setIsMusicActive(true)
         assertTrue("it can be heard at last", requireNotNull(look(blocked)).askUsage)
         assertFalse(requireNotNull(look(blocked, inFront = listOf("messages", social))).sentHome)

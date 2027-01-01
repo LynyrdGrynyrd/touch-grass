@@ -408,8 +408,10 @@ internal class WindowEnforcer(
         // Usage events have the last word, so they are only worth asking if HOME waits for nothing else.
         val ask = inFront == null && sent == null &&
             leavable?.let { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront = listOf(it.app)) } == true
-        // After a check without HOME, only a change is worth another one soon, or a player that is not heard yet.
-        val again = if (sent != null || untilQuiet == 0L && newPlayer() && !newSound()) QUIET_MS else SAFETY_CHECK_MS
+        // After a check without HOME, only a change is worth another one soon, or a player that has just started and
+        // is not heard yet. Some never are, such as that of a video without sound.
+        val unheard = untilQuiet == 0L && newPlayers().any { now - it < UNHEARD_MS } && !newSound()
+        val again = if (sent != null || unheard) QUIET_MS else SAFETY_CHECK_MS
         if (untilQuiet == 0L && !ask) quiet?.again = now + again
         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
 
@@ -482,9 +484,10 @@ internal class WindowEnforcer(
     }
 
     /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
-    private fun newSound() = newPlayer() && service.getSystemService(AudioManager::class.java).isMusicActive
+    private fun newSound() = newPlayers().isNotEmpty() && service.getSystemService(AudioManager::class.java).isMusicActive
 
-    private fun newPlayer() = playing.orEmpty().any { (player, since) -> player.isMedia && since > ownSoundFrom }
+    /** Since when each of them plays. */
+    private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
 
     private val AudioPlaybackConfiguration.isMedia get() = audioAttributes.usage in MEDIA
 
@@ -682,6 +685,7 @@ internal class WindowEnforcer(
         private const val SOUND_LAG_MS = 1_000L
         /** A player reports its start before it can be heard. An app that opens with it is in the usage events by now. */
         private const val SOUND_START_MS = 200L
+        private const val UNHEARD_MS = 5_000L
         private val MEDIA = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
         private const val MAX_HOME_TRIES = 2
         /**

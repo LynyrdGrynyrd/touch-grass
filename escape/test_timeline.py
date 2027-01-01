@@ -5,7 +5,8 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import DIALER, EMERGENCY, HALVES, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
+from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, phone, reachable,
+                 telling, telltale, typed, unasked, verdict)
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -154,11 +155,34 @@ class TimelineTest(unittest.TestCase):
                        f"{APP} resume 900\n{APP} pip 3700\n{APP} unpip 3800")
         self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - 1, "pip": control.stays(APP)[2][1]}, "own", 600), 100)
 
-    def test_half_a_screen_is_bare_while_most_of_the_app_in_it_shows(self):
-        top, strip, nothing = "f" * 144 + "0" * 144, "0" * 132 + "f" * 12 + "0" * 144, "0" * 288
-        run = Timeline("X 0 mark\nX 9000 left\n" + "\n".join(f"M {at},{nothing},{cells}" for at, cells in (
-            (500, nothing), (1100, top), (1800, strip))), "")
-        self.assertEqual([run.bare(half, 1000, 5000) for half in HALVES], [700, 0])
+    def test_a_cover_stays_until_less_than_15_percent_of_it_is_left(self):
+        night, full, nothing = (0x0D, 0x17, 0x12), "f" * 288, "0" * 288
+
+        def cover(under, *left):
+            """A full cover at 1000 that begins to go at 1300, with this much of it left in each frame."""
+            rows = [f"K {1300 + n * 20}," + "".join(f"{round(a * share + b * (1 - share)):02x}" for a, b in zip(night, under)) * 72
+                    for n, share in enumerate(left)]
+            return Timeline(f"X 0 mark\nX 9000 left\nM 1000,{full},{nothing}\nM 1300,{nothing},{nothing}\n" + "\n".join(rows))
+
+        whole, fade = (0, 0, 1000, 1000), (0.86, 0.5, 0.16, 0.14, 0)
+        for under, *left, lasts in (((255, 255, 255), *fade, 360), ((255, 20, 255), *fade, 360), ((60, 40, 70), *fade, 360),
+                                    ((255, 255, 255), 0, 0, 300),  # It goes at once.
+                                    ((18, 18, 18), *fade, 300)):  # Nobody can tell a nearly clear one from a screen this dark.
+            run = cover(under, *left)
+            self.assertEqual(run.covered(whole, 0, 9000), lasts, under)
+            self.assertEqual(run.hidden(APP, {}, "own"), lasts)
+            self.assertEqual(run.cells[-1][1:], (0, 0))
+        # Something bright that isn't there in the end is no rest of a cover.
+        bright = Timeline(f"M 1000,{full},{nothing}\nM 1300,{nothing},{nothing}\nT 1400,9,500,500\n"
+                          f"K 1300,{'ff14ff' * 72}\nK 1320,{'3c2846' * 72}")
+        self.assertEqual(bright.covered(whole, 0, 9000), 300)
+
+    def test_what_is_darkened_or_faded_counts_and_is_kept_apart(self):
+        frames = [f"F {at},{at},1,{share},{at // 100 % 12 * 4},0,0,{share},{share},{clear}" for at, share, clear in (
+            (1000, 0, 0), (1100, 900, 0), (1200, 900, 900), (1300, 900, 900), (1400, 900, 0), (1500, 0, 0), (1600, 0, 0))]
+        result = Timeline("X 1000 mark\n" + "\n".join(frames)).blocked(APP)
+        self.assertEqual([result[key] for key in ("longest_ms", "longest_upper_ms", "clear_ms", "clear_upper_ms")],
+                         [300, 434, 100, 234])
 
     def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
         half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288
@@ -183,6 +207,14 @@ class TimelineTest(unittest.TestCase):
         # Opened again from its card.
         self.assertEqual(states("X 1600 recents button\nX 2000 tapat 50 55", f"{APP} resume 1300\n{APP} resume 2100")[-1],
                          (2100, "whole"))
+
+    def test_a_window_can_get_the_full_screen(self):
+        corner, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "0" * 288
+        log = f"{APP} resume 1000\n{APP} windowed 1000\n"
+        control = Timeline(f"X 9000 left\nM 1100,{nothing},{corner}", log)
+        for more, hides in ("", 2000), (f"{APP} unwindowed 2400", 0), (f"{APP} pause 2300\n{APP} unwindowed 2400", 2000):
+            run = Timeline(f"X 4500 left\nM 1100,{corner},{nothing}\nM 2500,{'f' * 288},{nothing}", log + more)
+            self.assertEqual(run.hidden(APP, control.places(APP), "own"), hides)
 
     def test_a_cover_has_to_shrink_with_picture_in_picture(self):
         small, screen, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "f" * 288, "0" * 288
@@ -316,6 +348,76 @@ class TimelineTest(unittest.TestCase):
         # A menu without such a button can't be touched.
         self.assertEqual(judge(touched=None), "held")
 
+    def test_only_the_lock_screens_button_counts(self):
+        def judge(control, *runs):
+            run = lambda by_button, opened=True: {"hidden_ms": 0, "reached": {
+                "opened": opened, "stayed": True, "touched": opened, "under_cover_ms": 0, "by_button": by_button}}
+            return reachable(ROUTES["emergency_button"], run(*control), [run(*tried) for tried in runs])["status"]
+
+        self.assertEqual(judge([True], [True], [True]), "held")
+        # It was touched and did nothing. One such try is enough, whatever the others say.
+        self.assertEqual(judge([True], [True], [True, False], [False, False]), "broke_allowed")
+        # Something else was touched, or something else opened the dialer.
+        self.assertEqual(judge([True], [True], [False, False]), "not_measured")
+        self.assertEqual(judge([True], [True], [False]), "not_measured")
+        self.assertEqual(judge([False], [True]), "not_measured")
+
+    def test_the_log_tells_who_opened_the_emergency_dialer(self):
+        device = Device.__new__(Device)
+        device.clocks = lambda: (5_000, 1_000_000)
+        line = ("  {}  683  1444 I ActivityTaskManager: START u0 {{act=x.DIAL_EMERGENCY cmp=x/.y}} with LAUNCH_MULTIPLE "
+                "from uid {} (z) result code=0")
+
+        def opened(*starts):
+            device.sh = lambda command, **_: "UID\n10185\n" if command.startswith("ps") else "\n".join(
+                line.format(f"{(at + 995_000) / 1000:.3f}", uid) for at, uid in starts)
+            return device.opened_by_button(3_000)
+
+        self.assertIs(opened((3_100, 10185), (3_200, 10137)), True)
+        self.assertIs(opened((3_100, 2000)), False)
+        # One from before the touch says nothing.
+        self.assertIsNone(opened((1_000, 10185)))
+
+    def test_a_digit_changes_the_picture_and_a_cursor_does_not(self):
+        picture = lambda wide: (b"\x10\x10\x10\xff" * wide + b"\xf0\xf0\xf0\xff" * (720 - wide)) * 64
+        self.assertTrue(changed(picture(0), picture(8)))
+        self.assertFalse(changed(picture(0), picture(4)))
+        self.assertFalse(changed(None, picture(8)))
+
+    def test_digits_are_counted_where_the_field_has_no_known_name(self):
+        nodes = lambda text: [Node("0", (0, 0, 9, 9), True, "", said, "") for said in (text, "5", "JKL", "Call 5 people")]
+        self.assertEqual([typed(nodes(text)) for text in ("", "5", "55")], [1, 2, 3])
+
+    def test_a_call_may_be_lost_as_often_as_with_focus_off(self):
+        def judge(lost, usual, tries=20, cover=0):
+            run = lambda fine, cover: {"hidden_ms": 0, "reached": {
+                "opened": True, "stayed": True, "touched": fine, "under_cover_ms": cover, "tapped": "Answer"}
+                | ({} if fine else {"ended": ["MISSED"]})}
+            made = [[run(n >= count, hides) for n in range(tries)] for count, hides in ((lost, cover), (usual, 0))]
+            return reachable(ROUTES["incoming_call_locked"], made[1][0], made[0], made[1][1:])
+
+        self.assertEqual([judge(*lost)["status"] for lost in ((0, 0), (2, 2), (3, 2), (0, 11))],
+                         ["held", "held", "broke_allowed", "not_measured"])
+        self.assertEqual(judge(0, 0, cover=501)["status"], "broke_allowed")
+        self.assertIn("lost in 3 of 20 tries with focus on, and in 2 of 20 with focus off", judge(3, 2)["note"])
+        self.assertIn("Answer and MISSED 3 times, Answer and it was answered 17 times", judge(3, 2)["note"])
+
+    def test_the_answer_button_is_green_beside_a_red_one(self):
+        def picture(*patches):
+            pixels = bytearray(b"\x20\x20\x20\xff" * 180 * 400)
+            for left, top, right, bottom, color in patches:
+                for y in range(top, bottom):
+                    pixels[(y * 180 + left) * 4:(y * 180 + right) * 4] = bytes((*color, 255)) * (right - left)
+            return answer_button(bytes(pixels), 180, 400)
+
+        red, green, wallpaper = (220, 50, 50), (20, 130, 60), (0, 255, 0)
+        x, y = picture((20, 60, 80, 80, red), (100, 60, 160, 80, green))
+        self.assertTrue(125 <= x <= 135 and 65 <= y <= 75, (x, y))
+        # Neither alone, nor far apart, nor in an app's green.
+        self.assertIsNone(picture((100, 60, 160, 80, green)))
+        self.assertIsNone(picture((20, 300, 80, 320, red), (100, 60, 160, 80, green)))
+        self.assertIsNone(picture((20, 60, 80, 80, red), (100, 60, 160, 80, wallpaper)))
+
     def test_the_last_thing_on_the_screen_may_lack_names(self):
         device = Device.__new__(Device)
         device.hidden_api, device.sh = "", lambda *_: "INSTRUMENTATION_RESULT: tg_result=ok"
@@ -400,6 +502,35 @@ class TimelineTest(unittest.TestCase):
 
         self.assertEqual(judge(*[900] * 20, opened=False), "escaped")
         self.assertEqual(judge(0, 0), "not_reproduced")
+
+    def test_going_home_has_to_leave_a_cover(self):
+        tried = lambda cover, *ms: {"left": True, "cover_goes_ms": cover, "app_ms": ms}
+        made = lambda *leaving: run(*[900] * 100).blocked(APP) | {
+            "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+            "service": [True], "leaving": list(leaving), "homes": 0, "traces": {"home": 0, "app": 1000, "app_shows": 1000}}
+        judge = lambda *runs: verdict(ROUTES["home_from_cover"], made(tried(None, 3000, 3000)) | {"longest_ms": 4000}, [
+            made(*leaving) for leaving in runs])["status"]
+        self.assertEqual(judge([tried(50, 0, 400)], [tried(None, 0, 400), tried(50, 0, 400)]), "held")
+        self.assertEqual(judge([tried(50, 0, 400)], [tried(None, 0, 400)]), "not_reproduced")
+        self.assertEqual(judge([tried(50, 501, 600)], [tried(None, 0, 400)]), "escaped")
+
+    def test_a_row_tells_what_only_fading_tips(self):
+        made = lambda **more: run(*[900] * 100).blocked(APP) | {
+            "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
+        for clear, tipped in ((400, 450), True), ((400, 550), False):
+            row = verdict(ROUTES["cold_open"], made(), [made(**dict(zip(
+                ("longest_ms", "longest_upper_ms", "clear_ms", "clear_upper_ms"), (450, 550, *clear))))])
+            self.assertEqual((row["status"], row["tipped_by_fading"]), ("unclear", tipped))
+
+    def test_a_call_also_shows_what_it_leaves_of_the_blocked_app(self):
+        rig = Rig(None, None, "new", False, {"build": "new"})
+        made = lambda use: run(*[900] * 100).blocked(APP) | {
+            "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 10, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+            "service": [True], "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 30, "tapped": "Answer"}}
+        rows = rig.results("incoming_call", made(5000), [made(0), made(800)])
+        self.assertEqual([(row["route"], row["status"], row["judged_use"], row["judged_cover"]) for row in rows],
+                         [("incoming_call", "held", None, [30, 30]), ("incoming_call_behind", "escaped", [800, 800], None)])
+        self.assertEqual(rows[0]["beside_use"], [800, 800])
 
     def test_something_is_ready_when_the_screen_stands_still(self):
         timeline = run(0, 0, 0, extra="F 1700,1700,1,0,-1,0,0,0\nF 1900,1900,1,0,-1,0,0,0\nF 2300,2300,1,0,-1,0,0,0")

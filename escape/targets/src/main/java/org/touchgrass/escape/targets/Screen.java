@@ -17,6 +17,8 @@ public class Screen extends Activity {
     /** Enter picture-in-picture on leaving. */
     private boolean pip;
     private boolean left;
+    /** Android may start the screen anew when its window gets another size. */
+    private static boolean windowed;
     /** Ends the sound of an app that plays only while it is open. */
     private Runnable silence = () -> {};
 
@@ -89,13 +91,19 @@ public class Screen extends Activity {
     protected void onResume() {
         super.onResume();
         log("resume");
-        if (isInMultiWindowMode()) log("windowed");
+        size(isInMultiWindowMode());
+    }
+
+    private void size(boolean window) {
+        if (window) log("windowed");
+        else if (windowed) log("unwindowed");
+        windowed = window;
     }
 
     @Override
     public void onMultiWindowModeChanged(boolean entered, Configuration configuration) {
         super.onMultiWindowModeChanged(entered, configuration);
-        if (entered) log("windowed");
+        size(entered);
     }
 
     @Override

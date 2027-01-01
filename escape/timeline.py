@@ -22,6 +22,12 @@ COLUMNS, ROWS = 24, 48                      # The grid of cells the probe looks 
 SCREEN = (1 << COLUMNS * ROWS) - 1          # A bit for every cell.
 FIRST = sum(1 << COLUMNS * row for row in range(ROWS)) << COLUMNS - 1   # The first column of every row.
 LAST = FIRST >> COLUMNS - 1
+NIGHT = 0x0D, 0x17, 0x12                    # The colour of a cover.
+LEFT = 0.15         # A cover is there until less than this share of it is left. The probe does the same for the app.
+GOING_MS = 1_000    # A cover that goes is gone by then. The probe keeps the colours for as long.
+TELLING = 25        # Least difference from the cover's colour, of 255, for a cell to show how much of it is left.
+# The cells whose colours the probe keeps when a cover goes.
+KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
 
 
 def merged(spans):
@@ -66,6 +72,14 @@ def value_at(changes, at):
     return changes[index - 1][1] if index else None
 
 
+def remains(now, then):
+    """How much of a cover still lies over a cell, from its colour and the one it has in the end."""
+    way = [b - a for a, b in zip(NIGHT, then)]
+    mixed = sum((b - a) * by for a, b, by in zip(now, then, way)) / sum(by * by for by in way)
+    # Nothing under a cover can be brighter than white, whatever it is.
+    return min(mixed, *((255 - a) / (255 - night) for a, night in zip(now, NIGHT)))
+
+
 def taken_by(homes, asked, left):
     """Which HOME since the blocked app opened took the front from something asked for later: the first, a later one
     or none. See left_front for the last argument."""
@@ -80,11 +94,12 @@ def logged(log):
 
 
 class Frame:
-    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip, faint=0):
+    def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip, faint=0, clear=None):
         self.stamp, self.arrival, self.run = stamp, arrival, run
         self.blocked, self.phase, self.allowed, self.other = blocked, phase, allowed, other
         self.strip = strip  # The blocked app's share with what shows behind the navigation bar.
         self.faint = faint  # How much has at least a trace of its colour. Recordings from before have none.
+        self.clear = blocked if clear is None else clear  # Its share without what is darkened or faded by half.
 
     @property
     def complete(self):
@@ -100,7 +115,7 @@ class Timeline:
     """
 
     def __init__(self, text, log=""):
-        rows = {kind: [] for kind in "BFLMNPQSTXWAC"}
+        rows = {kind: [] for kind in "BFKLMNPQSTXWAC"}
         for line in text.splitlines():
             if line[1:2] == " " and line[0] in rows:
                 rows[line[0]].append(line[2:])
@@ -110,6 +125,9 @@ class Timeline:
         above = SCREEN >> COLUMNS * (ROWS - bar) << COLUMNS * (ROWS - bar)
         self.cells = [(int(at), int(cover, 16) & above, int(blocked, 16) & above)
                       for at, cover, blocked in (row.split(",") for row in rows["M"])]
+        self.solid = self.cells  # Only the cover's own colour, without what is left of it while it fades.
+        self.cells = self._fading([(int(at), [bytes.fromhex(colours[i:i + 6]) for i in range(0, len(colours), 6)])
+                                   for at, colours in (row.split(",") for row in rows["K"])])
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
@@ -162,6 +180,26 @@ class Timeline:
             lower.append([self.frames[first].stamp, max(self.end, seen_until) if stays else seen_until])
             upper.append([before, self._after(last) + STAMP_MS])
         return lower, upper
+
+    def _fading(self, colours):
+        """The cells again, with the cover still where it was until less than LEFT of it is left there."""
+        cells, kept = list(self.solid), []
+        for (_, before, _), (at, cover, _) in zip(self.solid, self.solid[1:]):
+            lost = before & ~cover
+            back = next((t for t, later, _ in self.solid if t > at and later & lost), at + GOING_MS)
+            going = [(t, row) for t, row in colours if at <= t < min(back, at + GOING_MS)]
+            if not going:
+                continue
+            then = going[-1][1]
+            tell = [i for i, cell in enumerate(KEPT) if cell & lost
+                    and max(abs(a - night) for a, night in zip(then[i], NIGHT)) >= TELLING]
+            gone = next((t for t, row in going if not tell or median(remains(row[i], then[i]) for i in tell) < LEFT), at)
+            if gone > at:
+                kept.append((at, gone, lost))
+        for at, gone, lost in kept:
+            cells.append((gone, *value_at([(t, (cover, blocked)) for t, cover, blocked in self.solid], gone)))
+        return sorted({t: (t, cover | reduce(or_, (lost for at, gone, lost in kept if at <= t < gone), 0), blocked)
+                       for t, cover, blocked in cells}.values())
 
     def _moving(self, group):
         """Split a group of frames around stretches in which the app's own counter stands still."""
@@ -218,12 +256,13 @@ class Timeline:
     def clock_lag(self):
         """Median time from the counter the app drew to the stamp of its frame. Checks the two clocks agree."""
         lags = [(f.stamp - f.phase // 4 * 100) % 1200 for f in self.frames
-                if f.blocked >= 500 and f.phase >= 0 and f.phase % 4 == 0]
+                if f.clear >= 500 and f.phase >= 0 and f.phase % 4 == 0]
         return round(median(lags)) if lags else None
 
     def blocked(self, app):
         """Usable: showing, or taking touches."""
-        seen, strip, touched = self.visible(lambda f: f.blocked), self.visible(lambda f: f.strip), self.touched(app)
+        seen, strip, clear = (self.visible(share) for share in (lambda f: f.blocked, lambda f: f.strip, lambda f: f.clear))
+        touched = self.touched(app)
         shown, taken = (merged(clipped(spans, self.start, self.end)) for spans in (seen[0], touched[0]))
         lower = merged(shown + taken)
         top = max(lower, key=lambda span: span[1] - span[0], default=[0, 0])
@@ -236,7 +275,10 @@ class Timeline:
         compared, missed = self.checks()
         return {
             "longest_ms": longest(lower), "longest_upper_ms": max(longest(upper), self.unknown_ms()),
-            # The same with what shows behind the navigation bar, where nobody can use it.
+            # The same without what is darkened or faded by half.
+            "clear_ms": longest(merged(clipped(clear[0] + touched[0], self.start, self.end))),
+            "clear_upper_ms": longest(merged(clipped(clear[1] + touched[1], self.start, self.end))),
+            # And with what shows behind the navigation bar, where nobody can use it.
             "strip_ms": longest(with_strip[0]), "strip_upper_ms": max(longest(with_strip[1]), self.unknown_ms()),
             "total_ms": sum(b - a for a, b in lower), "total_upper_ms": sum(b - a for a, b in upper),
             "window_ms": self.end - self.start,
@@ -280,13 +322,13 @@ class Timeline:
         return next((t for a, e, t in self.log if (a, e) == (app, "pause") and came[-1] < t < end), None) if came else 0
 
     def states(self, app):
-        """When the app went on or off the screen, by its own log: whole, as a card in Recents, in
-        picture-in-picture or None.
+        """When the app went on or off the screen, by its own log: whole, full for a window that got the full screen, as a
+        card in Recents, in picture-in-picture or None.
 
         Its window is up before it can log anything, so it counts from the step that opened it."""
         opening = [t for t, step in self.steps if step.startswith(("sh am ", "tapat", "tapicon"))]
         recents = [t for t, step in self.steps if step.startswith("recents")]
-        now, changes = None, []
+        now, last, changes = None, None, []
         for t, event in sorted([(t, e) for a, e, t in self.log if a == app] + [(t, "recents") for t in recents],
                                key=lambda change: change[0]):
             opened, pressed = (max((at for at in times if at <= t), default=0) for times in (opening, recents))
@@ -295,15 +337,18 @@ class Timeline:
                     continue
                 now = "card"
             # On Android 8 an app shows in its half of the screen a second before it resumes.
-            elif event in ("resume", "float") or event == "unpip" and now or event == "windowed" and not now:
+            elif event in ("resume", "float") or event == "unpip" and now or event == "windowed" and now in (None, "full"):
                 if not now:
                     changes.append((max([opened or t] + [at for at, _ in changes[-1:]]), "whole"))
                 # Recents opened while the app was still starting.
                 now, t = ("card", pressed if not now else t) if pressed > opened else ("whole", t)
             elif event == "pip":
                 now = "pip"
+            elif event == "unwindowed" and now == "whole" and last != "pause":
+                now = "full"
             elif event == "stop":
                 now = None
+            last = event if event in ("resume", "pause") else last
             changes.append((t, now))
         return changes
 
@@ -321,7 +366,7 @@ class Timeline:
         """Where the app sat in each state: the cells it filled for at least half of the time it showed.
 
         Picture-in-picture sits higher over the home screen than over an app, so each place it rested in counts."""
-        places, stays = {}, self.stays(app)
+        places, stays = {"full": SCREEN}, self.stays(app)
         events = {event for name, event, _ in self.log if name == app}
         for state in ("whole", "card", "pip"):
             if state == "whole" and "resume" in events and events.isdisjoint(("windowed", "float")):
@@ -438,8 +483,8 @@ class Timeline:
         tries = []
         for at in began:
             until = min([then for then in opened if then > at] + [self.end])
-            before = (value_at([(t, cover) for t, cover, _ in self.cells], at) or 0).bit_count()
-            later = [(t, cover.bit_count()) for t, cover, _ in self.cells if at < t < until]
+            before = (value_at([(t, cover) for t, cover, _ in self.solid], at) or 0).bit_count()
+            later = [(t, cover.bit_count()) for t, cover, _ in self.solid if at < t < until]
             # Words that come onto a cover take cells out of its colour too, but then the app doesn't show.
             goes, gone = (next((t for t, left in later if left * 10 < before * tenths), None) for tenths in (9, 1))
             since = goes or at
@@ -475,10 +520,10 @@ class Timeline:
         return next((max(frame.stamp, at) for index, frame in enumerate(self.frames)
                      if self._after(index) - max(frame.stamp, at) >= STILL_MS), None)
 
-    def covers(self, box, start, end, part=2):
+    def covers(self, box, start, end, part=2, but=0):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
-        for 3 and so on."""
-        return self._fills([(at, cover) for at, cover, _ in self.cells], box, start, end, part)
+        for 3 and so on. Some cells can be left out."""
+        return self._fills([(at, cover & ~but) for at, cover, _ in self.cells], box, start, end, part)
 
     def _fills(self, pictures, box, start, end, part):
         left, top, right, bottom = box
@@ -488,9 +533,9 @@ class Timeline:
                  if (cells & inside).bit_count() * part >= inside.bit_count()]
         return joined(clipped(spans, start, end))
 
-    def bare(self, box, start, end):
-        """The longest stretch in which the blocked app itself could be seen in at least half of a box."""
-        return longest(self._fills([(at, blocked) for at, _, blocked in self.cells], box, start, end, 2))
+    def seen_at(self, at):
+        """The cells that showed the blocked app at this moment."""
+        return value_at([(t, blocked) for t, _, blocked in self.cells], at) or 0
 
     def covered(self, *stretch):
         return longest(self.covers(*stretch))

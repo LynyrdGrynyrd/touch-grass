@@ -84,6 +84,8 @@ def main():
     dialogs = [title for group in files for title in group[0]["dialogs_closed"]]
     print(f"\nA dialog about a hanging or crashed app was open before the first start {len(dialogs)} times in "
           f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
+    tipped = [f"{r['route']} on {r['image']}, build {r['build']}" for r in results if r.get("tipped_by_fading")]
+    print(f"\nRows over the limit only because a darkened or faded app or cover counts too: {', '.join(tipped) or 'none'}.")
     for result in results:
         for retry in result["retries"]:
             shown = (f"It shows a cover for {retry['cover_seen_ms']} ms, "
@@ -94,7 +96,7 @@ def main():
         if result["android_restarts"]:
             print(f"\nAndroid's core restarted {result['android_restarts']} times during {result['build']} "
                   f"{result['route']} and its group on {result['image']}.")
-        if {"lost_to", "after_crash_ms", "connected_ms", "reached", "homes"} & result.get("control", {}).keys():
+        if {"lost_to", "after_crash_ms", "connected_ms", "reached", "homes", "behind_ms", "recents"} & result.get("control", {}).keys():
             print(f"\n{result['route']} on {result['image']}, build {result['build']}: {result['note']}")
         if not result["runs"]:
             print(f"\n{result['route']} on {result['image']}: `{result['note'][-300:]}`")

@@ -20,7 +20,8 @@ import traceback
 from xml.sax.saxutils import escape as xml, unescape
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
-from timeline import COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by, value_at
+from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by,
+                      value_at)
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -784,9 +785,54 @@ def in_a_popup(device):
     return f"sh am start {'--stack 2' if device.api <= 27 else '--windowingMode 5'} -n {BLOCKED}/{SCREEN}"
 
 
+def black_cells(pixels, width, height):
+    """The cells of the probe's grid in which every pixel is as dark as BLACK allows."""
+    black = (1 << COLUMNS * ROWS) - 1
+    for y in range(height):
+        line = pixels[y * width * 4:(y + 1) * width * 4]
+        for column in range(COLUMNS):
+            left, right = (edge * width // COLUMNS * 4 for edge in (column, column + 1))
+            if max(max(line[left + channel:right:4]) for channel in range(3)) > BLACK:
+                black &= ~cell(y * ROWS // height, column)
+    return black
+
+
+def cell(row, column):
+    """The bit of a cell of the probe's grid."""
+    return 1 << COLUMNS * (ROWS - row) - 1 - column
+
+
+def nothing_there(rig, pop_up):
+    """The cells around a pop-up with nothing but the wallpaper, which the probe makes black, and what was found there.
+
+    There is something if an activity has a surface beside the pop-up, or if anything happens when those cells are tapped."""
+    if "around a pop-up" not in rig.spots:
+        device = rig.device
+        device.start(ALLOWED)
+        play_steps(device, ["wait 1500", pop_up, "wait 4000"])
+        shown = [window.split("}", 1)[0].split(" u0 ")[-1] for window in device.sh("dumpsys window windows").split("\n  Window #")[1:]
+                 if "mHasSurface=true" in window]
+        beside = [name for name in shown if "/" in name and not name.startswith(BLOCKED + "/")]
+        pixels, width, height = device.picture()
+        cells = 0 if beside else black_cells(pixels, width, height)
+        places = [(row, column) for row in range(ROWS) for column in range(COLUMNS) if cells & cell(row, column)]
+        taps = places[len(places) // 12::max(1, len(places) // 6)][:6]
+        seen = lambda: (device.screens(), device.homes(), device.sh("logcat -d -s TGEscape:I", check=False))
+        before = seen()
+        for row, column in taps:
+            device.sh(f"input tap {(2 * column + 1) * width // (2 * COLUMNS)} {(2 * row + 1) * height // (2 * ROWS)}")
+            time.sleep(1)
+        answered = seen() != before
+        rig.spots["around a pop-up"] = 0 if answered else cells, {
+            "beside": beside, "black_cells": len(places), "taps": len(taps), "answered": answered}
+        device.settle()
+    return rig.spots["around a pop-up"]
+
+
 def popup(rig, name):
     """A free-floating window above an allowed app."""
     device = rig.device
+    nothing, around = nothing_there(rig, in_a_popup(device))
     device.start(ALLOWED)
     time.sleep(1.5)
     # Tapping the app below brings it to the front, so that comes last. Android can move the window to the left edge
@@ -795,7 +841,8 @@ def popup(rig, name):
                                            "tapping 90,85"], taps="aim")
     # Android 8 takes the allowed app away, and only the pop-up is left. Elsewhere it can fill the screen.
     rested = [f for f in timeline.frames if timeline.start + 2_500 <= f.stamp < timeline.step("windows")]
-    timeline.under = {"alone": bool(rested) and all(
+    timeline.nothing = nothing
+    timeline.under = {"around": around, "alone": bool(rested) and all(
         f.allowed < SHOWING <= f.blocked < NEARLY_ALL for f in rested)}
     # Full screen has a route of its own.
     timeline.end = min([timeline.end, *timeline.events(BLOCKED, "unwindowed")])
@@ -805,14 +852,17 @@ def popup(rig, name):
 def popup_full_screen(rig, name):
     """A free-floating window, and then the button in its title bar that gives it the full screen."""
     device, pop_up = rig.device, in_a_popup(rig.device)
+    nothing, around = nothing_there(rig, pop_up)
     if "full screen" not in rig.spots:
         play_steps(device, [f"sh am start -n {ALLOWED}/{SCREEN}", "wait 1500", pop_up, "wait 3000"])
         rig.spots["full screen"] = middle(button(device.read(), "maximize_window|maximi[sz]e.*|full ?screen.*").box)
         device.settle()
     device.start(ALLOWED)
     time.sleep(1.5)
-    return device.probe(name, 11_000, ["wait 500", "mark", pop_up, "wait 4000",
-                                       "sh input tap {} {}".format(*rig.spots["full screen"])], taps="aim")
+    timeline = device.probe(name, 11_000, ["wait 500", "mark", pop_up, "wait 4000",
+                                           "sh input tap {} {}".format(*rig.spots["full screen"])], taps="aim")
+    timeline.nothing, timeline.under = nothing, {"around": around}
+    return timeline
 
 
 def chat_head(rig, name):
@@ -2323,8 +2373,10 @@ class Rig:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
-        run["hidden_ms"], run["hidden_with_black_ms"] = (
-            tried.hidden(BLOCKED, places, TG, leaves) if places else None for tried in (timeline, timeline.counting_black()))
+        free = places and {state: cells | timeline.nothing for state, cells in places.items()}
+        run["hidden_ms"], run["hidden_with_black_ms"], run["hidden_with_nothing_ms"] = (
+            tried.hidden(BLOCKED, space, TG, leaves) if places else None
+            for tried, space in ((timeline, free), (timeline.counting_black(), free), (timeline, places)))
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
                 if app == BLOCKED and (route.before or timeline.start <= at) and at < timeline.end}
@@ -2625,6 +2677,16 @@ def verdict(route, control, runs):
             left = not all(clean(run["after"]) for run in runs)
         else:
             notes.append("Leaving didn't work in the control either, so a cover left behind can't be told.")
+    if "around" in control:
+        around = control["around"]
+        if around["beside"] or not around["black_cells"]:
+            notes.append("Around the pop-up something else shows with focus off, so a cover there counts.")
+        elif around["answered"]:
+            notes.append("Around the pop-up it's black with focus off, but a tap there reached something, so a cover there counts.")
+        else:
+            notes.append(f"Around the pop-up there is only the wallpaper with focus off, and {around['taps']} taps there reached "
+                         "nothing, so a cover there doesn't count. It was there for "
+                         + ", ".join(f"{run['hidden_with_nothing_ms']} ms" for run in runs) + ".")
     if control["hidden_ms"]:
         notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:

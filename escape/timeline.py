@@ -144,6 +144,7 @@ class Timeline:
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
         self.log = logged(log)
         self.under = {}  # What a route found out about other windows by itself.
+        self.nothing = 0  # The cells in which a route found nothing but the wallpaper with focus off.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
         # The leaving steps come after the attempt and don't count towards it.

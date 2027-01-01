@@ -11,7 +11,7 @@ from unittest.mock import patch
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
-                 changed, film, may_read_windows, phone, reachable, starting, telling, telltale, typed, typing, unasked,
+                 changed, film, may_read_windows, nothing_there, phone, reachable, starting, telling, telltale, typed, typing, unasked,
                  verdict, website_hidden_bar)
 from sites import LONG_PAGE, Sites
 from summary import louder
@@ -674,6 +674,33 @@ class TimelineTest(unittest.TestCase):
         allowed = play(("high", 37_000), ("touch", 61_000), ("touch", 71_000), app=ALLOWED).under["reached"]
         self.assertEqual(allowed, {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 11_700})
 
+    def test_around_a_popup_only_cells_with_nothing_in_them_are_left_out(self):
+        """A screen of 240 x 480 with a pop-up in its middle, a light status bar at the top, and the rest black."""
+        def look(beside="", answers=False, rest=b"\0\0\0\xff"):
+            rows = [b"\xff\xff\xff\xff" * 240 if y < 10 else rest * 60 + b"\xff\0\xff\xff" * 120 + rest * 60 if 120 <= y < 360
+                    else rest * 240 for y in range(480)]
+            tapped = []
+
+            def sh(command, **_):
+                if "input tap" in command:
+                    tapped.append(tuple(int(at) // 10 for at in command.split()[2:]))
+                return (f"  Window #0 Window{{a u0 {BLOCKED}/x.Screen}}:\n mHasSurface=true\n  Window #1 Window{{b u0 StatusBar}}:\n"
+                        f" mHasSurface=true\n  Window #2 Window{{c u0 {ALLOWED}/x.Screen}}:\n mHasSurface=false\n{beside}"
+                        if "dumpsys window" in command else "")
+            device = SimpleNamespace(start=lambda app: None, sh=sh, picture=lambda: (b"".join(rows), 240, 480),
+                                     screens=lambda: tapped[:1] if answers else [], homes=lambda: [], settle=lambda: None)
+            with patch("time.sleep"):
+                return *nothing_there(SimpleNamespace(spots={}, device=device), "sh open"), tapped
+        cells, found, tapped = look()
+        # All but the row of the status bar and the pop-up's 24 rows of 12.
+        self.assertEqual((cells.bit_count(), found), (24 * 47 - 12 * 24, {"beside": [], "black_cells": 840, "taps": 6, "answered": False}))
+        self.assertEqual(len(set(tapped)), 6)
+        self.assertFalse([at for at in tapped if at[1] == 0 or 6 <= at[0] < 18 and 12 <= at[1] < 36])
+        self.assertEqual(look(rest=b"\3\3\3\xff")[0], cells)
+        # Something a little brighter, an app that is really there but black, or a tap that reaches something.
+        home = "  Window #3 Window{d u0 launcher/x.Home}:\n mHasSurface=true\n"
+        self.assertEqual([look(rest=b"\0\4\0\xff")[0], look(beside=home)[0], look(answers=True)[0]], [0, 0, 0])
+
     def test_an_address_is_typed_in_short_pieces(self):
         pieces = [step.removeprefix("sh input text ") for step in typing("https://www.example.com/1234567890") if "text" in step]
         self.assertEqual(pieces, ["https://www.", "example.com/", "1234567890"])
@@ -751,7 +778,7 @@ class TimelineTest(unittest.TestCase):
                     f"F {at},{at},1,{blocked},0,{allowed if at > 2_000 else 900},0,{blocked}" for at in range(1_000, 9_000, 100)))
             device = SimpleNamespace(api=26, start=lambda _: None, probe=probe)
             with patch("time.sleep"):
-                return ROUTES["popup"].play(SimpleNamespace(device=device), "name").under["alone"]
+                return ROUTES["popup"].play(SimpleNamespace(device=device, spots={"around a pop-up": (0, {})}), "name").under["alone"]
         self.assertEqual([popup(225, 0), popup(225, 689), popup(895, 0), popup(0, 0)], [True, False, False, False])
 
         def judge(alone, *hidden):

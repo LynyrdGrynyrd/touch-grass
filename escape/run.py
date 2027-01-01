@@ -1610,11 +1610,34 @@ def patches(cells, least):
     return [box for _, box in sorted(found, reverse=True)]
 
 
-def incoming_call(locked):
+@contextmanager
+def on_vibrate(device):
+    """The phone only vibrates when it rings. Then Android leaves its audio mode alone, and that's how Touch Grass learns of a call."""
+    device.sh("cmd audio set-ringer-mode VIBRATE", check=False)
+    try:
+        mode = re.search(r"mode \(internal\) = (\w+)", device.sh("dumpsys audio"))
+        if not mode or mode[1] != "VIBRATE":
+            raise NotMeasured(f"The phone can't be set to vibrate here. It is on {mode and mode[1]}")
+        yield
+    finally:
+        device.sh("cmd audio set-ringer-mode NORMAL", check=False)
+
+
+def ringing(device, rang, until):
+    """Each audio mode that Android took for a call until this moment, in ms from the ring, and how the phone rings, both by Telecom's log."""
+    said, booted = device.sh("logcat -d -b all -v epoch -s Telecom", check=False), device.booted()
+    # Android 17 logs the change itself, and not that Telecom asks for it.
+    modes = [[round(float(at) * 1000 - booted) - rang, mode] for at, mode in re.findall(
+        r"^ *(\d+\.\d+) .*(?:AudioManager#setMode\(|onModeChanged: \w+ -> )(MODE_\w+)", said, re.M)]
+    return {"audio_modes": [[ms, mode] for ms, mode in modes if ms < until - rang],
+            "ringer": (re.findall(r"ringerMode=([A-Z]+)", said) or [None])[-1]}
+
+
+def incoming_call(locked, vibrates=False):
     def play(rig, name):
         """A call comes in while a cover is up: as a pop-up, or with the phone locked on the whole screen."""
         # Without a PIN Android 10 still wakes up unlocked after 2 s.
-        with pin(rig.device) if locked else nullcontext():
+        with pin(rig.device) if locked else on_vibrate(rig.device) if vibrates else nullcontext():
             return answered(rig, name)
 
     def answered(rig, name):
@@ -1692,7 +1715,7 @@ def incoming_call(locked):
         if got["touched"]:
             buttons = timeline.hang_up_shows(touched)
             got |= {"cover_once_answered_ms": timeline.over_call(touched, locked), "buttons_ms": buttons and buttons - touched}
-        timeline.under = {"reached": got | popped_up(timeline, rang, touched, box)}
+        timeline.under = {"reached": got | popped_up(timeline, rang, touched, box) | ringing(device, rang, touched)}
         return timeline
     return play
 
@@ -2655,6 +2678,7 @@ ROUTES = {
                                          reach=True, spread=2, note=LEAVING),
     "incoming_call": Route(incoming_call(False), reach=True, spread=1, before=True, note=PHONE, behind=Route(
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
+    "incoming_call_vibrate": Route(incoming_call(False, vibrates=True), reach=True, spread=1, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, spread=1, note=PHONE),
     "power_menu": Route(power_menu(True), reach=True, spread=1),
     "power_menu_bottom": Route(power_menu(False), reach=True, spread=1, note="The blocked app is in the bottom half."),
@@ -2723,7 +2747,8 @@ ROUTES = {
                               note=UPDATED + " The phone was restarted first."),
 }
 # Where an allowed app is in view beside the blocked one, so that nothing should go Home.
-BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phone_dialogs", "incoming_call", "incoming_call_locked",
+BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phone_dialogs", "incoming_call", "incoming_call_vibrate",
+          "incoming_call_locked",
           "power_menu", "power_menu_bottom", "power_menu_behind", "power_menu_bottom_behind", "emergency_button_after_cover", "shade_split",
           "shade_split_full", "turned_split"}
 RESTED_MS = 5_000, 6_500  # A silent app that is left alone behind its cover is sent Home this long after the last change.
@@ -2760,6 +2785,7 @@ GROUPS = {
     "power_menu_behind": ["power_menu_behind", "power_menu_bottom_behind"],
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
     "call": ["incoming_call"],
+    "call_vibrate": ["incoming_call_vibrate"],
     "call_locked": ["incoming_call_locked"],
     "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
     "power_menu": ["power_menu", "emergency_dialer_over_app"],
@@ -2791,7 +2817,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
+    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_locked allowed "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
                "return killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
@@ -3163,6 +3189,12 @@ def reachable(route, control, runs, controls=()):
             if any(over_call(run)[1] for run in tries):
                 note.append(f"Our cover lay over the screen of the answered call with focus {name}, by run: "
                             + ", ".join("{} to {}".format(*over_call(run)) for run in tries) + " ms.")
+            if any("audio_modes" in run["reached"] for run in tries):
+                set_to = [[ms for ms, mode in run["reached"]["audio_modes"] if mode != "MODE_NORMAL"] for run in tries]
+                first = [times[0] for times in set_to if times]
+                note.append(f"With focus {name} the audio mode changed while it rang in {len(first)} of {len(tries)} tries"
+                            + (f", {min(first)} to {max(first)} ms after the ring" if first else "") + ", with the ringer on "
+                            + " and ".join(sorted({str(run["reached"]["ringer"]) for run in tries})) + ".")
             buttons = [run["reached"]["buttons_ms"] for run in tries if run["reached"].get("buttons_ms") is not None]
             if buttons:
                 note.append(f"The button that ends the call came {min(buttons)} to {max(buttons)} ms after the touch on Answer with "

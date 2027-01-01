@@ -16,7 +16,7 @@ import cost
 from faults import faults, stops
 from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, card_note, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
-                 popped_up, reachable, recents_open, rested, starting, telling, telltale, typed, typing, unasked, verdict,
+                 popped_up, reachable, recents_open, rested, ringing, starting, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
 from summary import louder
@@ -990,6 +990,25 @@ class TimelineTest(unittest.TestCase):
             return row["status"]
         self.assertEqual([status(0, 500), status(500, 501), status(501, 501)], ["held", "unclear", "broke_allowed"])
 
+    def test_how_the_phone_rings_is_told_by_android(self):
+        line = "  {:.3f}   666  1376 I Telecom : {}: ICSBC.oSC@Dgw".format
+        def told(*lines):
+            return ringing(SimpleNamespace(booted=lambda: 1_000_000, sh=lambda *_, **__: "\n".join(lines)), 5_000, 9_000)
+        vibrator = line(1_005.1, "Ringer: isVibratorEnabled: hasVibrator=true, ringerMode=NORMAL, zenModeOn=false")
+        # Android 16, and then 17. What comes with the answer isn't the ring.
+        self.assertEqual(told(vibrator, line(1_005.2, "CallAudioModeStateMachine$RingingFocusState: enter: AudioManager#setMode(MODE_RINGTONE)"),
+                              line(1_009.1, "SimCallFocusState: enter: AudioManager#setMode(MODE_IN_CALL)")),
+                         {"audio_modes": [[200, "MODE_RINGTONE"]], "ringer": "NORMAL"})
+        self.assertEqual(told(line(1_005.3, "AudioModeTracker: onModeChanged: MODE_NORMAL -> MODE_RINGTONE"))["audio_modes"], [[300, "MODE_RINGTONE"]])
+        self.assertEqual(told(vibrator.replace("NORMAL", "VIBRATE")), {"audio_modes": [], "ringer": "VIBRATE"})
+        def tried(*modes):
+            run = called("answered")
+            run["reached"] |= {"audio_modes": [[ms, "MODE_RINGTONE"] for ms in modes], "ringer": "VIBRATE"}
+            return run
+        note = reachable(ROUTES["incoming_call_vibrate"], tried(), [tried(), tried(250), tried(310)], [tried()])["note"]
+        self.assertIn("With focus on the audio mode changed while it rang in 2 of 3 tries, 250 to 310 ms after the ring, with the ringer on VIBRATE.", note)
+        self.assertIn("With focus off the audio mode changed while it rang in 0 of 2 tries, with the ringer on VIBRATE.", note)
+
     def test_a_silent_app_goes_home_once_it_has_been_left_alone(self):
         def rests(*homes, rig_sent=()):
             """The app came at 1200 and was touched until 4200. Each HOME, and those that the rig asked for itself."""
@@ -1057,7 +1076,7 @@ class TimelineTest(unittest.TestCase):
             said = calls.judge(made)
             return [row["status"] for row in made], said
 
-        popup, locked = calls.ROUTES
+        popup, locked = calls.POPUPS[0], calls.LOCKED[0]
         self.assertAlmostEqual(calls.fisher(8, 20, 4, 22), 0.1109, 4)
         self.assertAlmostEqual(calls.fisher(0, 20, 3, 20), 1)
         # Newcombe's own example: 56 of 70 against 48 of 80 is 0.0524 to 0.3339.

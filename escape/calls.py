@@ -10,7 +10,8 @@ from pathlib import Path
 import sys
 
 DROPS = "36", "37.0", "37.2"          # Where the modem does that.
-ROUTES = "incoming_call", "incoming_call_locked"
+POPUPS, LOCKED = ("incoming_call", "incoming_call_vibrate"), ("incoming_call_locked",)
+ROUTES = *POPUPS, *LOCKED
 LIKELY = 0.05                         # Below this the difference counts as real.
 MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.
 Z = 1.96                              # For an interval of 95 %.
@@ -70,7 +71,7 @@ def judge(results):
         for row in asked if not any(row is other for other in rows))]
     for build in sorted({(row["build"], row["commit"]) for row in rows}):
         mine, real = [row for row in rows if (row["build"], row["commit"]) == build], []
-        for name, routes in ("all calls", ROUTES), ("pop-up calls", ROUTES[:1]), ("calls with the phone locked", ROUTES[1:]):
+        for name, routes in ("all calls", ROUTES), ("pop-up calls", POPUPS), ("calls with the phone locked", LOCKED):
             chosen = [row for row in mine if row["route"] in routes]
             if not chosen:
                 continue

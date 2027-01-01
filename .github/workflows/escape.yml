@@ -42,7 +42,7 @@ jobs:
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh owner old trial inside-2
+        run: bash escape/release.sh owner old trial inside-2 measure
       - name: Order the timing jobs
         id: order
         run: |
@@ -68,6 +68,8 @@ jobs:
           for copy in "", " again":
               add(newest, ["call_turns"], images, 20, copy)
           add(old, ["call_turns"], images, 20)
+          # Only for measuring: the same build, but it does nothing when the phone rings.
+          add(["measure-release"], ["call_turns"], ["37.0"], 20)
           # Covers only inside the blocked app's window: do they still lie over a call, a dialer or an allowed app?
           add(inside, ["call"], ["37.0"], 20)
           add([*newest, *old], ["call_after_block"], images, 20)
@@ -85,6 +87,8 @@ jobs:
           add([*newest, *old], ["allowed_cold"], images, 10)
           # Why a cover stays over the start window of the phone app: when Android told of it, and when its list of windows changed.
           add(["trace-owner-release"], ["dialer_cold"], ["37.0"], 3)
+          # The same for the pop-up of a call.
+          add(["trace-owner-release"], ["call_turns"], ["37.0"], 5)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END

@@ -3331,8 +3331,11 @@ class Rig:
         asked, run["our_homes"] = ([len(unasked(timeline, self.device.homes(but))) for but in (None, button)]
                                    if self.device.notes_home else (None, None))
         run["button_homes"] = asked and asked - run["our_homes"]
-        run["late_frame_ms"] = late_frame(run.get("life") or [
-            (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
+        life = run.get("life") or [
+            (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp]
+        run["late_frame_ms"] = late_frame(life)
+        if self.device.traced:
+            (self.device.out / f"{name}-life.log").write_text("".join(f"{at} {text}\n" for at, text in life))
         if timeline.left:
             run["windowing"] = self.device.windowing(BLOCKED)
             run["after"] = timeline.left_behind(ALLOWED, TG)

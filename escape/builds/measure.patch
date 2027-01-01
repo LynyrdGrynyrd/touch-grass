@@ -1,0 +1,14 @@
+Commit 3da57909c7875ecc5e4408507913de824ce4b706
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index a57a202..dd30e6c 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -299,6 +299,8 @@ internal class WindowEnforcer(
+ 
+     /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
+     fun callStarts() {
++        // For measuring only: what happens if we do nothing when the phone rings or dials?
++        if (Build.VERSION.SDK_INT > 0) return
+         val now = SystemClock.elapsedRealtime()
+         if (call.let { it == null || it.until <= now }) {
+             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)

@@ -3,7 +3,8 @@
 #
 # new is this commit and old is $OLD_COMMIT. Any other name is a patch in escape/builds over this commit: a build that
 # is only tried out. trace-c is c with a second patch, which logs windows and each HOME. Only for these emulators.
-# trial is owner with an id and a name of its own, to be installed beside the normal app.
+# trial is owner with an id and a name of its own, to be installed beside the normal app. measure is owner without an answer to a
+# ringing phone, to see what that costs.
 # The first line of a patch names the commit it was made from, and that is the one the results give for the build.
 set -euo pipefail
 
@@ -21,7 +22,7 @@ for build in "$@"; do
   tree="$RUNNER_TEMP/$build"
   mkdir "$tree"
   git archive "$([ "$build" = old ] && echo "$OLD_COMMIT" || echo HEAD)" | tar -x -C "$tree"
-  for patch in $([ "$build" = trial ] && echo owner) "${build#trace-}" "$build"; do
+  for patch in $(case "$build" in trial | measure) echo owner ;; esac) "${build#trace-}" "$build"; do
     case "$patch" in new | old) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
     [ "$patch" = "$build" ] && break
   done

@@ -185,7 +185,7 @@ class WindowPlanTest {
     }
 
     @Test fun `a browser that slides in with a blocked site keeps its address bar free`() {
-        val site = BlockedSite("video", "video.example", Box(0, 1010, 1000, 1110))
+        val site = BlockedSite("video", "video.example", AddressStrip(0, 100, 1000, 990))
         val plan = plan(window(1, "browser", bottom.lower(400), 1, focused = true), window(2, "notes", top, 4), divider,
             sites = mapOf(1 to site), animated = true)
         assertEquals(listOf(Box(0, 1110, 1000, 2000)), plan.covers.single().area)
@@ -261,7 +261,7 @@ class WindowPlanTest {
         assertEquals("social", WindowPlanner.plan(windows, blockList, screen).home?.app)
         assertEquals(WindowPlan(), WindowPlanner.plan(windows, blockList, screen, left = setOf(2)))
 
-        val site = mapOf(2 to BlockedSite("social", "social.example", Box(0, 80, 1000, 200)))
+        val site = mapOf(2 to BlockedSite("social", "social.example", bar))
         assertEquals("nor is a browser", WindowPlan(), WindowPlanner.plan(
             listOf(windows[0], window(2, "browser", screen, 2)), blockList, screen, sites = site, left = setOf(2)))
     }
@@ -507,8 +507,15 @@ class WindowPlanTest {
 
     // Blocked sites
 
+    /** As the browser itself has it, at the size of the screen. */
+    private val bar = AddressStrip(80, 200, 1000, 2000)
+    private val belowBar = Box(0, 200, 1000, 2000)
+
+    private fun siteIn(box: Box, bar: AddressStrip = this.bar, vararg others: ScreenWindow, focused: Boolean = true) =
+        plan(window(1, "browser", box, 2, focused = focused), *others,
+            sites = mapOf(1 to BlockedSite("social", "social.example", bar))).covers.single().area
+
     @Test fun `a blocked site is covered below the address bar`() {
-        val bar = Box(0, 80, 1000, 200)
         val site = BlockedSite("social", "social.example", bar)
         val plan = plan(window(1, "browser", screen, 1), statusBar, sites = mapOf(1 to site))
         assertNull(plan.home)
@@ -519,9 +526,78 @@ class WindowPlanTest {
         assertUntouched(plan(window(1, "browser", screen, 1), sites = mapOf(1 to site), visiting = "social"))
     }
 
+    @Test fun `a browser that is still growing is covered as it will be`() {
+        val growing = Box(100, 300, 900, 1900)
+        assertEquals(listOf(belowBar), siteIn(growing, bar, statusBar))
+        assertEquals(listOf(belowBar), siteIn(screen, bar, statusBar))
+
+        // Android 13 tells only its size at that moment, so the cover grows with it. The bar is right at every size.
+        val atThatMoment = AddressStrip(64, 160, 800, 1600)
+        assertEquals(listOf(Box(100, 300, 900, 364), Box(100, 460, 900, 1900)), siteIn(growing, atThatMoment))
+        assertEquals(listOf(belowBar), siteIn(screen, atThatMoment, statusBar))
+    }
+
+    @Test fun `the address bar reaches across a browser that Android lists in parts`() {
+        val parts = window(1, "browser", screen, 1).copy(area = listOf(Box(0, 0, 900, 100), Box(0, 100, 1000, 2000)))
+        val plan = plan(parts, sites = mapOf(1 to BlockedSite("social", "social.example", bar)))
+        assertEquals(listOf(Box(0, 0, 900, 80), belowBar), plan.covers.single().area)
+    }
+
+    @Test fun `a small browser that may stay small is covered where it is`() {
+        val small = Box(100, 300, 900, 1900)
+        val exact = listOf(Box(100, 300, 900, 364), Box(100, 460, 900, 1900))
+        assertEquals("over the home screen", exact, siteIn(small, bar, window(2, "home", screen, 1)))
+        assertEquals("over another app", exact, siteIn(small, bar, window(2, "notes", screen, 1)))
+        assertEquals("on its way out", exact, siteIn(small, focused = false))
+        val popUp = AddressStrip(0, 100, 800, 1600)
+        assertEquals("a pop-up", listOf(Box(100, 400, 900, 1900)), siteIn(small, popUp))
+        val moved = Box(0, 900, 1000, 2900)
+        assertEquals("one-handed mode", listOf(Box(0, 900, 1000, 980), Box(0, 1100, 1000, 2900)), siteIn(moved))
+        val other = plan(window(1, "browser", small, 2, focused = true, display = 2),
+            sites = mapOf(1 to BlockedSite("social", "social.example", bar)))
+        assertEquals("on another display", exact, other.covers.single().area)
+        val video = plan(window(1, "browser", small, 2, focused = true, pip = true),
+            sites = mapOf(1 to BlockedSite("social", "social.example", bar)))
+        assertEquals("turning into picture-in-picture", listOf(small), video.covers.single().area)
+        val withVideo = siteIn(small, bar, window(2, "maps", Box(600, 1200, 960, 1500), 3, pip = true))
+        assertTrue("a small video beside it says nothing", withVideo.contains(belowBar.copy(bottom = 1200)))
+    }
+
+    @Test fun `the address bar keeps its height in half a screen`() {
+        val half = AddressStrip(0, 120, 1000, 990)
+        val notes = window(2, "notes", top, 1)
+        assertEquals(listOf(Box(0, 1130, 1000, 2000)), siteIn(bottom, half, notes, divider))
+        // Until the next reading the bar is known from before the browser came into this half, or changed its size.
+        assertEquals(listOf(Box(0, 1010, 1000, 1090), Box(0, 1210, 1000, 2000)), siteIn(bottom, bar, notes, divider))
+        assertEquals(listOf(Box(0, 820, 1000, 2000)), siteIn(Box(0, 700, 1000, 2000), half, notes))
+        val growing = Box(50, 1060, 950, 1951)
+        val covered = listOf(Box(50, 1160, 950, 1951))
+        assertEquals("still growing", covered, siteIn(growing, AddressStrip(0, 111, 1000, 990), notes, divider))
+        assertEquals("the other half is not listed yet", covered, siteIn(growing, AddressStrip(0, 111, 1000, 990)))
+    }
+
+    @Test fun `the address bar keeps its height when the phone is turned`() {
+        fun area(box: Box, bar: AddressStrip) = WindowPlanner.plan(listOf(window(1, "browser", box, 1, focused = true)),
+            blockList, box, sites = mapOf(1 to BlockedSite("social", "social.example", bar))).covers.single().area
+        val side = Box(0, 0, 2000, 1000)
+        assertEquals(listOf(Box(0, 120, 2000, 1000)), area(side, AddressStrip(0, 120, 1000, 2000)))
+        assertEquals(listOf(Box(0, 120, 1000, 2000)), area(screen, AddressStrip(0, 120, 2000, 1000)))
+    }
+
+    @Test fun `an address bar at the bottom stays at the bottom`() {
+        val low = AddressStrip(1800, 1950, 1000, 2000)
+        assertEquals(listOf(Box(0, 0, 1000, 1800), Box(0, 1950, 1000, 2000)), siteIn(screen, low))
+        assertEquals("while it opens", listOf(Box(0, 0, 1000, 1800), Box(0, 1950, 1000, 2000)), siteIn(Box(100, 300, 900, 1900), low))
+        assertEquals("in half a screen", listOf(Box(0, 1010, 1000, 1800), Box(0, 1950, 1000, 2000)),
+            siteIn(bottom, low, window(2, "notes", top, 1), divider))
+        val turned = WindowPlanner.plan(listOf(window(1, "browser", Box(0, 0, 2000, 1000), 1)), blockList, Box(0, 0, 2000, 1000),
+            sites = mapOf(1 to BlockedSite("social", "social.example", low)))
+        assertEquals("when the phone is turned", listOf(Box(0, 0, 2000, 800), Box(0, 950, 2000, 1000)), turned.covers.single().area)
+    }
+
     @Test fun `a blocked site in picture-in-picture is covered whole and closed`() {
         val small = Box(600, 1200, 960, 1500)
-        val site = BlockedSite("video", "video.example", Box(600, 1200, 960, 1250))
+        val site = BlockedSite("video", "video.example", AddressStrip(0, 50, 360, 300))
         val plan = plan(window(1, "notes", screen, 1), window(2, "browser", small, 2, pip = true), sites = mapOf(2 to site))
         assertEquals(listOf(2), plan.dismiss)
         assertEquals(listOf(small), plan.covers.single().area)
@@ -529,7 +605,7 @@ class WindowPlanTest {
     }
 
     @Test fun `a blocked browser goes Home whatever it shows`() {
-        val site = BlockedSite("video", "video.example", Box(0, 0, 1000, 100))
+        val site = BlockedSite("video", "video.example", AddressStrip(0, 100, 1000, 2000))
         val plan = plan(window(1, "social", screen, 1), sites = mapOf(1 to site))
         assertEquals(listOf("social"), plan.blocked)
         assertTrue(plan.covers(500, 50))

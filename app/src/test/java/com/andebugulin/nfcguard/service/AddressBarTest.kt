@@ -3,9 +3,11 @@ package com.andebugulin.nfcguard.service
 import android.app.Application
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.AddressStrip
 import com.andebugulin.nfcguard.testing.installApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Trees copy the view ids and texts of each browser's toolbar. Whether a shipped browser still uses
@@ -35,6 +38,7 @@ class AddressBarTest {
         focused: Boolean = false,
         editable: Boolean = false,
         bounds: Rect = Rect(100, 60, 900, 160),
+        inWindow: Rect = bounds,
         val children: List<Node> = emptyList()
     ) : AccessibilityNodeInfo() {
         var read = false
@@ -46,6 +50,7 @@ class AddressBarTest {
             isFocused = focused
             isEditable = editable
             setBoundsInScreen(bounds)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setBoundsInWindow(inWindow)
         }
 
         override fun getText(): CharSequence? = super.getText().also { read = true }
@@ -63,6 +68,7 @@ class AddressBarTest {
     private val app: Application get() = ApplicationProvider.getApplicationContext()
     private val screen = Rect(0, 0, 1080, 2400)
     private val toolbar = Rect(0, 50, 1080, 200)
+    private val strip = AddressStrip(50, 200, 1080, 2400)
 
     private fun window(vararg children: Node) = Node(bounds = screen, children = children.toList())
 
@@ -82,7 +88,7 @@ class AddressBarTest {
 
     @Test fun `reads the site and the toolbar strip in Chrome`() {
         assertEquals(
-            AddressBar.Reading("instagram.com", toolbar, editing = false),
+            AddressBar.Reading("instagram.com", strip, editing = false),
             AddressBar.read(chrome(chromeBar("instagram.com/reels")), "com.android.chrome")
         )
     }
@@ -112,7 +118,7 @@ class AddressBarTest {
         )) {
             val reading = AddressBar.read(window(page(), Node("$name:id/$id", "https://m.instagram.com/")), name)
             // Without a known toolbar, the row of the address stays usable across the window.
-            assertEquals(name, AddressBar.Reading("m.instagram.com", Rect(0, 60, 1080, 160), false), reading)
+            assertEquals(name, AddressBar.Reading("m.instagram.com", AddressStrip(60, 160, 1080, 2400), false), reading)
         }
     }
 
@@ -120,26 +126,46 @@ class AddressBarTest {
         val name = "com.android.chrome"
         val other = Node("$name:id/toolbar", bounds = Rect(0, 0, 1080, 40))
         val reading = AddressBar.read(window(other, chromeBar("instagram.com")), name)
-        assertEquals(Rect(0, 60, 1080, 160), reading?.bar)
+        assertEquals(AddressStrip(60, 160, 1080, 2400), reading?.bar)
     }
 
     @Test fun `keeps the strip inside a split screen window`() {
         val name = "com.android.chrome"
-        val root = Node(bounds = Rect(0, 1200, 1080, 2400),
-            children = listOf(Node("$name:id/url_bar", "x.com", bounds = Rect(100, 1210, 900, 1300))))
-        assertEquals(Rect(0, 1210, 1080, 1300), AddressBar.read(root, name)?.bar)
+        val root = Node(bounds = Rect(0, 1200, 1080, 2400), inWindow = Rect(0, 0, 1080, 1200), children = listOf(
+            Node("$name:id/url_bar", "x.com", bounds = Rect(100, 1210, 900, 1300), inWindow = Rect(100, 10, 900, 100))))
+        assertEquals(AddressStrip(10, 100, 1080, 1200), AddressBar.read(root, name)?.bar)
+    }
+
+    private fun growing() = Node(bounds = Rect(108, 240, 972, 2160), inWindow = screen, children = listOf(
+        Node("com.android.chrome:id/toolbar", bounds = Rect(108, 280, 972, 400), inWindow = toolbar, children = listOf(
+            Node("com.android.chrome:id/url_bar", "x.com", bounds = Rect(188, 288, 828, 368), inWindow = Rect(100, 60, 900, 160))))))
+
+    @Test fun `a window that is still growing already tells where its bar will be`() {
+        assertEquals(strip, AddressBar.read(growing(), "com.android.chrome")?.bar)
+    }
+
+    @Config(sdk = [33]) @Test fun `Android 13 tells the bar and its window at the same size`() {
+        assertEquals(AddressStrip(40, 160, 864, 1920), AddressBar.read(growing(), "com.android.chrome")?.bar)
+    }
+
+    @Test fun `a bar at the bottom and one that is half gone are where they are`() {
+        val name = "com.android.chrome"
+        fun bar(bounds: Rect) = AddressBar.read(window(Node("$name:id/toolbar", bounds = bounds, children = listOf(
+            Node("$name:id/url_bar", "x.com", bounds = bounds)))), name)?.bar
+        assertEquals(AddressStrip(2200, 2350, 1080, 2400), bar(Rect(0, 2200, 1080, 2350)))
+        assertEquals(AddressStrip(0, 60, 1080, 2400), bar(Rect(0, 0, 1080, 60)))
     }
 
     @Test fun `search words and an empty tab show no site`() {
         for (text in listOf("instagram login", "Search or type URL", "", null)) {
             val reading = AddressBar.read(chrome(chromeBar(text)), "com.android.chrome")
-            assertEquals("<$text>", AddressBar.Reading(null, toolbar, false), reading)
+            assertEquals("<$text>", AddressBar.Reading(null, strip, false), reading)
         }
     }
 
     @Test fun `typing an address is not a visit`() {
         assertEquals(
-            AddressBar.Reading(null, toolbar, editing = true),
+            AddressBar.Reading(null, strip, editing = true),
             AddressBar.read(chrome(chromeBar("instagram.com", focused = true)), "com.android.chrome")
         )
         val firefox = window(page(), Node("org.mozilla.firefox:id/mozac_browser_toolbar_edit_url_view", "instagram.com"))
@@ -150,7 +176,7 @@ class AddressBarTest {
         val name = "com.android.chrome"
         val hidden = Node("$name:id/url_bar", "instagram.com", shown = false)
         val switcher = Node("$name:id/hub_main_container", bounds = screen)
-        assertEquals(AddressBar.Reading(null, screen, false), AddressBar.read(chrome(hidden, name, switcher), name))
+        assertEquals(AddressBar.Reading(null, AddressStrip(0, 2400, 1080, 2400), false), AddressBar.read(chrome(hidden, name, switcher), name))
     }
 
     @Test fun `an address off screen reads as nothing at all`() {
@@ -181,7 +207,7 @@ class AddressBarTest {
 
     @Test fun `reads Firefox's Compose toolbar`() {
         assertEquals(
-            AddressBar.Reading("instagram.com", toolbar, false),
+            AddressBar.Reading("instagram.com", strip, false),
             AddressBar.read(firefox("ADDRESSBAR_URL_BOX", " instagram.com/reels. Search or enter address"), "org.mozilla.firefox")
         )
         assertEquals("instagram.com", firefoxHost(" www.instagram.com. 検索語句または URL を入力"))
@@ -200,7 +226,7 @@ class AddressBarTest {
 
     @Test fun `typing in Firefox's Compose toolbar is not a visit`() {
         assertEquals(
-            AddressBar.Reading(null, toolbar, editing = true),
+            AddressBar.Reading(null, strip, editing = true),
             AddressBar.read(firefox("ADDRESSBAR_SEARCH_BOX", null, "instagram.com"), "org.mozilla.firefox")
         )
     }

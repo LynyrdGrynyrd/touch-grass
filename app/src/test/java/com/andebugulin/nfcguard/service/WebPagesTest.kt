@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.TextView
 import androidx.core.view.descendants
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.AddressStrip
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.service.AddressBar.Reading
@@ -56,7 +57,7 @@ class WebPagesTest {
     private val webApp = "org.chromium.webapk.test1"
     private val webAppActivity = "org.chromium.chrome.browser.webapps.SameTaskWebApkActivity"
     private val screen = Rect(0, 0, 400, 800)
-    private val bar = Rect(0, 24, 400, 80)
+    private val bar = AddressStrip(24, 80, 400, 800)
     private val belowBar = listOf(Rect(0, 80, 400, 800), Rect(0, 0, 400, 24))
 
     /** What the browser shows, by window. */
@@ -103,7 +104,7 @@ class WebPagesTest {
             rule, PhonePackages.Found(setOf("example.home"), setOf(app.packageName)), false, inFront, visiting) { reason })
     }
 
-    private fun shows(host: String?, editing: Boolean = false, window: Int = 1) {
+    private fun shows(host: String?, editing: Boolean = false, window: Int = 1, bar: AddressStrip = this.bar) {
         shown[window] = Reading(host, bar, editing)
     }
 
@@ -192,6 +193,36 @@ class WebPagesTest {
         settle()
         look()
         assertTrue("the tab switcher shows no site", covered().isEmpty())
+    }
+
+    @Test fun `a browser read while it opens needs no other reading once it is open`() {
+        val growing = Rect(40, 80, 360, 720)
+        shows("instagram.com")
+        look(openWindow(1, growing, focused = true))
+        settle()
+        look(openWindow(1, growing, focused = true))
+        assertEquals("covered where it will be", belowBar.toSet(), covered())
+
+        shows("instagram.com", bar = AddressStrip(19, 64, 320, 640))
+        settle()
+        look(openWindow(1, growing, focused = true))
+        assertEquals("Android 13 tells only its size now", setOf(Rect(40, 80, 360, 99), Rect(40, 144, 360, 720)), covered())
+        val before = reads.get()
+        look(openWindow(1, screen, focused = true))
+        assertEquals(belowBar.toSet(), covered())
+        assertEquals(before, reads.get())
+    }
+
+    @Test fun `a bar that has scrolled away keeps its place when the phone is turned`() {
+        shows("instagram.com")
+        look()
+        settle()
+        shown[1] = null
+        look(openWindow(1, Rect(0, 0, 800, 400)))
+        assertEquals(setOf(Rect(0, 0, 800, 24), Rect(0, 80, 800, 400)), covered())
+        settle()
+        look(openWindow(1, Rect(0, 0, 800, 400)))
+        assertEquals(setOf(Rect(0, 0, 800, 24), Rect(0, 80, 800, 400)), covered())
     }
 
     @Test fun `a new address is noticed from an event`() {

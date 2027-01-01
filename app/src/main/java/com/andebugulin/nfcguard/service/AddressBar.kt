@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.net.toUri
+import com.andebugulin.nfcguard.AddressStrip
 import com.andebugulin.nfcguard.SiteRules
 import java.util.concurrent.ConcurrentHashMap
 
@@ -21,9 +23,9 @@ object AddressBar {
     /**
      * [host] is null when the browser shows no site: a new tab, search words, its tab switcher.
      * It is also null while [editing], when the page behind is still the previous site.
-     * [bar] is the full-width strip on screen to keep usable, so the user can go somewhere else.
+     * [bar] is the strip to keep usable, so the user can go somewhere else.
      */
-    data class Reading(val host: String?, val bar: Rect, val editing: Boolean)
+    data class Reading(val host: String?, val bar: AddressStrip, val editing: Boolean)
 
     private class Browser(
         val address: List<String>,
@@ -85,13 +87,14 @@ object AddressBar {
         fun find(id: String): AccessibilityNodeInfo? =
             root.findAccessibilityNodeInfosByViewId("$browserPackage:id/$id").firstOrNull()
         fun reading(strip: AccessibilityNodeInfo, host: String? = null, editing: Boolean = false): Reading {
-            val window = root.screenBounds()
-            val bounds = strip.screenBounds()
-            return Reading(host, Rect(window.left, bounds.top, window.right, bounds.bottom), editing)
+            val window = root.bounds()
+            val bounds = strip.bounds()
+            return Reading(host, AddressStrip(bounds.top - window.top, bounds.bottom - window.top,
+                window.width(), window.height()), editing)
         }
 
         browser.address.firstNotNullOfOrNull(::find)?.let { address ->
-            val strip = browser.toolbar?.let(::find)?.takeIf { it.screenBounds().contains(address.screenBounds()) }
+            val strip = browser.toolbar?.let(::find)?.takeIf { it.bounds().contains(address.bounds()) }
                 ?: address
             if (address.isFocused && address.isEditable) return reading(strip, editing = true)
             if (browserPackage == DUCKDUCKGO && DUCK_PLAYER_ICONS.any { find(it) != null }) {
@@ -130,7 +133,10 @@ object AddressBar {
         return null
     }
 
-    private fun AccessibilityNodeInfo.screenBounds() = Rect().also(::getBoundsInScreen)
+    /** From Android 14 on in the window itself. Places on the screen shrink with a window that is still opening. */
+    private fun AccessibilityNodeInfo.bounds() = Rect().also {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) getBoundsInWindow(it) else getBoundsInScreen(it)
+    }
 
     private val browsers = ConcurrentHashMap<String, Boolean>()
 

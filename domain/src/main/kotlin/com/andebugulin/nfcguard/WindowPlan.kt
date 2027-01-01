@@ -1,5 +1,8 @@
 package com.andebugulin.nfcguard
 
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /** A rectangle in screen pixels. Right and bottom are exclusive. */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val size: Long
@@ -47,8 +50,23 @@ data class ScreenWindow(
     }
 }
 
+/**
+ * Where an address bar is, measured in its own window of [width] by [height]. From Android 13 on, a window is listed
+ * smaller than it is while it opens, and everything in it is smaller too.
+ */
+data class AddressStrip(val top: Int, val bottom: Int, val width: Int, val height: Int) {
+    /** The full width of this [window]. After a turn or a new size, the bar keeps its height and its edge. */
+    fun on(window: Box): Box {
+        val high = window.bottom - window.top
+        val shrunk = (window.right - window.left).toDouble() / width
+        val scale = if (abs(high - height * shrunk) <= height / 50.0) shrunk else 1.0
+        val from = window.top + if (top + bottom > height) high - height * scale else 0.0
+        return Box(window.left, (from + top * scale).roundToInt(), window.right, (from + bottom * scale).roundToInt())
+    }
+}
+
 /** A browser window showing a site that belongs to the blocked [app]. Its address [bar] stays usable. */
-data class BlockedSite(val app: String, val host: String, val bar: Box)
+data class BlockedSite(val app: String, val host: String, val bar: AddressStrip)
 
 data class WindowPlan(
     val covers: List<Cover> = emptyList(),
@@ -153,7 +171,11 @@ object WindowPlanner {
                     .filter { it.layer > window.layer && it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
                     .partition { it.kind == ScreenWindow.Kind.DIVIDER }
                 val (floated, hiding) = inTheWay.partition { it.isFloatedByApp(exempt) }
-                val place = if (animated) window.atRest(stack, screen) else window.area
+                val place = when {
+                    animated -> window.atRest(stack, screen)
+                    site != null && window.isOpening(site.bar, stack, screen) -> listOf(screen)
+                    else -> window.area
+                }
                 val behindFloated = hiding.fold(place) { left, above -> left.uncoveredBy(above) }
                 if (behindFloated.isEmpty()) continue
                 val visible = floated.fold(behindFloated) { left, above -> left.uncoveredBy(above) }
@@ -166,7 +188,9 @@ object WindowPlanner {
                 }
 
                 // A picture-in-picture window has no address bar, only a place where it used to be.
-                val bar = site?.bar?.takeUnless { window.pip }
+                val bar = site?.bar?.takeUnless { window.pip }?.on(place.reduce { all, part ->
+                    Box(minOf(all.left, part.left), minOf(all.top, part.top), maxOf(all.right, part.right), maxOf(all.bottom, part.bottom))
+                })
                 val area = (listOfNotNull(bar) + covered).fold(visible) { left, box -> left - box }
                 if (area.isEmpty()) continue
                 covered += area
@@ -267,6 +291,15 @@ object WindowPlanner {
         }
         return listOf(Box(box.left, box.top - up, box.right, box.bottom - up))
     }
+
+    /**
+     * A browser as large as the screen, in use and with no other app listed, is narrower only while it opens. A cover
+     * that followed it would leave the page open at the sides.
+     */
+    private fun ScreenWindow.isOpening(bar: AddressStrip, stack: List<ScreenWindow>, screen: Box) =
+        focused && !pip && display == ScreenWindow.MAIN_DISPLAY && bar.width == screen.right && bar.height == screen.bottom &&
+            area.all { it.right - it.left < screen.right } &&
+            stack.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.id != id }
 
     /**
      * Android leaves fully hidden windows out of its list. So when an unfocused system window seems to

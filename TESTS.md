@@ -331,7 +331,10 @@ asked every 200 ms. Behind the lock screen nothing is covered like this or asked
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,
 so another address can be typed. The last address belongs to its window: it survives
-a hidden bar and goes away with the window. A web app installed by Chrome is covered
+a hidden bar and goes away with the window. The bar's place is kept inside that window,
+so the cover fits while the browser opens, turns or changes its size, without another
+reading. Android 13 tells the place and the window's size in two calls, so while the window
+grows they can be a little apart until the next reading. A web app installed by Chrome is covered
 like the app whose site it shows, but not sent Home, because usage events name the browser.
 Below a system dialog its cover goes after 200 ms for the same reason.
 

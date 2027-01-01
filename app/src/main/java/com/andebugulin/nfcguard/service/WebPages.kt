@@ -4,10 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.MainThread
+import com.andebugulin.nfcguard.AddressStrip
 import com.andebugulin.nfcguard.BlockDecider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.BlockedSite
-import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.ScreenWindow
 import com.andebugulin.nfcguard.SiteRules
 import com.andebugulin.nfcguard.data.InstalledApps
@@ -36,7 +36,7 @@ internal class WebPages(
 ) {
     private class Page(val browser: String, var window: AccessibilityWindowInfo) {
         var host: String? = null
-        var bar = Box(0, 0, 0, 0)
+        var bar = AddressStrip(0, 0, 0, 0)
         var stale = false
         var reading = false
         var readAt = -READ_GAP_MS
@@ -129,10 +129,9 @@ internal class WebPages(
                 // Without an address on the screen, or while one is typed, the page is still the last one.
                 if (reading == null) continue
                 val host = if (reading.editing) page.host else reading.host
-                val bar = reading.bar.run { Box(left, top, right, bottom) }
-                if (host == page.host && bar == page.bar) continue
+                if (host == page.host && reading.bar == page.bar) continue
                 page.host = host
-                page.bar = bar
+                page.bar = reading.bar
                 if (pages[id] === page) requestCheck()
             }
             page.reading = false

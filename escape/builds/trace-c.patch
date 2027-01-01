@@ -1,6 +1,6 @@
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
 +++ a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
-@@ -92,7 +92,23 @@
+@@ -92,7 +92,24 @@
              } else {
                  val view = CoverView(display, onTouch)
                  val windows = display.getSystemService(WindowManager::class.java)
@@ -19,21 +19,31 @@
 +                    }
 +                })
 +                if (Build.VERSION.SDK_INT >= 29) view.viewTreeObserver.registerFrameCommitCallback {
-+                    Trace.log("cover $content on screen after=${android.os.SystemClock.elapsedRealtime() - added}")
++                    view.onScreen = true
++                    Trace.log("cover $content id=${view.hashCode()} on screen after=${android.os.SystemClock.elapsedRealtime() - added}")
 +                }
                  Shown(view, windows, box, leaving)
              }
          } catch (e: RuntimeException) {
-@@ -105,6 +121,8 @@
+@@ -105,6 +122,9 @@
      private fun remove(cover: Shown) {
          // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
          runCatching { cover.windows.removeViewImmediate(cover.view) }
-+        Trace.log("cover removed leaving=${cover.leaving} " +
++        // The main thread has to be free to hear of the first frame, so a line with this id can still follow.
++        Trace.log("cover removed id=${cover.view.hashCode()} was-on-screen=${cover.view.onScreen} leaving=${cover.leaving} " +
 +            "${cover.box.left},${cover.box.top},${cover.box.right},${cover.box.bottom}")
      }
  
      private fun contextFor(display: Int): Context? {
-@@ -160,7 +178,10 @@
+@@ -142,6 +162,7 @@
+  * drawing this, and Android shows a new window only once the main thread has reported its first frame.
+  */
+ internal class CoverView(context: Context, private val onTouch: () -> Unit) : FrameLayout(context) {
++    @Volatile var onScreen = false
+     enum class Says { NOTHING, LOCK, WORDS }
+ 
+     private val scope = CanvasDrawScope()
+@@ -160,7 +181,10 @@
          super.onAttachedToWindow()
          postDelayed({
              ready = true

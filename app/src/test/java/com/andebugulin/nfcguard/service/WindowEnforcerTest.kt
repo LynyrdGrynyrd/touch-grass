@@ -270,8 +270,9 @@ class WindowEnforcerTest {
             after(0, blocked)
             assertFalse(what, after(900, ours, blocked).askUsage)
             happens()
-            assertEquals(what, 1_000L, after(0, blocked).nextLook)
-            assertFalse(what, after(999, blocked).askUsage)
+            val words = after(0, blocked).nextLook
+            assertEquals("$what: one look for the words, then one for HOME", 1_000L, words + after(words, blocked).nextLook)
+            assertFalse(what, after(999 - words, blocked).askUsage)
             assertTrue(what, after(1, blocked).askUsage)
             startOver()
         }
@@ -295,6 +296,10 @@ class WindowEnforcerTest {
         opened(1, social)
         val blocked = openWindow(1, screen, focused = true)
         val audio = app.getSystemService(AudioManager::class.java)
+        val words = quiet(blocked, inFront = emptyList()).nextLook
+        ShadowSystemClock.advanceBy(Duration.ofMillis(words))
+        assertFalse("the look for the words asks nothing", requireNotNull(look(blocked)).askUsage)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(4_000 - words))
         for (inFront in listOf(emptyList(), listOf(notes), listOf(notes, social))) {
             val seen = quiet(blocked, inFront = inFront)
             assertFalse("$inFront", seen.sentHome || seen.askUsage)
@@ -319,6 +324,9 @@ class WindowEnforcerTest {
         val audio = app.getSystemService(AudioManager::class.java)
         audio.mode = AudioManager.MODE_IN_CALL
         assertFalse(requireNotNull(look(*windows)).sentHome)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
+        assertEquals("there is no cover to write on", 5_000L, requireNotNull(look(*windows)).nextLook)
+        startOver()
         audio.mode = AudioManager.MODE_NORMAL
         playing()
         assertTrue("there is no time to wait", requireNotNull(look(*windows)).sentHome)
@@ -475,6 +483,21 @@ class WindowEnforcerTest {
             look(openWindow(2, screen, focused = true))
         }
         assertEquals(0, homes())
+    }
+
+    /** The last look for HOME can come just before the words are due, and the one after that seconds later. */
+    @Test fun `words on a cover that stays get one look of their own, in time`() {
+        startOver(next = {})
+        opened(1, social)
+        val due = SystemClock.elapsedRealtime() + 1_500
+        fun next() = requireNotNull(look(openWindow(1, screen))).nextLook
+            .also { ShadowSystemClock.advanceBy(Duration.ofMillis(it)) }
+        next()
+        next()
+        assertEquals(due, SystemClock.elapsedRealtime())
+        assertTrue("only the safety check is left", next() > 4_000)
+        main.idleFor(Duration.ofMillis(100))
+        assertTrue(covers().single().panels().isNotEmpty())
     }
 
     @Test fun `without a quiet second the cover stays and soon says why`() {

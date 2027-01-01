@@ -320,6 +320,8 @@ internal class WindowEnforcer(
             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
             home.settling().takeIf { sent != null },
             untilQuiet?.let { if (ask) 0L else if (it == 0L) again else it },
+            // The words are due. After HOME the check whether it has worked brings them.
+            quiet?.takeIf { covered && home.tries == 0 }?.let { it.seen + EXPLAIN_MS - now }?.takeIf { it > 0 },
             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
             waiting?.let { it.until - now },
             opening?.takeIf { callFirst }?.let { it.until - now },

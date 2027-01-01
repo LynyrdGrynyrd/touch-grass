@@ -344,8 +344,10 @@ internal class WindowEnforcer(
                 ?.let { window.copy(pip = true, area = it.area) } ?: window
         } + listOfNotNull(unlisted)
         val apps = windows.filter { it.kind == ScreenWindow.Kind.APP }
-        // It hides every app if it is the notification shade, but not if an app floats it.
-        val hiding = seen.filter { hidden && !locked && it.kind == ScreenWindow.Kind.SYSTEM && it.focused }
+        // It hides what is below if it is the notification shade, but maybe not if an app floats it. A smaller one
+        // leaves enough free for a cover.
+        val hiding = seen.filter { window -> !locked && window.kind == ScreenWindow.Kind.SYSTEM &&
+            window.area.sumOf { it.size } * WindowPlanner.OPEN_FRACTION >= screen.size }
         findNames(listed, apps + hiding, now)
         val newest = nameless.values.maxOfOrNull { it.since }?.let { now - it }
 
@@ -391,7 +393,7 @@ internal class WindowEnforcer(
             }
         }
 
-        val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
+        val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && apps.none { it.app == null } && (locked || !noApp)
         // The notification shade and the power menu can be see-through, and only they know where. A dialog has round
         // corners and a margin.
         val belowSystem = if (!coverBelow || callFirst) emptyList() else below.mapTo(hashSetOf(UNLISTED)) { it.id }

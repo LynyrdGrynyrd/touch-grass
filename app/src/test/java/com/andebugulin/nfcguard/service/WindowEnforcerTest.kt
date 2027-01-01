@@ -57,6 +57,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowAccessibilityWindowInfo
 import org.robolectric.shadows.ShadowSettings
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowWindowManagerImpl
@@ -2497,6 +2498,61 @@ class WindowEnforcerTest {
         val looks = watch(silent, 60_000)
         assertTrue("$looks looks in a minute", looks <= 13)
         assertFalse(requireNotNull(look(silent, inFront = listOf(social))).sentHome)
+    }
+
+    /** Robolectric knows only the question for a window's content that the app asks up to Android 12. */
+    @Implements(AccessibilityWindowInfo::class)
+    class AnsweringWindows : ShadowAccessibilityWindowInfo() {
+        @Implementation(minSdk = Build.VERSION_CODES.TIRAMISU)
+        fun getRoot(prefetchingStrategy: Int): AccessibilityNodeInfo? = getRoot()
+    }
+
+    /** With gestures instead of buttons nothing is listed in the strip below it, so it does not fill the screen. */
+    @Test @Config(sdk = [26, 28, 34], shadows = [AnsweringWindows::class])
+    fun `below a large window from before we connected a blocked app goes Home too`() {
+        startOver(next = {})
+        val overlay = openWindow(93, allButAStrip, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true,
+            root = rootOf("example.overlay"))
+        watch(overlay, 2_000) { homes() > 0 }
+        assertEquals(1, homes())
+    }
+
+    @Test @Config(sdk = [26, 28, 34], shadows = [AnsweringWindows::class])
+    fun `a large window from before we connected does not hide an app that is listed below it`() {
+        opened(1, social)
+        opened(3, notes)
+        val overlay = openWindow(93, allButAStrip, AccessibilityWindowInfo.TYPE_SYSTEM, root = rootOf("example.overlay"))
+        val before = checks
+        look(overlay, openWindow(3, screen, focused = true))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        look(overlay, openWindow(3, screen, focused = true))
+        waitFor("the name is known") { checks > before }
+        assertTrue(requireNotNull(look(overlay, openWindow(1, screen, focused = true))).sentHome)
+    }
+
+    @Test @Config(sdk = [26, 28, 34], shadows = [AnsweringWindows::class])
+    fun `a large window on the lock screen is not asked for its name`() {
+        val overlay = openWindow(93, allButAStrip, AccessibilityWindowInfo.TYPE_SYSTEM, root = rootOf("example.overlay"))
+        repeat(5) {
+            look(overlay, locked = true)
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        }
+        assertEquals(0, checks)
+    }
+
+    /** Music from before the blocked app has to stay known as such, or HOME would close it. */
+    @Test @Config(sdk = [26, 28, 34]) fun `a large window that never says whose it is does not turn music into the blocked app's sound`() {
+        opened(1, social)
+        opened(3, notes)
+        val silent = openWindow(96, allButAStrip, AccessibilityWindowInfo.TYPE_SYSTEM)
+        look(silent, openWindow(3, screen, focused = true))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(2_000))
+        playing(2)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(2_000))
+        look(silent, openWindow(3, screen, focused = true))
+        assertFalse(quiet(silent, openWindow(1, screen, focused = true)).sentHome)
+        assertEquals(0, homes())
     }
 
     /** Reading anything from a window makes older Android versions send every change in it from then on. */

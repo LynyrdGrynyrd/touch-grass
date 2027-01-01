@@ -100,7 +100,7 @@ object WindowPlanner {
     private const val SHARED_FRACTION = 8
 
     /** A cover that leaves at least this fraction of the app open below other apps' floating windows is not enough. */
-    private const val OPEN_FRACTION = 4
+    const val OPEN_FRACTION = 4
 
     /**
      * @param screen the full size of the main display.

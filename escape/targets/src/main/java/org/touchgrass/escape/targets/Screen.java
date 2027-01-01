@@ -15,6 +15,9 @@ import android.os.Bundle;
 public class Screen extends Activity {
     /** Enter picture-in-picture on leaving. */
     private boolean pip;
+    private boolean left;
+    /** Ends the sound of an app that plays only while it is open. */
+    private Runnable silence = () -> {};
 
     @Override
     protected void onCreate(Bundle state) {
@@ -39,8 +42,12 @@ public class Screen extends Activity {
         // As banks do, so that nobody can be led to tap through another app's window.
         findViewById(android.R.id.content).setFilterTouchesWhenObscured(intent.getBooleanExtra("shy", false));
         int usage = intent.getIntExtra("sound", 0);
-        if (usage != 0) getWindow().getDecorView().postDelayed(
-                () -> Sound.play(getApplicationContext(), usage), intent.getIntExtra("soundafter", 0));
+        boolean pauses = intent.getBooleanExtra("pauses", false);
+        if (usage != 0) getWindow().getDecorView().postDelayed(() -> {
+            if (pauses && left) return;
+            Runnable stop = Sound.play(getApplicationContext(), usage);
+            if (pauses) silence = stop;
+        }, intent.getIntExtra("soundafter", 0));
         if (intent.getBooleanExtra("dialogs", false)) flicker(new AlertDialog.Builder(this)
                 .setMessage("Escape").setCancelable(false).create());
         if (intent.getBooleanExtra("ask", false)) requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
@@ -95,8 +102,17 @@ public class Screen extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        left = false;
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        left = true;
+        silence.run();
+        silence = () -> {};
         log("stop");
     }
 

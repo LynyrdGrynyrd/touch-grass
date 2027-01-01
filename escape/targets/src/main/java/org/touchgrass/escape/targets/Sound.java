@@ -11,8 +11,12 @@ import android.media.AudioTrack;
 class Sound {
     private static final int RATE = 8_000;
 
-    /** The rig tells the apps' players apart by their usage. */
-    static void play(Context context, int usage) {
+    /**
+     * The rig tells the apps' players apart by their usage.
+     *
+     * @return what ends it, as a video app does when it is left.
+     */
+    static Runnable play(Context context, int usage) {
         AudioAttributes attributes = new AudioAttributes.Builder().setUsage(usage).build();
         short[] second = new short[RATE];
         for (int i = 0; i < RATE; i++) second[i] = (short) (3_000 * Math.sin(2 * Math.PI * 440 * i / RATE));
@@ -25,15 +29,20 @@ class Sound {
                 .build();
         track.write(second, 0, RATE);
         track.setLoopPoints(0, RATE, -1);
-        context.getSystemService(AudioManager.class).requestAudioFocus(
-                new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                        .setAudioAttributes(attributes)
-                        .setWillPauseWhenDucked(true)
-                        .setOnAudioFocusChangeListener(change -> {
-                            if (change == AudioManager.AUDIOFOCUS_GAIN) track.play();
-                            else track.pause();
-                        })
-                        .build());
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        AudioFocusRequest request = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attributes)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(change -> {
+                    if (change == AudioManager.AUDIOFOCUS_GAIN) track.play();
+                    else track.pause();
+                })
+                .build();
+        audio.requestAudioFocus(request);
         track.play();
+        return () -> {
+            track.release();
+            audio.abandonAudioFocusRequest(request);
+        };
     }
 }

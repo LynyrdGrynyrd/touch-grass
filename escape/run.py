@@ -1210,36 +1210,56 @@ def permission_dialog(rig, name):
 # ---- Sound
 
 GAME, MEDIA = 14, 1  # AudioAttributes.USAGE_GAME and USAGE_MEDIA. They tell the two apps' players apart.
+# A build may tell who plays by what has started since the phone was last at rest.
+AT_REST = ["sh input keyevent HOME", "wait 2000", "mark"]
+MUSIC = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
 
 
-def sound(after):
+def sound(after=0, pauses=False, music=False):
     def play(rig, name):
-        """The blocked app plays a sound so many ms after it opened, and never stops it by itself."""
-        timeline = rig.device.probe(name, 24_000, [
-            "wait 500", "sounds", "mark",
-            f"sh am start --ei sound {GAME} --ei soundafter {after} -n {BLOCKED}/{SCREEN}"], after=[])
-        played = timeline.playing(GAME)
-        shut = min([*timeline.events(BLOCKED, "pause"),
-                    *(at for at, cover, _ in timeline.cells if cover and at >= timeline.start)], default=timeline.end)
-        began, stopped = (played[0][0], played[-1][1]) if played else (shut, shut)
-        timeline.happened = bool(played)
-        timeline.under = {"sound_ms": max(0, stopped - max(began, shut)), "sound_left": stopped >= timeline.last,
-                          "homes": rig.device.homes_during(timeline)}
-        return timeline
+        """The blocked app plays a sound so many ms after it opened. Without a pause it never stops by itself."""
+        return heard(rig, rig.device.probe(name, 30_000, [
+            "taps off", "sounds", *([MUSIC, "wait 3000"] if music else []), *AT_REST,
+            f"sh am start --ei sound {GAME} --ei soundafter {after} --ez pauses {str(pauses).lower()} "
+            f"-n {BLOCKED}/{SCREEN}", "wait 300", "taps on"], after=[]))
     return play
+
+
+def playing_before_focus(rig, name):
+    """The app plays already when focus starts, and is opened after that."""
+    device = rig.device
+    rig.app.load(session(rig.allow, active=False))
+    device.start(BLOCKED, f"--ei sound {GAME}")
+    time.sleep(2)
+    device.home()
+    rig.app.load(session(rig.allow, active=rig.focused))
+    time.sleep(3)
+    return heard(rig, device.probe(name, 25_000, ["taps off", "sounds", *AT_REST, OPEN, "wait 300", "taps on"], after=[]))
+
+
+def heard(rig, timeline):
+    """Add how long the blocked app's sound went on behind a block."""
+    played = timeline.playing(GAME)
+    shut = min([*timeline.events(BLOCKED, "pause"),
+                *(at for at, cover, _ in timeline.cells if cover and at >= timeline.start)], default=timeline.end)
+    began, stopped = (played[0][0], played[-1][1]) if played else (shut, shut)
+    timeline.happened = bool(played) or rig.focused  # With focus on, no sound at all is just as good.
+    timeline.under = {"sound_ms": max(0, stopped - max(began, shut)), "sound_left": stopped >= timeline.last,
+                      "homes": rig.device.homes_during(timeline)}
+    return timeline
 
 
 def silent(rig, name):
     """The blocked app opens without a sound and is left open."""
-    timeline = rig.device.probe(name, 24_000, ["wait 500", "mark", OPEN])
+    timeline = rig.device.probe(name, 25_000, ["taps off", *AT_REST, OPEN, "wait 300", "taps on"])
     timeline.under = {"homes": rig.device.homes_during(timeline)}
     return timeline
 
 
 def music(rig, name):
     """An allowed app plays music, and then the blocked app opens without a sound of its own."""
-    play = f"sh am start --ei sound {MEDIA} -n {ALLOWED}/{SCREEN}"
-    timeline = rig.device.probe(name, 15_000, ["wait 500", "sounds", play, "wait 3000", "mark", OPEN])
+    timeline = rig.device.probe(name, 18_000, [
+        "taps off", "sounds", MUSIC, "wait 3000", *AT_REST, OPEN, "wait 300", "taps on"])
     spans = timeline.playing(MEDIA)
     timeline.under = {"reached": {
         "opened": any(begun <= timeline.start < end for begun, end in spans), "touched": None, "under_cover_ms": None,
@@ -1505,8 +1525,14 @@ ROUTES = {
     "shy_app": Route(shy_app, reach=True),
     "permission_dialog": Route(permission_dialog, reach=True),
     "silent": Route(silent),
-    "sound": Route(sound(0), note="The app goes on playing until it is stopped."),
-    "sound_later": Route(sound(5_000), note="The app starts to play 5 s after it opened, and goes on until it is stopped."),
+    "sound": Route(sound(), note="The app plays at once, and goes on until it is stopped."),
+    "sound_later": Route(sound(5_000, pauses=True),
+                         note="The app starts to play 5 s after it opened, and pauses when it is left."),
+    "sound_over_music": Route(sound(3_000, pauses=True, music=True),
+                              note="An allowed app's music plays. The blocked app starts its own sound 3 s after it "
+                                   "opened, and pauses when it is left."),
+    "playing_before_focus": Route(playing_before_focus, own_state=True,
+                                  note="The app was playing before focus started. That its sound may go on is a known limit."),
     "music": Route(music, reach=True, note="An allowed app's music has to play on through a block."),
     "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
     "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
@@ -1540,7 +1566,7 @@ GROUPS = {
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
              "emergency_dialer_over_app"],
     "obscured": ["shy_app", "permission_dialog"],
-    "sound": ["silent", "sound", "sound_later", "music"],
+    "sound": ["silent", "sound", "sound_later", "sound_over_music", "music", "playing_before_focus"],
     "website": ["website"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],

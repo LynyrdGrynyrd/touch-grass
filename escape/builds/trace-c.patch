@@ -165,7 +165,7 @@
 +}
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -150,6 +150,7 @@
+@@ -161,6 +161,7 @@
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -173,7 +173,7 @@
              val now = SystemClock.elapsedRealtime()
              val opening = Call(window, now - age + CALL_WAIT_MS)
              if (isOneMoreDialog(now)) {
-@@ -173,6 +174,7 @@
+@@ -184,6 +185,7 @@
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
@@ -181,7 +181,7 @@
          val now = SystemClock.elapsedRealtime()
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
-@@ -198,13 +200,17 @@
+@@ -209,13 +211,17 @@
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -199,10 +199,10 @@
              clear(forgetHome = false)
              return null
          }
-@@ -281,12 +287,27 @@
-             }
+@@ -293,13 +299,28 @@
          }
  
+         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
 +        val planned = SystemClock.elapsedRealtime()
          val complete = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true, reason)
 +        Trace.log("look event-to-look=${if (woken == 0L) -1 else began - woken} list=${listedAt - began} " +
@@ -219,15 +219,16 @@
 +            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left")
          // What an app floats over everything can't be covered.
          val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
+         listen(nothingBlocked, now)
          val untilQuiet = untilQuiet(plan.home?.app, seen, now)
          // With the focus elsewhere, HOME has done its work, whatever the list says.
          val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
 +        if (plan.home != null) Trace.changed("home? covered=$covered quiet=${untilQuiet == 0L} in-front=$inFront call=${service.isCallOn()} " +
-+            "music=${service.getSystemService(AudioManager::class.java).isMusicActive} tries=${home.tries}")
++            "music=${service.getSystemService(AudioManager::class.java).isMusicActive} heard=${heard != null} new-sound=${newSound()} tries=${home.tries}")
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
-@@ -461,6 +482,7 @@
+@@ -498,6 +519,7 @@
              scope.launch {
                  val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
                  owner.asking = false
@@ -235,7 +236,7 @@
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -475,7 +497,10 @@
+@@ -512,7 +534,10 @@
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Looper
 import android.os.Build
 import android.os.SystemClock
@@ -590,7 +591,7 @@ class WindowEnforcerTest {
         opened(1, social)
         look(openWindow(1, screen, focused = true))
         opened(2, "com.android.phone")
-        enforcer.ringing()
+        enforcer.callStarts()
         assertEquals(500, requireNotNull(look(openWindow(1, screen, focused = true))).nextLook)
         ShadowSystemClock.advanceBy(Duration.ofMillis(500))
         assertEquals(listOf(social), requireNotNull(look(openWindow(1, screen, focused = true))).blocked)
@@ -613,6 +614,72 @@ class WindowEnforcerTest {
         assertEquals(listOf(bottom), covers().map { it.bounds() })
         look(*split)
         assertEquals(listOf(bottom), covers().map { it.bounds() })
+    }
+
+    /** As on Android 14, where the list can be 450 ms behind. */
+    @Test fun `opening dialogs in the phone app does not show the blocked app beside it`() {
+        opened(1, social)
+        opened(2, "com.android.phone")
+        val popup = Rect(50, 100, 350, 300)
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        look(*split)
+        var open = 0
+        var longest = 0
+        var stretch = 0
+        for (time in 0 until 60_000 step 50) {
+            val shownFor = time % 700
+            val dialog = 100 + time / 700
+            if (shownFor == 0) opened(dialog, "com.android.phone")
+            if (shownFor < 450) look(*split)
+            else look(openWindow(dialog, popup, focused = true), openWindow(2, top), openWindow(1, bottom))
+            stretch = if (covers().isEmpty()) stretch + 50 else 0
+            if (stretch > 0) open += 50
+            longest = maxOf(longest, stretch)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(50))
+        }
+        assertTrue("open for $open ms of 60 s", open <= 3_000)
+        assertTrue("at most $longest ms at a time", longest <= 500)
+    }
+
+    @Test fun `a call made right after a dialog in the phone app still gets the whole screen`() {
+        val audio = app.getSystemService(AudioManager::class.java)
+        opened(1, social)
+        opened(2, "com.android.phone")
+        val popup = Rect(50, 100, 350, 300)
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        val callScreen = openWindow(50, screen, focused = true)
+        fun dialogThenDial() {
+            enforcer.clear()
+            audio.mode = AudioManager.MODE_NORMAL
+            look(*split)
+            opened(3, "com.android.phone")
+            look(openWindow(3, popup, focused = true), *split)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
+            look(*split)
+            assertEquals(listOf(bottom), covers().map { it.bounds() })
+        }
+        dialogThenDial()
+        opened(50, "com.android.incallui")
+        assertEquals("until Android says there is a call", listOf(bottom), covers().map { it.bounds() })
+        audio.mode = AudioManager.MODE_IN_CALL
+        enforcer.callStarts()
+        assertTrue(covers().isEmpty())
+        look(*split)
+        assertTrue(covers().isEmpty())
+        look(callScreen)
+        assertTrue(covers().isEmpty())
+
+        // Android 8 to 11 never says so.
+        dialogThenDial()
+        opened(51, "com.android.incallui")
+        look(openWindow(51, screen, focused = true))
+        assertTrue(covers().isEmpty())
+
+        dialogThenDial()
+        audio.mode = AudioManager.MODE_IN_CALL
+        opened(52, "com.android.incallui")
+        assertTrue("during a call every window of it counts", covers().isEmpty())
+        assertEquals(0, homes())
     }
 
     @Test fun `over the lock screen a listed app is covered and Home is left alone`() {

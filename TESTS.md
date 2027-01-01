@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 48 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 50 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 8 | when HOME is sent, and the 500 ms it gets to take effect |
 | `BlockerServiceTickTest` | 46 | one check: how it looks, which enforcer acts, the allow path, gentle visits, a busy main thread, and the gates before it |
@@ -245,8 +245,13 @@ frames of more than 50 ms, less one for each quicker frame, it shows the finishe
 
 A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
 too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.
-From Android 12 the covers also go when the phone starts to ring. They come back around the call
+From Android 12 the covers also go when the phone rings or dials. They come back around the call
 pop-up, or after 300 ms.
+
+In split screen the phone app's own dialogs would show the blocked app next to it again and again.
+So while the phone app is already in view and there is no call, they do this once in 10 seconds.
+A call screen that follows such a dialog before Android reports the call keeps the cover over the
+blocked half until then. Android 8 to 11 tell us nothing, so there it stays until the window list has the call.
 
 In split screen nothing goes Home. Each blocked half is covered, and the divider and
 the navigation bar stay free, so either one still ends it.

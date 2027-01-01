@@ -118,8 +118,8 @@ class BlockerService : Service() {
         ContextCompat.registerReceiver(this, systemChanges, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             ringing = AudioManager.OnModeChangedListener { mode ->
-                if (mode == AudioManager.MODE_RINGTONE) {
-                    ForegroundDetectorService.windows?.ringing()
+                if (mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL) {
+                    ForegroundDetectorService.windows?.callStarts()
                     monitor.requestCheck()
                 }
             }.also {

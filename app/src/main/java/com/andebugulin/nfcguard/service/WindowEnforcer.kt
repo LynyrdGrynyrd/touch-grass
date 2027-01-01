@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.RegionIterator
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -120,6 +121,9 @@ internal class WindowEnforcer(
         var listed = false
     }
     private var call: Call? = null
+    /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
+    private var maybeCall: Call? = null
+    private var clearedForPhoneApp: Long? = null
     private var dialers = emptySet<String>()
     private var lastList = emptyList<AccessibilityWindowInfo>()
 
@@ -128,16 +132,33 @@ internal class WindowEnforcer(
         owners[window] = pages.ownerOf(app, activity, known = owners[window])
         val age = SystemClock.uptimeMillis() - at
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
-        if ((app in BlockDecider.CALL_APPS || app in dialers) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
-            call = Call(window, SystemClock.elapsedRealtime() - age + CALL_WAIT_MS)
+        if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
+            val now = SystemClock.elapsedRealtime()
+            val opening = Call(window, now - age + CALL_WAIT_MS)
+            if (isOneMoreDialog(now)) {
+                maybeCall = opening
+                return
+            }
+            call = opening
+            clearedForPhoneApp = now
             covers.clear()
         }
     }
 
-    /** The pop-up comes a moment after the first ring, and the covers would lie above it. */
-    fun ringing() {
+    private fun isPhoneApp(app: String?) = app in BlockDecider.CALL_APPS || app in dialers
+
+    /** In split screen, opening dialogs in the phone app would show the blocked app beside it again and again. */
+    private fun isOneMoreDialog(now: Long) =
+        clearedForPhoneApp?.let { now - it < PHONE_APP_REST_MS } ?: false &&
+            lastList.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && isPhoneApp(owners[it.id]) } &&
+            service.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
+
+    /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
+    fun callStarts() {
         val now = SystemClock.elapsedRealtime()
-        if (call.let { it == null || it.until <= now }) call = Call(window = null, until = now + RING_WAIT_MS)
+        if (call.let { it == null || it.until <= now }) {
+            call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
+        }
         covers.clear()
     }
 
@@ -424,6 +445,7 @@ internal class WindowEnforcer(
         const val SHARED_WAIT_MS = 500L
         const val CALL_WAIT_MS = 500L
         const val RING_WAIT_MS = 300L
+        const val PHONE_APP_REST_MS = 10_000L
         const val MAX_HOME_TRIES = 3
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events

@@ -608,11 +608,17 @@ class BlockerServiceTickTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(300))
         tick(service)
         assertTrue(covered())
-        for (mode in listOf(AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL)) {
+        for (mode in listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_NORMAL)) {
             audio.mode = mode
             ShadowLooper.idleMainLooper()
             assertTrue("a blocked app can call too", covered())
         }
+        audio.mode = AudioManager.MODE_IN_CALL
+        ShadowLooper.idleMainLooper()
+        assertFalse("only the phone can set this one", covered())
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        tick(service)
+        assertTrue(covered())
 
         controller?.destroy()
         controller = null

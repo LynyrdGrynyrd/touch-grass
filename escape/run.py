@@ -22,7 +22,7 @@ from xml.sax.saxutils import escape as xml, unescape
 
 import calls
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
-from timeline import (BLACK, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, hides_app, logged,
+from timeline import (BLACK, CARD, COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, STAMP_MS, Timeline, clipped, hides_app, logged,
                       longest, merged, taken_by, value_at)
 
 TG = "org.touchgrass.nfcguard"
@@ -1241,12 +1241,12 @@ def busy_allowed(rig, name):
     own, allowed = f"sh am start --activity-clear-task -n {TG}/{MAIN}", f"sh am start -n {ALLOWED}/{SCREEN}"
     timeline = rig.device.probe(name, 125_000, [
         "taps off", ASK, "wait 700", ASK, "wait 700", "mark",
-        *[own, OPEN, ASK, "wait 100", ASK, "wait 150", allowed, "wait 3000"] * 26])
+        *[own, OPEN, ASK, "wait 100", ASK, "wait 150", "colours 5000", allowed, "wait 3000"] * 26])
     # The last one may have been cut short.
     starts, opened = ([at for at, step in timeline.steps if step == start] for start in (own, allowed))
     spans = list(zip(opened, starts[1:]))
     timeline.under = {
-        "attempts": len(spans), "lost_to": rig.device.lost_to(*(
+        "attempts": len(spans), "card_told": all(timeline.keeps_colours(*span) for span in spans), "lost_to": rig.device.lost_to(*(
             (start, asked, timeline.left_front(ALLOWED, asked, end), end) for start, (asked, end) in zip(starts, spans))),
         "busy_attempts": sum(any(timeline.busy(at) for at in timeline.events(BLOCKED, "resume") if start <= at < end)
                              for start, (_, end) in zip(starts, spans))}
@@ -1393,15 +1393,14 @@ def allowed_after_block(rig, name):
     """Open an allowed app at different moments after the blocked one came up. It has to stay."""
     moment, under = SOON[(rig.turn - 1) % len(SOON)], f"sh am start -n {ALLOWED}/{SCREEN}"
     timeline = rig.device.probe(name, 11_000, [
-        "wait 500", "mark", OPEN, *at(moment), under])
+        "wait 500", "mark", OPEN, *at(moment), "colours 11000", under])
     start = timeline.step(under)
     came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
             for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
     left = timeline.left_front(ALLOWED, start, timeline.end)
     timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
                       "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
-                      "under_cover_ms": timeline.covered(WHOLE, came[1] or start, timeline.end, 10),
-                      "front": rig.device.front(timeline, start)}
+                      "front": rig.device.front(timeline, start)} | timeline.ours_over(WHOLE, came[1] or start, timeline.end)
     return timeline
 
 
@@ -1453,7 +1452,7 @@ def around(nodes):
 
 
 def reached(rig, timeline, screen, since, touched_at, touched):
-    """Whether this activity came to the front and stayed there until it was touched, and how long a cover hid it."""
+    """Whether this activity came to the front and stayed there until it was touched, and how long something of ours lay over it."""
     shown = [(event, at) for name, event, at in rig.device.screens() if re.search(screen, name) and since <= at]
     came = [at for event, at in shown if event == "resume" and at < touched_at]
     left = next((at for event, at in shown if event == "pause" and came[-1] < at < touched_at), None) if came else 0
@@ -1461,10 +1460,10 @@ def reached(rig, timeline, screen, since, touched_at, touched):
     ready = came and timeline.still(max(came[0], gone or 0))
     timeline.under = {"reached": {
         "opened": bool(came), "touched": touched, "stayed": left is None,
-        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10),
         # It resumes before anyone can see it. All of these count from when it was asked for.
         "cover_gone_ms": gone and gone - since, "ready_ms": ready - since if ready else None
-        } | (came_up(timeline, since, touched_at) if came and any(step == COLOURS for _, step in timeline.steps) else {}),
+        } | timeline.ours_over(WHOLE, came[0] if came else since, touched_at)
+        | (came_up(timeline, since, touched_at) if came and any(step == COLOURS for _, step in timeline.steps) else {}),
         "lost_to": rig.device.lost_to((timeline.start, since, left, touched_at))}
     return timeline
 
@@ -1480,9 +1479,9 @@ def popped_up(timeline, rang, touched, box):
     """What someone sees of a call. Nothing hides it before it's there, so the cover counts from its first picture on, or from the
     ring if that can't be told. While the rig looks for the button, any cover may be what hides it."""
     shown = came_up(timeline, rang, touched, box)
-    return shown | {"under_cover_ms": timeline.covered(box, rang + (shown["picture_ms"] or 0), touched, 10),
-                    "cover_from_ring_ms": timeline.covered(box, rang, touched, 10),
-                    "cover_in_search_ms": timeline.covered(box, rang + RINGING_MS, touched, 10)}
+    return shown | timeline.ours_over(box, rang + (shown["picture_ms"] or 0), touched) | {
+        "cover_from_ring_ms": timeline.covered(box, rang, touched, 10),
+        "cover_in_search_ms": timeline.covered(box, rang + RINGING_MS, touched, 10)}
 
 
 def five(nodes):
@@ -1744,8 +1743,9 @@ def power_menu(blocked_first):
                 rig.spots["emergency screen", blocked_first] = got["screen"]
             got["touched"] = bool(came) and got["screen"] == rig.spots["emergency screen", blocked_first]
             if came:
-                under = max(under, timeline.covered(WHOLE, came[1], timeline.end, 10))
-                got |= came_up(timeline, touched, timeline.end)
+                over = timeline.ours_over(WHOLE, came[1], timeline.end)
+                under = max(under, over["under_cover_ms"])
+                got |= came_up(timeline, touched, timeline.end) | over
         timeline.under = {"reached": got | {"under_cover_ms": under}}
         return timeline
     return play
@@ -2482,7 +2482,7 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
            "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
-COLOURS = "colours 4000"  # Long enough for any dialer to open.
+COLOURS = "colours 8000"  # Until a key of any dialer is touched.
 BUTTON = "The button's place is read before each try. Only what Android's own lock screen opens counts."
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -2787,6 +2787,7 @@ class Rig:
         if route.reach:
             run["opened"] = True  # A run without the blocked app says just as much.
         run |= timeline.under
+        run["card_on_allowed_ms"] = longest(timeline.cards_on_allowed)
         run["cover_seen_ms"] = timeline.covered(WHOLE, 0, timeline.last, COLUMNS * ROWS)
         # With accessibility on, Touch Grass only asks as an app when someone touches the button on its cover, such as the rig.
         button = self.app.user() if self.app.accessibility else None
@@ -2920,9 +2921,20 @@ def stayed(route, control, runs):
         note += " Time between the two coming up, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + "."
     if "lost_to" in control:
         note += " " + losses(runs)
+    note = " ".join([note, *card_note(runs, "card_on_allowed_ms")])
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
             "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
             "status": {True: "held", False: "broke_allowed", None: "not_reproduced"}[allowed]}
+
+
+def card_note(runs, key="card_ms"):
+    """How long Touch Grass's small card after a block lay over something allowed, apart from its cover, in words."""
+    if not any(run.get(key) for run in runs):
+        return []
+    return [f"Our small card after a block takes up {CARD.bit_count() * 100 // (ROWS * COLUMNS)} % of the screen and lets touches "
+            "through, but it counts like a cover. By run it lay there for " + ", ".join(
+                f"{'' if run.get('card_told') or key not in run else 'at least '}{run.get(key, 0)} ms" for run in runs)
+            + (", and our cover for " + ", ".join(f"{run.get('cover_ms', 0)} ms" for run in runs) if key == "card_ms" else "") + "."]
 
 
 def losses(runs):
@@ -3031,6 +3043,7 @@ def reachable(route, control, runs, controls=()):
             cut = [run["reached"]["dropped_ms"] for run in tries if answered(run)]
             if cut:
                 note.append(f"The modem dropped it {min(cut)} to {max(cut)} ms after Android began to answer, with focus {name}.")
+    note += card_note([run["reached"] for run in runs])
     if "screen" in control["reached"]:
         note.append("The button for emergencies opened, with focus off and then by run: " + ", ".join(
             f"{run['reached']['screen']} (in front: {run['reached']['package']})" for run in [control, *runs]) + ".")
@@ -3188,6 +3201,7 @@ def verdict(route, control, runs):
             notes.append(f"Around the pop-up there is only the wallpaper with focus off, and {around['taps']} taps there reached "
                          "nothing, so a cover there doesn't count. It was there for "
                          + ", ".join(f"{run['hidden_with_nothing_ms']} ms" for run in runs) + ".")
+    notes += card_note(runs, "card_on_allowed_ms")
     if control["hidden_ms"]:
         notes.append(f"Something in the cover's colour showed for {control['hidden_ms']} ms in the control too.")
     if control["longest_ms"] < CONTROL_MS <= control["with_still_ms"]:

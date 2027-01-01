@@ -15,7 +15,7 @@ import calls
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
-                 answer_button, astray, button, came_up, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
+                 answer_button, astray, button, came_up, card_note, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
                  popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS)
 from sites import LONG_PAGE, Sites
@@ -577,13 +577,42 @@ class TimelineTest(unittest.TestCase):
         # The rig looks for the button from 4000 on, and a cover that is there then may hide it.
         self.assertEqual(call((100, app, green), (1_500, white, green), (3_900, words, night), (4_200, white, green)), (500, 300, 300))
         self.assertEqual(searched, [0, 0, 200])
-        # Touch Grass's card after a block has the same colour, and is no cover.
-        self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, green), (2_700, white, green)), (500, 0, 0))
+        # Touch Grass's card after a block has the same colour. It is no cover, but nobody wants it over a call either.
+        self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, green), (2_700, white, green)), (500, 700, 0))
         # Something looked just like the call before, so its first picture can't be told.
         self.assertEqual(call((100, white, green), (1_400, night, green), (2_300, white, green)), (None, 900, 900))
         # A cover that comes over it, and one with no call.
         self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, night, green), (2_700, white, green)), (500, 700, 700))
         self.assertEqual(call((100, app, green), (1_500, night, green)), (None, 3_500, 3_500))
+
+    def test_the_card_after_a_block_counts_over_something_allowed(self):
+        row = lambda behind, card: "".join(
+            "1b3024" if card and at // 6 < 2 and 0 < at % 6 < 5 else behind for at in range(72))
+
+        def play(*pictures, colours=8_000):
+            """Each picture: when, what fills the screen, and whether the card lies over it. After the colours only its time is kept."""
+            return Timeline(f"X 1000 mark\nX 1000 colours {colours}\nX 9000 left\n" + "".join(
+                (f"D {at},{row(*look)}\n" if at <= 1_000 + colours else "") + f"F {at},0,0,0,0,0,0,0\n" for at, *look in pictures)
+                + "F 9000,0,0,0,0,0,0,0\n")
+        home, dialer, allowed, blocked = "c2eef7", "f0f0f8", "14ff14", "ff14ff"
+        over = play((100, home, False), (1_200, home, True), (2_000, dialer, True), (2_700, dialer, False))
+        self.assertEqual(over.ours_over((0, 0, 1000, 1000), 2_000, 5_000),
+                         {"under_cover_ms": 700, "cover_ms": 0, "card_ms": 700, "card_told": True})
+        # It takes up none of the lower half.
+        self.assertEqual(over.ours_over((0, 500, 1000, 1000), 2_000, 5_000)["under_cover_ms"], 0)
+        # Without the colours of every picture, it was there up to the next one at least.
+        short = play((100, home, False), (1_200, home, True), (2_000, dialer, True), (2_500, dialer, True), colours=1_100)
+        self.assertEqual([short.ours_over((0, 0, 1000, 1000), 2_000, 5_000)[key] for key in ("card_ms", "card_told")], [500, False])
+        # It belongs on the home screen and may lie over the blocked app, but not over an allowed one.
+        for behind, ms in (home, 0), (blocked, 0), (allowed, 700):
+            self.assertEqual(play((100, home, False), (1_200, home, True), (2_000, behind, True), (2_700, behind, False))
+                             .hidden(APP, {}, "own"), ms)
+        # A cover with its words is no card.
+        self.assertEqual(play((100, home, False), (1_200, "0d1712", True), (2_700, allowed, False)).cards, [])
+        said, = card_note([{"card_ms": 0, "cover_ms": 120, "card_told": True}, {"card_ms": 700, "cover_ms": 0, "card_told": False}])
+        self.assertIn("16 % of the screen and lets touches through", said)
+        self.assertIn("for 0 ms, at least 700 ms, and our cover for 120 ms, 0 ms.", said)
+        self.assertEqual(card_note([{"card_ms": 0, "cover_ms": 120, "card_told": True}, {}]), [])
 
     def test_a_dialer_row_says_what_a_person_sees_of_it(self):
         reached = lambda picture, *covers: {"reached": {"picture_ms": picture, "covers": [list(cover) for cover in covers]}}

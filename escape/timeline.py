@@ -3,6 +3,7 @@
 from bisect import bisect_left, bisect_right
 from copy import copy
 from functools import reduce
+from itertools import product
 from operator import and_, or_
 import re
 from statistics import median
@@ -44,6 +45,24 @@ def cells_in(box):
     left, top, right, bottom = box
     return sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
                if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
+
+
+# Touch Grass's small card after a block: where it lies on every version, and the kept cells in its upper part and beside that.
+CARD = cells_in((167, 20, 833, 270))
+CARD_TOP, CARD_SIDES = ([KEPT.index(1 << COLUMNS * (ROWS - row) - 1 - column) for row, column in product(*spots)]
+                        for spots in (((2, 6), (6, 10, 14, 18)), ((6,), (2, 22))))
+
+
+def is_card(row):
+    """Whether these colours show that card: both of its upper corners, and nothing of a cover around it. The words of a cover
+    look like it, but have the cover's own colour beside them."""
+    return (alike([row[CARD_TOP[0]], row[CARD_TOP[3]]], [WORDS[0]] * 2) and sum(with_words(row[i]) for i in CARD_TOP) >= 6
+            and not any(map(covering, row)))
+
+
+def on_allowed(row):
+    """Whether the allowed app shows on both sides of the card. The probe knows that app by the same colours."""
+    return all(green > 110 and max(red, blue) * 3 < green and abs(red - blue) < 30 for red, green, blue in (row[i] for i in CARD_SIDES))
 
 
 def merged(spans):
@@ -231,6 +250,7 @@ class Timeline:
         self.nothing = 0  # The cells in which a route found nothing but the wallpaper with focus off.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)
+        self.cards, self.cards_on_allowed = self._cards(colours)
         filled = [(int(at), colour) for at, colour in (row.split(",") for row in rows["U"])]
         self.fills = {colour for (at, colour), (after, _) in zip(filled, [*filled[1:], (self.last, None)])
                       if colour != "-" and after - at >= FILLS_MS and tells(bytes.fromhex(colour))}
@@ -299,7 +319,7 @@ class Timeline:
             tell = [i for i, cell in enumerate(KEPT) if cell & lost and tells(then[i])]
             gone = next((t for t, row in going if not tell or median(
                 remains(row[i], then[i]) if raw else
-                0 if self._home_shows(row) and alike([row[i]], [self.drawn[0][1][i]]) else
+                0 if self._home_shows(row) and alike([row[i]], [self.drawn[0][1][i]]) or KEPT[i] & CARD and is_card(row) else
                 remains_if(row[i], then[i], self.others) for i in tell) < LEFT), at)
             if gone > at:
                 kept.append((at, gone, lost))
@@ -307,6 +327,21 @@ class Timeline:
             cells.append((gone, *value_at([(t, (cover, blocked)) for t, cover, blocked in self.solid], gone)))
         return sorted({t: (t, cover | reduce(or_, (lost for at, gone, lost in kept if at <= t < gone), 0), blocked)
                        for t, cover, blocked in cells}.values())
+
+    def _cards(self, colours):
+        """When Touch Grass's card after a block was surely up, and when it lay over the allowed app."""
+        rows, frames = sorted([*colours, *self.drawn]), [frame.stamp for frame in self.frames]
+        spans = []
+        for (at, row), (after, _) in zip(rows, [*rows[1:], (self.last, None)]):
+            if is_card(row):
+                # A picture without colours is the same as the last one only while the route records them.
+                later = (stamp for stamp in frames[bisect_left(frames, at + 1):] if not self.keeps_colours(stamp, stamp))
+                spans.append(([at, min(after, next(later, after))], on_allowed(row)))
+        return joined([span for span, _ in spans]), joined([span for span, allowed in spans if allowed])
+
+    def keeps_colours(self, start, end):
+        """Whether this stretch has the colours of every picture, and not only of those right after a cover."""
+        return any(at <= start and end <= at + int(step.split()[1]) for at, step in self.steps if step.startswith("colours "))
 
     def _home_shows(self, row):
         """Whether the home screen, which a recording begins with, is in sight again without a cover over it. Its dark places are too
@@ -588,6 +623,7 @@ class Timeline:
         would leave it in sight, which counts as use. While the app's own log says that it isn't open, it is all of it.
         So it is once HOME has made the app smaller, going by the time that took with focus off: until it is open again,
         or only outside its picture-in-picture. Under the cover nobody can see it, and the app logs its stop later.
+        Touch Grass's card after a block belongs on the home screen, so over the allowed app it counts as well.
         Touch Grass's own screen has the colour of a cover, so the time in which it is open doesn't count."""
         states, own_screen = self.recents_in_front(app, self.sent_away(app, leaves), recents), self.states(own)
         for _, blocked, state in self.stays(app):
@@ -596,9 +632,10 @@ class Timeline:
                 places = places | {state: places.get(state, 0) | grown(blocked)}
         covers = [(at, cover) for at, cover, _ in self.cells]
         since, worst = None, 0
-        times = {at for at, _ in covers + states + own_screen if self.covers_from < at < self.end}
+        cards = [change for start, end in self.cards_on_allowed for change in ((start, CARD), (end, 0))]
+        times = {at for at, _ in covers + states + own_screen + cards if self.covers_from < at < self.end}
         for at in sorted(times | {self.covers_from}) + [self.end]:
-            beyond = (value_at(covers, at) or 0) & ~places.get(value_at(states, at), 0)
+            beyond = (value_at(covers, at) or 0) & ~places.get(value_at(states, at), 0) | (value_at(cards, at) or 0)
             if at < self.end and not value_at(own_screen, at) and beyond.bit_count() * 1000 >= COVERING * COLUMNS * ROWS:
                 since = at if since is None else since
             elif since is not None:
@@ -729,12 +766,12 @@ class Timeline:
             not ours(row[i]) and all(now * 2 >= then for now, then in zip(row[i], settled[i])) for i in keys))
 
     def over_call(self, touched, filled):
-        """How long a cover lay over the screen of a call after Answer was touched, at least and at most. In split screen that takes
+        """How long something of Touch Grass lay over the screen of a call after Answer was touched, at least and at most. In split screen that takes
         the allowed half too from Android 10 on, or else only the blocked one. It's surely there once nothing of the allowed app
         is left, and not before LEFT of that, or of the whole screen, has changed. If nothing did, it can't be told, and the time
         from the touch is the most. With the phone locked the call had already `filled` the screen."""
         whole = 0, 0, 1000, 1000
-        since = lambda at: self.covered(whole, at, self.end, 10)
+        since = lambda at: self.ours_over(whole, at, self.end)["under_cover_ms"]
         if filled:
             return [since(touched)] * 2
         shares = [(frame.stamp, frame.allowed) for frame in self.frames]
@@ -786,6 +823,14 @@ class Timeline:
                    and any(map(covering, row))) for at, row in self.drawn]
         return joined(merged(plain + clipped([[at, after] for (at, hides), (after, _) in zip(worded, [*worded[1:], (self.last, 0)])
                                               if hides], start, end)))
+
+    def ours_over(self, box, start, end):
+        """The longest time something of Touch Grass lay over a tenth of a box or more, and that of its cover and of its card after
+        a block alone. `card_told` is whether the recording has all the colours that takes."""
+        covers, inside = self.covers(box, start, end, 10), cells_in(box)
+        cards = clipped(self.cards, start, end) if (CARD & inside).bit_count() * 10 >= inside.bit_count() else []
+        return {"under_cover_ms": longest(joined(merged(covers + cards))), "cover_ms": longest(covers), "card_ms": longest(cards),
+                "card_told": self.keeps_colours(start, end)}
 
     def _fills(self, pictures, box, start, end, part):
         inside = cells_in(box)

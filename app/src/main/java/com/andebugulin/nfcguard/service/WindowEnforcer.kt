@@ -378,7 +378,9 @@ internal class WindowEnforcer(
         if (callInFront || opening?.window == null &&
             shown.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
         val callFirst = opening != null && !opening.listed
-        val callMissing = call?.let { !it.listed && now < it.latest } == true
+        // From Android 13 on the event of a phone app comes once its window is listed, so there is nothing to ask.
+        val callMissing = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+            call?.let { !it.listed && now < it.latest } == true
         val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
         // Without a place for it, it counts as the whole screen. Not if another app may be beside it.
         val unlisted = inFront?.singleOrNull()

@@ -2403,7 +2403,7 @@ class WindowEnforcerTest {
     }
 
     /** As on Android 12, where a cover lay over the emergency dialer a second after it was opened from the power menu. */
-    @Test @Config(sdk = [28, 31, 34]) fun `no cover comes back over a phone app that the list does not have yet`() {
+    @Test @Config(sdk = [28, 31]) fun `no cover comes back over a phone app that the list does not have yet`() {
         opened(1, social)
         opened(2, notes)
         opened(3, "com.android.phone")
@@ -2450,6 +2450,26 @@ class WindowEnforcerTest {
             covered(split, opens) { at -> if (at < 600) both else phone })
         assertEquals("it was beside the blocked app before", listOf(500L..2_000L), covered(besidePhone, opens) { phone + social })
         assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [33, 34]) fun `a phone app that tells us once it is listed costs no more looks`() {
+        opened(1, social)
+        opened(2, notes)
+        val split = arrayOf(openWindow(2, top, focused = true), openWindow(1, bottom))
+        for ((starts, wait) in listOf({ opened(20, "com.android.phone") } to 500L, enforcer::callStarts to 300L)) {
+            look(*split)
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+            val before = requireNotNull(look(*split)).nextLook
+            starts()
+            val away = requireNotNull(look(*split))
+            assertEquals(wait, away.nextLook)
+            assertFalse(away.askUsage)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(wait))
+            val back = requireNotNull(look(*split))
+            assertEquals(listOf(bottom), covers().map { it.bounds() })
+            assertFalse(back.askUsage)
+            assertEquals(before, back.nextLook)
+        }
     }
 
     /**

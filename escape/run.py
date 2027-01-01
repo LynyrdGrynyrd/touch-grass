@@ -1453,19 +1453,29 @@ def at(moment):
     return f"{event} {BLOCKED} 3000", f"after {ms}"
 
 
-def allowed_after_block(rig, name):
-    """Open an allowed app at different moments after the blocked one came up. It has to stay."""
-    moment, under = SOON[(rig.turn - 1) % len(SOON)], f"sh am start -n {ALLOWED}/{SCREEN}"
-    timeline = rig.device.probe(name, 11_000, [
-        "wait 500", "mark", OPEN, *at(moment), "colours 11000", under])
-    start = timeline.step(under)
-    came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
-            for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
-    left = timeline.left_front(ALLOWED, start, timeline.end)
-    timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
-                      "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
-                      "front": rig.device.front(timeline, start)} | timeline.ours_over(WHOLE, came[1] or start, timeline.end)
-    return timeline
+def allowed_app(moments):
+    def play(rig, name):
+        """Open an allowed app at different moments after the blocked one came up. It has to stay."""
+        moment, under = moments[(rig.turn - 1) % len(moments)], f"sh am start -n {ALLOWED}/{SCREEN}"
+        timeline = rig.device.probe(name, 9_000 + max(ms for _, ms in moments), [
+            # A touch on the cover would put its HOME off.
+            *["taps off"] * (moments is RESTED), "wait 500", "mark", OPEN, *at(moment), "colours 11000", under, "taps on"])
+        start = timeline.step(under)
+        came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
+                for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
+        left = timeline.left_front(ALLOWED, start, timeline.end)
+        timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
+                          "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
+                          "front": rig.device.front(timeline, start)} | timeline.ours_over(WHOLE, came[1] or start, timeline.end)
+        if moments is RESTED:
+            timeline.under["sent_home"] = sent_home(rig.device, timeline, start)
+        return timeline
+    return play
+
+
+def sent_home(device, timeline, until):
+    """Whether anything sent the blocked app Home before this moment."""
+    return any(timeline.start <= at <= until for at in device.homes())
 
 
 # ---- What nobody may lose
@@ -1594,7 +1604,7 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
             device.sh(f"am force-stop {app}")
         x, y = middle(key.box)
         touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
-        timeline = device.probe(name, 12_000, [
+        timeline = device.probe(name, max(12_000, 10_000 + max(ms for _, ms in moments)), [
             "taps off", "wait 500", "mark", opening, *at(moment), COLOURS, begin, "wait 3000", touch, "wait 1500"], after=[])
         touched = device.call_state() == 0 if ends_call else typed(device.read()) == fives + 1
         if ends_call:
@@ -1606,8 +1616,8 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
             timeline.under["started"] = device.starts(app, timeline.step(begin), timeline.step(touch))
         timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment, "dialer_reset": reset,
                            "front": device.front(timeline, timeline.step(begin))}
-        if opening != OPEN:
-            timeline.under["sent_home"] = any(timeline.start <= at <= timeline.step(begin) for at in device.homes())
+        if opening != OPEN or moments is RESTED:
+            timeline.under["sent_home"] = sent_home(device, timeline, timeline.step(begin))
         return timeline
     return play
 
@@ -2707,6 +2717,9 @@ SOON = [*(("comes", ms) for ms in (50, 100, 150, 200, 250, 300, 400, 500, 600, 7
 LEFT = [("leaves", ms) for ms in (0, 50, 100, 150, 200, 250, 300, 400, 500, 600)]
 LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds then go Home by themselves, and the dialer is "
            "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
+# Around the HOME of a block that was left alone for 5 s.
+RESTED = [("comes", ms) for ms in range(4_400, 6_000, 40)]
+AT_HOME = " It opens 4.4 to 6 s after the blocked app came up. Some builds go Home by themselves around then, and it has to stay."
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
 RINGS = range(500, 1_700, 60)  # So many ms after the blocked app came up, which is 0.3 to 1.5 s after its block.
@@ -2784,7 +2797,7 @@ ROUTES = {
     "blocked_call_locked": Route(blocked_call_locked, reach=True, spread=3, note="The blocked app shows its call over the lock screen: "
                                  "in a new screen in odd runs, and in even ones in the one that was covered before the phone was locked. "
                                  "In runs 3, 4, 7, 8, 11 and 12 it also sets Android's audio mode for a call."),
-    "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
+    "allowed_after_block": Route(allowed_app(SOON), allowed=700, stays=True,
                                  note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 800 ms after it left the front."),
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, spread=1, note=PHONE),
     "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True, spread=1),
@@ -2797,6 +2810,9 @@ ROUTES = {
                                spread=2, note=PHONE + LEAVING),
     "emergency_dialer_after_home": Route(phone(EMERGENCY, "EmergencyDialer", LEFT, opening=opening_with_sound(1_500, True)),
                                          reach=True, spread=2, note=LEAVING),
+    "dialer_at_home": Route(phone(DIALER, "(?i)dialer", RESTED), reach=True, spread=4, note=PHONE + AT_HOME),
+    "emergency_dialer_at_home": Route(phone(EMERGENCY, "EmergencyDialer", RESTED), reach=True, spread=4, note=AT_HOME),
+    "allowed_at_home": Route(allowed_app(RESTED), allowed=700, stays=True, note=AT_HOME),
     "incoming_call": Route(incoming_call(False), reach=True, spread=1, before=True, note=PHONE, behind=Route(
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
     "incoming_call_vibrate": Route(incoming_call(False, vibrates=True), reach=True, spread=1, note=PHONE),
@@ -2906,6 +2922,9 @@ GROUPS = {
     "dialer_after_block": ["dialer_after_block"],
     "emergency_after_block": ["emergency_dialer_after_block"],
     "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],
+    "dialer_at_home": ["dialer_at_home"],
+    "emergency_at_home": ["emergency_dialer_at_home"],
+    "allowed_at_home": ["allowed_at_home"],
     "power_menu_bottom": ["power_menu_bottom"],
     "power_menu_behind": ["power_menu_behind", "power_menu_bottom_behind"],
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
@@ -2943,10 +2962,10 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
-    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked allowed "
-               "dialer_cold "
-               "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
-               "return over_lock killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
+    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
+               "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
+               "emergency_at_home allowed_at_home split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
+               "hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
 
 class Rig:
@@ -3190,6 +3209,10 @@ def stayed(route, control, runs):
         note += " Time between the two coming up, by run: " + ", ".join(f"{run['gap_ms']} ms" for run in runs) + "."
     if "lost_to" in control:
         note += " " + losses(runs)
+    if "sent_home" in control:
+        note += " " + times_sent_home(runs)
+        # Without a HOME on its way this says nothing.
+        allowed = allowed and (any(run["sent_home"] for run in runs) or None)
     note = " ".join([note, *card_note(runs, "card_on_allowed_ms")])
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": allowed, "cover_left": None,
             "evidence": [], "touch_evidence": bool(route.allowed), "note": note,
@@ -3213,6 +3236,10 @@ def losses(runs):
              *(f"{counts[word]} {text}" for word, text in (
                  ("none", "without a HOME"), ("unknown", "on an Android that doesn't log HOME")) if counts[word])]
     return f"It lost the front without being asked in {counts.total()} of {tries} tries: {', '.join(parts)}."
+
+
+def times_sent_home(runs):
+    return f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries."
 
 
 def wrong_homes(name, runs):
@@ -3384,7 +3411,7 @@ def reachable(route, control, runs, controls=()):
         note.append(f"Before {resets} of {len(runs)} tries the dialer still had what was typed earlier. It was closed for good, "
                     "and opened and left once more.")
     if "sent_home" in control:
-        note.append(f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries.")
+        note.append(times_sent_home(runs))
     if "music_ms" in control:
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
                     + " after the blocked app was opened, by run. HOMEs of ours, none of them needed, by run: "

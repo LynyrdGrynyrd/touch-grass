@@ -16,7 +16,7 @@ import cost
 from faults import faults, stops
 from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, card_note, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
-                 popped_up, reachable, recents_open, rested, ringing, starting, telling, telltale, typed, typing, unasked, verdict,
+                 popped_up, reachable, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
 from summary import louder
@@ -858,6 +858,11 @@ class TimelineTest(unittest.TestCase):
         told = [reachable(ROUTES["emergency_dialer"], fine | {"sent_home": False}, [fine | {"sent_home": sent} for sent in tries])
                 ["status"] for tries in ((False, False), (False, True))]
         self.assertEqual(told, ["not_reproduced", "held"])
+        fine_app = {"top": "a", "covered": 0, "hidden_ms": 0, "lost_to": [], "allowed": {"lost_ms": 0, "touched_at_end": True}}
+        judge_app = lambda *tries: stayed(ROUTES["allowed_at_home"], fine_app | {"sent_home": False},
+                                          [fine_app | {"sent_home": sent} | bad for sent, bad in tries])["status"]
+        self.assertEqual([judge_app((False, {}), (False, {})), judge_app((False, {}), (True, {})), judge_app((False, {"lost_to": ["first"]}))],
+                         ["not_reproduced", "held", "broke_allowed"])
         # How often the phone app had to be closed for good is told.
         told = reachable(ROUTES["dialer"], fine, [fine | {"dialer_reset": reset} for reset in (False, True, True)])
         self.assertEqual((told["dialer_resets"], "Before 2 of 3 tries" in told["note"]), (2, True))

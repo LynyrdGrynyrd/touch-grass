@@ -26,22 +26,22 @@ index 2b5df0b..897dee2 100644
          main.post {
              main.removeCallbacks(fade)
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
-index c28833a..8454c37 100644
+index 293e7f6..3783657 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerMeadow.kt
-@@ -84,6 +84,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
+@@ -103,6 +103,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
      }
  
      private fun updateMotion() {
 +        if (true) return // Rig only: no picture.
-         if (motionEnabled && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+         if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
              getLocalVisibleRect(viewport)) {
              if (!breeze.isStarted) breeze.start()
-@@ -119,6 +120,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
+@@ -139,6 +140,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
      }
  
      override fun onDraw(canvas: Canvas) {
 +        if (true) return // Rig only: no picture.
-         val start = SystemClock.uptimeMillis()
          canvas.clipPath(corners)
          // Keep the lock centered when large type leaves less space on a landscape display.
+         canvas.translate(0f, (height - width * 164f / 360f) * .5f)

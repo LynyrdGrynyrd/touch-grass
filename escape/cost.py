@@ -42,24 +42,29 @@ def switching(device, seconds, every):
 
 
 def memory(device):
-    """Memory of Touch Grass in KB while its cover or card is up, or None if neither was all the time."""
-    before, dump = device.shows(TG), device.sh(f"dumpsys meminfo {TG}")
-    return before and device.shows(TG) and {
-        name: int(re.search(rf"{name}:\s+(\d+)", dump)[1])
-        for name in ("TOTAL PSS", "Java Heap", "Native Heap", "Graphics")} or None
+    """Memory of Touch Grass in KB."""
+    dump = device.sh(f"dumpsys meminfo {TG}")
+    return {name: int(re.search(rf"{name}:\s+(\d+)", dump)[1])
+            for name in ("TOTAL PSS", "Java Heap", "Native Heap", "Graphics")}
+
+
+def while_up(device):
+    """Its memory while its cover or card is up, or None if neither was all the time."""
+    before, now = device.shows(TG), memory(device)
+    return now if before and device.shows(TG) else None
 
 
 def covering(device):
     """Memory with the card up, and with the cover on half of the screen, and processor time over 30 s of the latter."""
     device.start(BLOCKED)
     time.sleep(1.5)
-    card = memory(device)
+    card = while_up(device)
     time.sleep(3)
     device.start(ALLOWED)
     time.sleep(1.5)
     device.sh(device.move_to_half(BLOCKED, 0))
     time.sleep(4)
-    cost, cover = over(device, lambda: time.sleep(30)), memory(device)
+    cost, cover = over(device, lambda: time.sleep(30)), while_up(device)
     device.sh(f"am force-stop {BLOCKED}; am force-stop {ALLOWED}")
     device.home()
     return {"card_kb": card, "cover_kb": cover, "cover_30_s": cost}
@@ -93,10 +98,12 @@ def main():
             run = {"idle": over(device, lambda: time.sleep(60)),
                    "switching_2_a_minute": over(device, lambda: switching(device, 60, 30)),
                    "switching": over(device, lambda: switching(device, 60, 2))}
+            if device.api > 28:  # Older versions don't sum it up.
+                results[build].setdefault("rest_kb", []).append(memory(device))
             if not app.ready():
                 raise RigError("The accessibility service went away while measuring")
             results[build]["runs"].append(run)
-            if device.api > 30 and build != "old":  # The old build has no cover.
+            if device.api > 30 and not build.startswith("old"):  # The old build has no cover.
                 results[build].setdefault("windows", []).append(covering(device))
             print(build, turn + 1, json.dumps(run), json.dumps(results[build].get("windows", [None])[-1]), flush=True)
     for build, result in results.items():

@@ -66,66 +66,39 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # Run 53088046149 of 2d53307 has old and c for the page. Here comes the newest build, and old again only where
-          # a route is new or has changed, so that every route has both on every version.
+          # Run 53148007314 of a529c5e has old and c4 for the page. Here comes the newest build on everything, and old again
+          # only where a route is new or is measured in another way, so that both are measured the same way in every row.
           everywhere = ["26", "29", "31", "34", "36", "37.0"]
-          both = ["old-release", "c4-release"]
-          # First what the next fixes wait for: a page that stays when another is asked for, dialogs, and the covers in Recents.
-          # c let a blocked app play on behind its cover on 34, and went HOME for an allowed app's music on 34 and 37.
-          # Why a blocked app showed for too long after an update and at a session's end on 37 is unknown.
-          add(["trace-c4-release"], ["dialogs website website_stalled phone_dialogs"], ["29"])
-          add(["trace-c4-release"], ["dialogs website website_stalled recents_live sound"], ["34"])
-          add(["trace-c4-release"], ["dialogs website website_stalled recents_live"], ["36"])
-          add(["trace-c4-release"], ["website website_stalled update clock", "dialogs recents_live sound"], ["37.0"])
-          # Then the routes in which c was worse than old, to see whether that is fixed.
-          add(["c4-release"], ["recents_live"], everywhere, 4)
-          # Run 53088046149 has no result for permission_dialog, through a fault of the rig.
-          add(both, ["obscured dialogs"], everywhere)
-          # c went on playing behind its cover on 34, where old is quiet at once.
-          add(["c4-release"], ["sound"], everywhere)
-          # What gives people on Android 8 to 10 their covers back after an update. It's a yes or no, so the trace may tell.
-          add(["c4-release"], ["after_update after_update_restart"], ["26", "29"])
-          add(["trace-c4-release"], ["after_update after_update_restart split"], ["26"])
-          add(["trace-c4-release"], ["after_update after_update_restart"], ["29"])
-          add(["c4-release"], ["return update"], ["31", "34", "36", "37.0"])
-          for group in ("power_menu_bottom power_menu_behind", "help allowed", "return", "own_screen website", "restart"):
-              add(["c4-release"], [group], everywhere, 6 if group == "own_screen website" else 3)
-          # The button for emergencies on the lock screen was never tried with focus on before.
-          add(both, ["emergency_button"], everywhere, 10)
-          # Whether the phone still gets to rest with a blocked app that keeps the screen on. They take the longest.
-          add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
-          add(["c4-release"], ["emergency_after_block", "dialer_after_block", "after_block"], everywhere, 40)
-          # How long the app shows when someone goes home from a cover. c waits before its cover goes.
-          add([*both, "c-release"], ["home_from_cover"], ["26", "29", "34", "37.0"])
-          add(both, ["home_from_cover"], ["31", "36"])
-          add(["c4-release"], ["reopen from_home", "split pip", "clock"], everywhere)
-          # The rig's own fault kept return on 26 and allowed on 34 from being measured with old. In the others old and c
-          # were close or c was worse, so both get measured the same way.
-          add(["old-release"], ["return update"], ["26", "29"])
-          add(["old-release"], ["return"], ["37.0"])
-          add(["old-release"], ["allowed from_home"], ["34"])
-          add(["old-release"], ["own_screen"], ["34"], 6)
-          add(["old-release"], ["website"], ["36", "37.0"], 6)
-          add(["old-release"], ["help"], ["31"])
-          # Measured with old before, but the clips need rows of the same run.
-          add(["old-release"], ["split pip reopen"], ["34"])
-          # As many calls with focus off, because Android's own phone app misses some too.
+          newest = ["c4-release"]
+          both = ["old-release", *newest]
+          # First what the next fixes wait for: why calls and dialers come up late, and why a window that was open before
+          # Touch Grass started gets no cover.
+          add(["trace-c4-release"], ["call allowed power_menu"], ["36", "37.0"])
+          add(["trace-c4-release"], ["dialogs"], ["34", "36", "37.0"])
+          # Calls and dialers need 10 tries with focus off to say that they come up as soon, which no run before this had.
           add(both, ["call"], ["34", "36", "37.0"], 20)
           add(both, ["call_locked"], ["36"], 20)
-          add(both, ["recents_live"], everywhere, 4)
-          add(both, ["floating"], everywhere, 6)
-          # Recents, the power menu and the shade come from Android itself, and the blocked app shows behind them.
-          add(both, ["power_menu_bottom power_menu_behind", "shade"], everywhere)
-          add(["trace-c4-release"], ["emergency_after_block"], ["29", "31"], 40)
-          # What Android calls its dialog about a crash, and how soon it shows a cover that was kept ready.
-          add(["trace-c4-release"], ["dialogs phone_dialogs"], ["31"])
-          add(both, ["split_taken_over phone_dialogs", "sound", "killed busy_blocked website_stalled"], everywhere)
-          # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.
-          add(both, ["busy_allowed"], everywhere)
+          add(both, ["call call_locked"], everywhere, 10)
+          add(both, ["allowed", "power_menu", "power_menu_bottom power_menu_behind"], everywhere, 10)
+          add(both, ["emergency_button", "emergency_button_after_cover"], everywhere, 10)
+          add(both, ["emergency_after_block", "dialer_after_block"], everywhere, 40)
+          add(newest, ["after_block"], everywhere, 40)
           add(both, ["dialer_after_home"], everywhere, 20)
-          add(["c4-release"], ["emergency_after_block"], everywhere, 40, "-2")
-          # c needed more processor time than old for a switch every 2 s. Only these two builds, to have time for 5 runs.
+          # Then what the last build did worse than old, and the routes that no run has had yet.
+          add(newest, ["obscured dialogs split pip"], everywhere)
+          add(both, ["recents_live"], everywhere, 12)
+          add(both, ["split_taken_over update", "killed_then_over turned phone_dialogs", "website_hidden_bar"], everywhere)
+          add(both, ["website_swipe_back website_swipe_out"], ["34", "36", "37.0"], 4)
+          add(newest, ["website_swipe_back"], ["29", "31"], 4)
+          # And all the others for the newest build.
+          add(newest, ["own_screen website", "floating"], everywhere, 6)
+          add(newest, ["restart", "sound", "return shade", "reopen from_home clock",
+                       "killed busy_blocked website_stalled busy_allowed home_from_cover"], everywhere)
+          add(newest, ["after_update after_update_restart"], ["26", "29"])
+          add(newest, ["emergency_after_block"], everywhere, 40, "-2")
+          # Two builds at a time, to have time for 5 runs of each.
           add(["all"], ["cost"], everywhere, 5)
+          add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
           # A blocked app that moves costs battery itself, for as long as it is behind a cover.
           add(["all"], ["cost_left_open", "cost_left_open_still"], ["34", "37.0"], 5)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
@@ -166,7 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         api: ['26', '29', '31', '34', '36', '37.0']
-        group: [emergency_button, emergency_after_block put_back, dialogs popup website_stalled]
+        group: [emergency_button emergency_button_after_cover, emergency_after_block put_back, dialogs popup website_stalled]
         # On 31 a pop-up fills the screen with focus off too, and has no title bar.
         exclude: [{api: '31', group: dialogs popup website_stalled}]
         include: [{api: '31', group: dialogs website_stalled}]
@@ -237,7 +210,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || (startsWith(matrix.group, 'call') || startsWith(matrix.group, 'after_update')) && 75 || 55 }}
+    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || 75 }}
     steps:
       - uses: actions/checkout@v4
         with:

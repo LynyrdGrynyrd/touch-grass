@@ -134,11 +134,15 @@ jobs:
           retention-days: 3
 
   try:
-    name: Try the newest route on API ${{ matrix.api }}
+    name: Try ${{ matrix.group }} on API ${{ matrix.api }}
     needs: build
     strategy:
+      fail-fast: false
       matrix:
-        api: ['29', '37.0']
+        include:
+          - {api: '29', group: emergency_after_block, repeats: 3}
+          - {api: '37.0', group: emergency_after_block, repeats: 3}
+          - {api: '29', group: help, repeats: 1}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -151,18 +155,21 @@ jobs:
           path: apks
       - name: Boot
         run: bash escape/emulator.sh "${{ matrix.api }}"
-      - name: Try the route
+      - name: Try the routes
         run: |
           python3 -B escape/run.py --serial emulator-5554 --apk apks/new-release.apk --build new-release \
-            --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group emergency_after_block \
-            --repeats 3 --helpers apks/helpers --out try
-          # Every other job counts on a control that works and on Android logging each HOME.
+            --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
+            --repeats ${{ matrix.repeats }} --helpers apks/helpers --out try
+      - name: Check what the other jobs count on
+        if: matrix.group == 'emergency_after_block'
+        run: |
+          # A control that works, and Android logging each HOME.
           if grep '"status": "not_measured"' try/*.json; then exit 1; fi
           grep -m 1 '"HOME"' try/*.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: try-${{ matrix.api }}
+          name: try-${{ matrix.api }}-${{ matrix.group }}
           path: try
           retention-days: 14
 

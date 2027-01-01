@@ -57,7 +57,9 @@ def main():
         print("Times are in ms, as a range from what was surely usable to what may have been. "
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
-              "up after the blocked app had gone, or hid something else for over 500 ms at any time.\n")
+              "up after the blocked app had gone, or hid something else for over 500 ms at any time. "
+              "Time under our cover counts from when Android brought the dialer or call to the front. "
+              "Each dialer had been open before, so this says nothing about one that starts cold.\n")
         heads = ["Route", "Android API", "Build", "Status", "Tries that didn't count, focus on/off", "Longest use, worst run",
                  "Cover over something else, by run", "Something allowed lost the front to our first HOME", "To a later HOME of ours",
                  "Opened/stayed/took touches, by run", "Under our cover, ms, by run",

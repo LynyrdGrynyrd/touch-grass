@@ -11,6 +11,8 @@ import time
 from run import ALLOWED, BLOCKED, OTHER, TG, Device, RigError, TouchGrass, session
 
 
+SCREEN_OFF_S = 15  # The phone's own screen timeout while that is measured.
+LIT_S = 120       # So long it is watched. Touch Grass's picture comes to rest after 32 s.
 TIMES = ("both_ms", "touch_grass_ms", "system_server_ms", "phone_ms")
 
 
@@ -83,6 +85,48 @@ def left_open(device, seconds):
     return {"left_open": cost | {"covered": [covered, device.shows(TG)], "in_front": device.top()}}
 
 
+def lit(device, awake):
+    """Open the blocked app, which may ask to keep the screen on, and leave the phone alone until the screen goes off.
+
+    off_s is between which seconds after the app was opened that was, or None if it was still on in the end."""
+    device.sh(f"input keyevent WAKEUP; wm dismiss-keyguard; am force-stop {BLOCKED}")
+    device.home()
+    # Charging would keep it on.
+    device.sh(f"settings put system screen_off_timeout {SCREEN_OFF_S * 1000}; svc power stayon false")
+    try:
+        time.sleep(2)
+        began = time.monotonic()
+        device.start(BLOCKED, f"--ez awake {str(awake).lower()}")
+        looks, on = [], 0
+        while on < LIT_S:
+            if "mWakefulness=Awake" not in device.sh("dumpsys power | grep -F mWakefulness="):
+                return {"off_s": [on, round(time.monotonic() - began, 1)], "looks": looks}
+            on = round(time.monotonic() - began, 1)
+            if on >= 10 * (len(looks) + 1):
+                looks.append({"s": on, "our_window": device.shows(TG), "in_front": device.top()})
+            time.sleep(1)
+        return {"off_s": None, "looks": looks}
+    finally:
+        device.sh("settings put system screen_off_timeout 1800000; svc power stayon true; "
+                  "input keyevent WAKEUP; wm dismiss-keyguard")
+
+
+def screen_on(device, app, repeats):
+    """How long a blocked app keeps the screen on. With focus off it has to, and without asking for it it must not."""
+    app.load(session(active=False))
+    device.settle()
+    controls = {"awake": lit(device, True), "not_awake": lit(device, False)}
+    runs = []
+    for _ in range(repeats):
+        app.focus(session())
+        device.settle()
+        runs.append(lit(device, True))
+        if not app.ready():
+            raise RigError("The accessibility service went away while measuring")
+    return {"controls": controls, "runs": runs,
+            "proven": controls["awake"]["off_s"] is None and controls["not_awake"]["off_s"] is not None}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -93,6 +137,8 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--left-open", type=int, metavar="SECONDS",
                         help="Only measure this long with a blocked app opened and left alone")
+    parser.add_argument("--screen-on", action="store_true",
+                        help="Only measure how long a blocked app that asks for it keeps the screen on")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):
         parser.error("Only a disposable emulator: this replaces Touch Grass and its data")
@@ -102,6 +148,12 @@ def main():
 
     results = {build: {"build": build, "commit": commit, "api": device.api, "image": args.image, "runs": []}
                for build, commit in args.build}
+    if args.screen_on:
+        for build, result in results.items():
+            result |= screen_on(device, TouchGrass(device, args.apks / f"{build}.apk", accessibility=True), args.repeats)
+            print(build, json.dumps(result), flush=True)
+        (args.out / f"cost-{args.image}-screen-on.json").write_text(json.dumps(list(results.values()), indent=1))
+        return
     for turn in range(args.repeats):
         # Swap who goes first, so that an emulator getting slower or faster favors neither.
         for build in results if turn % 2 == 0 else reversed(results):

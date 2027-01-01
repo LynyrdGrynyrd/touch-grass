@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import cost
 from run import EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, unasked, verdict
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -255,6 +256,22 @@ class TimelineTest(unittest.TestCase):
             tries(0, 1, 1, 2)
         # An earlier route may have left one. The key is found all the same.
         self.assertEqual(tries(1, 2), [True])
+
+    def test_the_screen_goes_off_between_two_looks_or_not_at_all(self):
+        def lit(off_after):
+            now, said = [0], []
+            device = SimpleNamespace(
+                sh=lambda command: said.append(command) or f"mWakefulness={'Awake' if now[0] < off_after else 'Asleep'}",
+                home=lambda: None, start=lambda *_: None, shows=lambda _: True, top=lambda: APP)
+            with patch.object(cost, "time", SimpleNamespace(
+                    monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))):
+                result = cost.lit(device, True)
+            self.assertIn("screen_off_timeout 1800000", said[-1])
+            return result["off_s"], len(result["looks"])
+
+        # It starts 2 s in.
+        self.assertEqual(lit(17.5), ([15, 16], 1))
+        self.assertEqual(lit(999), (None, 12))
 
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"

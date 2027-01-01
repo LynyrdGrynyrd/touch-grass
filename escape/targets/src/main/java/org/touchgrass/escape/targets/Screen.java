@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowManager;
 
 /** Shows the fill and logs how the system treats it. */
 public class Screen extends Activity {
@@ -41,6 +42,8 @@ public class Screen extends Activity {
         }
         // As banks do, so that nobody can be led to tap through another app's window.
         findViewById(android.R.id.content).setFilterTouchesWhenObscured(intent.getBooleanExtra("shy", false));
+        // As video apps do. Whether the phone still gets to rest then is a question of battery.
+        if (intent.getBooleanExtra("awake", false)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         int usage = intent.getIntExtra("sound", 0);
         boolean pauses = intent.getBooleanExtra("pauses", false);
         if (usage != 0) getWindow().getDecorView().postDelayed(() -> {

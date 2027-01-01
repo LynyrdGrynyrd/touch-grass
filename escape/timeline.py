@@ -335,9 +335,10 @@ class Timeline:
         return worst
 
     def released(self, app, least):
-        """How long after the end of the timed part the app became usable for at least this long, or None."""
+        """When the app became usable for good, from the end of the timed part, in ms. Less than 0 means before
+        it, and None that it never lasted this long after it."""
         spans = merged(self.visible(lambda f: f.blocked)[0] + self.touched(app)[0])
-        return next((max(0, a - self.end) for a, b in spans if b - max(a, self.end) >= least), None)
+        return next((a - self.end for a, b in spans if b - max(a, self.end) >= least), None)
 
     def touch_share(self, app):
         """Of the taps sent while the app was plainly showing, the share it received, at the best tap point."""

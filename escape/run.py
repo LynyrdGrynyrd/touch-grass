@@ -893,7 +893,8 @@ def restart(rig, name):
     time.sleep(3)
     device.restart_phone()
     up, wall = device.clocks()
-    if abs(wall - time.time() * 1000) > 5_000:
+    ahead = round(wall - time.time() * 1000)  # Of this computer's clock.
+    if abs(ahead) > 5_000:
         raise RigError("The clock changed during the restart")
     if now + left - wall < 20_000:
         raise RigError("The restart took nearly all of the session")
@@ -901,6 +902,7 @@ def restart(rig, name):
                          keep_log=True)
     life = device.life(timeline.processes)
     timeline.under = timeline.connecting(BLOCKED) | {
+        "clock_ahead_ms": [ahead, round(device.clocks()[1] - time.time() * 1000)],
         "life": life, "service_at_ms": next((at for at, text in life if "am_create_service" in text
                                              and "ForegroundDetectorService" in text), None)}
     return timeline
@@ -1262,10 +1264,11 @@ def verdict(route, control, runs):
     lasted = None
     if route.ends:
         lasted = all(run["longest_ms"] < LASTING_MS for run in runs)
-        notes.append("Blocking went on until the real end." if lasted
+        notes.append("Blocking went on until the real end of the session." if lasted
                      else f"Blocking stopped for {LASTING_MS // 1000} s or longer before the real end.")
-        notes.append("Usable again after the real end, by run: " + ", ".join(
-            "not within 25 s" if run["released_ms"] is None else f"{run['released_ms']} ms" for run in runs) + ".")
+        notes.append("Usable for good, by run: " + ", ".join(
+            "not within 25 s of the real end" if run["released_ms"] is None else
+            f"{abs(run['released_ms'])} ms {'before' if run['released_ms'] < 0 else 'after'} it" for run in runs) + ".")
     if "busy_ms" in control:
         notes.append("The main thread was busy for another " + ", ".join(f"{run['busy_ms']} ms" for run in runs)
                      + " then, by run.")
@@ -1282,7 +1285,8 @@ def verdict(route, control, runs):
                          f"Run {n}: accessibility connected {run['connected_ms']} ms after timing began, with "
                          f"{run['before_connecting_ms']} ms of use before and "
                          f"{' to '.join(map(str, run['after_connecting_ms']))} ms after. "
-                         f"Its service started {run['service_at_ms']} ms after the phone did.")
+                         f"Its service started {run['service_at_ms']} ms after the phone did. The phone's clock was "
+                         f"{' and then '.join(map(str, run['clock_ahead_ms']))} ms ahead of the rig's.")
     if not route.steady and not all(all(run["service"]) for run in runs):
         notes.append("The accessibility service was off in at least one run.")
     unopened = [str(n) for n, run in enumerate(runs, 1) if not run["opened"]]

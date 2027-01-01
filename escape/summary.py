@@ -29,12 +29,13 @@ def row(result):
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
                   {True: "yes", False: "no", None: "-"}[result["cover_left"]],
                   {True: "yes", False: "no", None: "-"}[result.get("focus_lasted")],
+                  ", ".join(str(run["released_ms"]) for run in runs) if "released_ms" in runs[0] else "-",
                   ", ".join("yes" if first not in ("", last) else "no" for first, last in (run["processes"] for run in runs)),
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent",
                   ", ".join(str(run.get("late_frame_ms", "-")) for run in runs)]
     else:
-        cells += ["-"] * 15
+        cells += ["-"] * 16
     return "| " + " | ".join(cells) + " |"
 
 
@@ -58,6 +59,7 @@ def main():
                  "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
                  "Allowed app stays usable", "Cover left behind", "Kept blocking until the real end",
+                 "Focus ended, ms after its real end, by run",
                  "Touch Grass's process ended, by run", "Longest use rests on, by run", "Touch evidence",
                  "Longest late frame of Touch Grass, by run, 0 if none over about 500 ms"]
         print("| " + " | ".join(heads) + " |\n|" + " --- |" * len(heads))

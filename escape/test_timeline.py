@@ -66,6 +66,8 @@ class TimelineTest(unittest.TestCase):
         timeline = run(900, 0, 0, 0, 0, *[900] * 6)
         timeline.end = 1_200
         self.assertEqual((timeline.released(APP, 200), timeline.released(APP, 900)), (50, None))
+        timeline.end = 1_400
+        self.assertEqual(timeline.released(APP, 100), -150)
 
     def test_each_tap_point_is_judged_alone(self):
         taps = "\n".join(f"T {1000 + i * 40},9,500,{250 if i % 2 else 750}" for i in range(12))

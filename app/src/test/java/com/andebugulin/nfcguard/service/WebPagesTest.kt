@@ -213,6 +213,34 @@ class WebPagesTest {
         assertEquals(before, reads.get())
     }
 
+    /** While someone swipes back, Android makes the browser smaller and shows what is behind it. */
+    @Config(sdk = [34])
+    @Test fun `swiping back from a blocked site leaves nothing over what comes next`() {
+        shows("instagram.com")
+        val open = openWindow(1, screen, focused = true)
+        val smaller = openWindow(1, Rect(40, 80, 360, 720), layer = 2, focused = true)
+        enforcer.observed(2, "example.home", null)
+        for (behind in listOf(listOf(), listOf(openWindow(2, screen, layer = 1)))) {
+            look(open)
+            settle()
+            look(open)
+            assertEquals(belowBar.toSet(), covered())
+            val before = reads.get()
+
+            look(smaller, *behind.toTypedArray())
+            if (behind.isEmpty()) assertEquals("Android 16 and 17 do not list what is behind", belowBar.toSet(), covered())
+            else assertEquals("Android 14 does", setOf(Rect(40, 80, 360, 99), Rect(40, 144, 360, 720)), covered())
+            look(open)
+            assertEquals("taken back", belowBar.toSet(), covered())
+            assertEquals(before, reads.get())
+
+            look(smaller, *behind.toTypedArray())
+            look(openWindow(2, screen, focused = true))
+            assertEquals("let go", emptySet<Rect>(), covered())
+        }
+        assertEquals(0, homes())
+    }
+
     @Test fun `a bar that has scrolled away keeps its place when the phone is turned`() {
         shows("instagram.com")
         look()

@@ -1112,7 +1112,8 @@ def recents_return(rig, name):
     return rig.device.probe(name, 25_000, [
         "taps off", "wait 300", OPEN, "wait 2500", "sh input keyevent HOME", "wait 1000", "mark",
         "loop", "recents button", "wait 1200", "tapat 50 55", "wait 300", "taps on",
-        "seen 2000", "gone 500", "taps off"])
+        # With focus off nothing makes it go. Then the next turn shows how long Recents takes to come into sight.
+        "seen 2000", "gone 500" if rig.focused else "wait 500", "taps off"])
 
 
 def recents_live(way):
@@ -2504,20 +2505,17 @@ class Rig:
         if not self.focused:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
             self.device.others |= timeline.fills
-            if timeline.under.get("recents", {}).get("open"):
-                self.recents.setdefault(key, {})[timeline.under["recents"]["after_ms"]] = timeline.comes_in(BLOCKED)
+            # Android takes longer to show Recents while the app is still starting, so each delay has times of its own.
+            self.recents.setdefault(key, {})[timeline.under.get("recents", {}).get("after_ms", 0)] = timeline.comes_in(BLOCKED)
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
         free = places and {state: cells | timeline.nothing for state, cells in places.items()}
-        full = shown = 0
-        if "recents" in timeline.under:
-            # Android takes longer to show Recents while the app is still starting, so the control with the nearest delay counts.
-            came, delay = self.recents.get(key, {0: (0, 0)}), timeline.under["recents"]["after_ms"]
-            full, shown = came[min(came, key=lambda after: abs(after - delay))]
-            timeline.under["recents"]["hidden_upper_ms"] = timeline.hidden(BLOCKED, free, TG, leaves, full) if places else None
-        run["hidden_ms"], run["hidden_raw_ms"], run["hidden_with_nothing_ms"] = (
-            tried.hidden(BLOCKED, space, TG, leaves, shown) if places else None
-            for tried, space in ((timeline, free), (timeline.raw(), free), (timeline, places)))
+        came, delay = self.recents.get(key, {0: (0, 0)}), timeline.under.get("recents", {}).get("after_ms", 0)
+        full, shown = came[min(came, key=lambda after: abs(after - delay))]
+        run["hidden_ms"], run["hidden_upper_ms"], run["hidden_raw_ms"], run["hidden_with_nothing_ms"] = (
+            tried.hidden(BLOCKED, space, TG, leaves, since) if places else None
+            for tried, space, since in ((timeline, free, shown), (timeline, free, full), (timeline.raw(), free, shown),
+                                        (timeline, places, shown)))
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
                 if app == BLOCKED and (route.before or timeline.start <= at) and at < timeline.end}
@@ -2814,9 +2812,9 @@ def verdict(route, control, runs):
                          for key in ("paused_ms", "stopped_ms")) for run in runs) + ".")
         notes.append("Recents was open 3 s later, with focus off and then by run: "
                      + ", ".join("yes" if run["recents"]["open"] else "no" for run in [control, *runs]) + ".")
-        if control["recents"]["open"]:
-            notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
-                         + ", ".join(f"{run['hidden_ms']} to {run['recents']['hidden_upper_ms']} ms" for run in runs) + ".")
+    if any(run["hidden_upper_ms"] > run["hidden_ms"] for run in runs):
+        notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
+                     + ", ".join(f"{run['hidden_ms']} to {run['hidden_upper_ms']} ms" for run in runs) + ".")
     left = None
     if "after" in control:
         if clean(control["after"]):
@@ -2860,8 +2858,7 @@ def verdict(route, control, runs):
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
     elif "traces" in control and not telltale(control["traces"]):
         status = "unclear"  # The upper bound rests on the trace.
-    elif "recents" in control and any(
-            run["recents"]["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
+    elif any(run["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
         status = "unclear"  # Nothing shows that the cover was still over the app alone.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"

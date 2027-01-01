@@ -30,6 +30,7 @@ BLACK = 3           # No channel of a black screen is above this. A cover fading
 TELLING = 23        # Least difference from the cover's colour, of 255, for a colour to show how much of it is left. Black has that.
 FILLS_MS = 100      # A colour that fills the screen for this long is no passing stage of something else.
 SAME = 3            # Two colours are the same up to this much of 255 in every channel.
+DOES = "sh ", "tapat", "tapicon", "recents", "takeback"  # How the steps of a script begin that do something to the phone.
 # The cells whose colours the probe keeps when a cover goes.
 KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
 
@@ -76,6 +77,11 @@ def value_at(changes, at):
     return changes[index - 1][1] if index else None
 
 
+def alike(colours, others):
+    """Whether each of these colours is the same as the one in its place among the others."""
+    return all(max(abs(a - b) for a, b in zip(colour, other)) <= SAME for colour, other in zip(colours, others))
+
+
 def tells(colour):
     """Whether a colour is unlike the cover's enough to show how much of a cover lies over it. Black is."""
     return max(abs(a - night) for a, night in zip(colour, NIGHT)) >= TELLING
@@ -92,7 +98,7 @@ def remains(now, then):
 def remains_if(now, then, others):
     """The same with what rules a cover out. Nothing under one can be darker than black, so a black screen has nothing left of it.
     Nor has one of the other colours, which also filled the screen with focus off. Android shows one while an app starts."""
-    if any(max(abs(a - b) for a, b in zip(now, other)) <= SAME for other in others):
+    if any(alike([now], [other]) for other in others):
         return 0
     return min(remains(now, then), *(a / night for a, night in zip(now, NIGHT)))
 
@@ -142,6 +148,7 @@ class Timeline:
         above = SCREEN >> COLUMNS * (ROWS - bar) << COLUMNS * (ROWS - bar)
         self.cells = [(int(at), int(cover, 16) & above, int(blocked, 16) & above)
                       for at, cover, blocked in (row.split(",") for row in rows["M"])]
+        self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.solid = self.cells  # Only the cover's own colour, without what is left of it while it fades.
         colours = [(int(at), [bytes.fromhex(points[i:i + 6]) for i in range(0, len(points), 6)])
                    for at, points in (row.split(",") for row in rows["K"])]
@@ -151,7 +158,6 @@ class Timeline:
         self.cells_by_last = self._fading(colours, raw=True)
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
-        self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
         self.watched = [tuple(map(int, row.split(","))) for row in rows["W"]]
         self.service = [bool(int(row.split(",")[1])) for row in rows["A"]]
         self.connections = [tuple(map(int, row.split(","))) for row in rows["L"]]
@@ -221,6 +227,7 @@ class Timeline:
             going = [(t, row) for t, row in colours if at <= t < min(back, at + GOING_MS)]
             if not going:
                 continue
+            going = going if raw else self._before_the_next_step(going)
             then = going[-1][1]
             tell = [i for i, cell in enumerate(KEPT) if cell & lost and tells(then[i])]
             gone = next((t for t, row in going if not tell or median(
@@ -231,6 +238,15 @@ class Timeline:
             cells.append((gone, *value_at([(t, (cover, blocked)) for t, cover, blocked in self.solid], gone)))
         return sorted({t: (t, cover | reduce(or_, (lost for at, gone, lost in kept if at <= t < gone), 0), blocked)
                        for t, cover, blocked in cells}.values())
+
+    def _before_the_next_step(self, going):
+        """The colours after a cover, only up to the next thing the script did to the phone if the screen stood still by then.
+        What came after that isn't what the cover had lain over."""
+        for asked in (at for at, step in self.steps if going[0][0] < at <= going[-1][0] and step.startswith(DOES)):
+            stood = value_at(going, asked - FILLS_MS)
+            if stood and all(alike(stood, row) for at, row in going if asked - FILLS_MS < at < asked):
+                return [(at, row) for at, row in going if at < asked]
+        return going
 
     def _moving(self, group):
         """Split a group of frames around stretches in which the app's own counter stands still."""
@@ -360,13 +376,18 @@ class Timeline:
         opening = [t for t, step in self.steps if step.startswith(("sh am ", "tapat", "tapicon"))]
         recents = [t for t, step in self.steps if step.startswith("recents")]
         now, last, changes = None, None, []
-        for t, event in sorted([(t, e) for a, e, t in self.log if a == app] + [(t, "recents") for t in recents],
+        chosen = [(t, "chosen") for t, step in self.steps if step.startswith("tapat")]
+        for t, event in sorted([(t, e) for a, e, t in self.log if a == app] + [(t, "recents") for t in recents] + chosen,
                                key=lambda change: change[0]):
             opened, pressed = (max((at for at in times if at <= t), default=0) for times in (opening, recents))
             if event == "recents":
                 if not now:
                     continue
                 now = "card"
+            elif event == "chosen":
+                if now != "card":
+                    continue
+                now = "whole"  # Where Android let it run on in its card, its log doesn't say that it's back.
             # On Android 8 an app shows in its half of the screen a second before it resumes.
             elif event in ("resume", "float") or event == "unpip" and now or event == "windowed" and now in (None, "full"):
                 if not now:
@@ -383,11 +404,21 @@ class Timeline:
             changes.append((t, now))
         return changes
 
+    def in_recents(self, app):
+        """The states of the app, but a card too while Recents has a picture of it after it was closed."""
+        states = self.states(app)
+        pictured = [(at, "card") for at, step in self.steps if step.startswith("recents") and not value_at(states, at)]
+        return sorted([*states, *pictured], key=lambda change: change[0])
+
+    def after_recents(self, asked):
+        """When someone tapped a card in Recents or asked for it again, and which of the two."""
+        return next(((at, step) for at, step in self.steps if at > asked and step.startswith(("tapat", "recents"))), (self.end, ""))
+
     def stays(self, app):
         """For how long the app covered which cells of the screen in which state, in order.
 
         It can log a new state after the last change of the picture."""
-        states, pictures = self.states(app), [(at, blocked) for at, _, blocked in self.cells]
+        states, pictures = self.in_recents(app), [(at, blocked) for at, _, blocked in self.cells]
         turns = [at for (at, state), (_, before) in zip(states, [(0, None), *states]) if state not in (None, before)]
         times = sorted({at for at in [*turns, *(at for at, _ in pictures)] if at < self.end}) + [self.end]
         return [(after - at, value_at(pictures, at) or 0, value_at(states, at) or "whole")
@@ -427,7 +458,7 @@ class Timeline:
 
     def sent_away(self, app, leaves):
         """The states of the app, but not whole anymore from this long after HOME until it is opened again."""
-        states = self.states(app)
+        states = self.in_recents(app)
         for home in self.homes() if leaves is not None else []:
             gone = home + leaves
             back = min((at for at, step in self.steps if at > home and step.startswith("sh am start") and app in step),
@@ -438,24 +469,33 @@ class Timeline:
                                 + change + [(back, value_at(states, back))], key=lambda change: change[0])
         return states
 
+    def asked_for_recents(self, app):
+        """Each time Recents was asked for with the app in front, and until when it was there."""
+        states = self.states(app)
+        for asked, step in self.steps:
+            if step.startswith("recents") and value_at([(at, state) for at, state in states if at < asked], asked):
+                yield asked, self.after_recents(asked)[0]
+
     def comes_in(self, app):
         """How long after Recents was asked for it came into sight: no sooner than the app last filled the screen, and by when
         the next card showed or the app sat in its own. Android takes a while, and an app's start window doesn't show when it
         begins to shrink, so without that proof the first is 0. None if Recents never showed."""
-        asked = next(at for at, step in self.steps if step.startswith("recents"))
-        later = [f for f in self.frames if asked <= f.stamp < self.end]
         most, card = max((f.blocked for f in self.frames), default=0), self.places(app)["card"]
-        alone = [at for at, _, blocked in self.cells if asked <= at < self.end and blocked and not blocked & ~card
-                 and card.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS]
-        shown = min([f.stamp for f in later if f.allowed >= SHOWING] + alone, default=None)
-        full = [f.stamp - asked for f in later if NEARLY_ALL <= f.blocked >= FILLED * most and (shown is None or f.stamp < shown)]
-        return max(full, default=0), shown and shown - asked
+        came = []
+        for asked, until in self.asked_for_recents(app):
+            later = [f for f in self.frames if asked <= f.stamp < until]
+            alone = [at for at, _, blocked in self.cells if asked <= at < until and blocked and not blocked & ~card
+                     and card.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS]
+            shown = min([f.stamp for f in later if f.allowed >= SHOWING] + alone, default=None)
+            full = [f.stamp - asked for f in later if NEARLY_ALL <= f.blocked >= FILLED * most and (shown is None or f.stamp < shown)]
+            came.append((max(full, default=0), shown and shown - asked))
+        return min((full for full, _ in came), default=0), max((shown for _, shown in came if shown), default=None)
 
     def recents_in_front(self, app, states, since):
         """The states of the app, but not a card yet until the app pauses after Recents was asked for. Where Android lets it
         run on there, until Recents came into sight with focus off, which is this long after it was asked for, or None."""
         pauses = [at for name, event, at in self.log if (name, event) == (app, "pause")]
-        for asked in (at for at, step in self.steps if step.startswith("recents")):
+        for asked, _ in self.asked_for_recents(app):
             ended = min((at for at, state in states if at > asked and state != "card"), default=self.end)
             begin = min([at for at in pauses if asked <= at < ended] or [ended if since is None else asked + since, ended])
             states = ([(at, "whole" if asked <= at < begin and state == "card" else state) for at, state in states]

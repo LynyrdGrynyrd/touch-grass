@@ -268,6 +268,20 @@ class TimelineTest(unittest.TestCase):
                 now, before = hides(*[dark] * 4, after)
                 self.assertEqual(now, before)
 
+    def test_what_the_next_step_shows_says_nothing_about_a_cover(self):
+        full, nothing, dark, light = "f" * 288, "0" * 288, "12121c" * 72, "c5c6d1" * 72
+
+        def hides(*frames, step="recents button"):
+            """A full cover from 1000 to 1600, then these colours, one frame every 100 ms, and the step at 2050."""
+            rows = "\n".join(f"K {1600 + n * 100},{colours}" for n, colours in enumerate(frames))
+            return Timeline(f"X 0 mark\nX 2050 {step}\nX 9000 left\nM 1000,{full},{nothing}\nM 1600,{nothing},{nothing}\n{rows}"
+                            ).hidden(APP, {}, "own")
+        # A dark home screen, and a light Recents after it.
+        self.assertEqual(hides(*[dark] * 5, light), 600)
+        self.assertEqual(hides(*[dark] * 5, light, step="wait 500"), 1_100)
+        # The cover was still going.
+        self.assertEqual(hides(*[dark] * 4, "20242c" * 72, light), 1_100)
+
     def test_what_is_darkened_or_faded_counts_and_is_kept_apart(self):
         frames = [f"F {at},{at},1,{share},{at // 100 % 12 * 4},0,0,{share},{share},{clear}" for at, share, clear in (
             (1000, 0, 0), (1100, 900, 0), (1200, 900, 900), (1300, 900, 900), (1400, 900, 0), (1500, 0, 0), (1600, 0, 0))]
@@ -332,6 +346,34 @@ class TimelineTest(unittest.TestCase):
         # A cover that is only over the card hides nothing else.
         self.assertEqual(hidden(play("", (1500, full, none, 0), (2150, card, none, 80)), 600), 0)
 
+    def test_going_back_into_an_app_from_its_card_in_recents(self):
+        def cells(left, right):
+            return f"{int(('0' * left + '1' * (right - left) + '0' * (24 - right)) * 48, 2):0288x}"
+
+        def play(mine, *pictures):
+            """The app is closed at 2000. Then Recents, a tap on the app's card, and the same twice more from inside the app."""
+            rows = "".join(f"M {at},{cells(*(shown if mine else none))},{cells(*(none if mine else shown))}\n"
+                           f"F {at},0,0,{0 if mine else 1000 * (shown[1] - shown[0]) // 24},{at % 7},0,0,0\n" for at, shown in pictures)
+            return Timeline("X 0 mark\nX 1000 sh am start -n blocked/x\nX 3000 recents button\nX 4200 tapat 50 55\n"
+                            "X 7000 recents button\nX 8200 tapat 50 55\nX 10000 recents button\nX 11200 tapat 50 55\n"
+                            f"X 12000 left\n{rows}F 12000,0,0,0,0,0,0,0\n",
+                            f"{APP} resume 1300\n{APP} stop 2000\n{APP} resume 4300")
+
+        none, full, card = (0, 0), (0, 24), (6, 18)
+        shown = [(1400, full), (2000, none), (3400, card), (4300, full), (7300, full), (7500, card), (8300, full)]
+        control = play(False, *shown, (10_200, full), (10_600, card), (11_300, full))
+        places = control.places(APP)
+        self.assertEqual(places["card"].bit_count(), 14 * 48)
+        # By the sooner press the app no longer fills the screen, and by the later one Recents surely shows.
+        self.assertEqual(control.comes_in(APP), (200, 600))
+        hidden = lambda *pictures: play(True, *pictures, (10_500, card), (11_300, full)).hidden(APP, places, "own", recents=600)
+        # The app's own card has a picture of the cover. That hides nothing, and neither does a cover over the app itself.
+        self.assertEqual(hidden(*shown), 0)
+        self.assertEqual(hidden((1400, full), (2000, none), (3400, full), (4300, full), (7500, card), (8300, full)), 800)
+        self.assertEqual(hidden(*shown[:5], (8100, card), (8300, full)), 500)
+        # On the home screen there is no card.
+        self.assertEqual(hidden((1400, full), (2400, card), (3000, card), (4300, full), (7500, card), (8300, full)), 1_000)
+
     @patch("run.time.sleep")
     def test_what_a_route_changed_for_the_whole_phone_is_put_back(self, _):
         phone = {"phone": "com.google.android.dialer", "zone": "UTC", "turns": "1", "side": "null", "way": "button", "ahead": 300}
@@ -375,8 +417,8 @@ class TimelineTest(unittest.TestCase):
     def test_recents_only_counts_as_held_if_it_stayed_open(self):
         def made(*shares, hid=(0, 0), opened=True):
             return run(*shares).blocked(APP) | {
-                "hidden_ms": hid[0], "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
-                "recents": {"open": opened, "as_meant": opened, "paused_ms": None, "stopped_ms": None, "hidden_upper_ms": hid[1]}}
+                "hidden_ms": hid[0], "hidden_upper_ms": hid[1], "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+                "service": [True], "recents": {"open": opened, "as_meant": opened, "paused_ms": None, "stopped_ms": None}}
         status = lambda *runs, control=made(*[900] * 100): verdict(ROUTES["recents_live"], control, runs)["status"]
         self.assertEqual(status(made(0, 0), made(0, 0, hid=(300, 400))), "held")
         self.assertEqual(status(made(0, 0), made(0, 0, opened=False)), "not_reproduced")
@@ -733,7 +775,7 @@ class TimelineTest(unittest.TestCase):
     def test_use_over_the_limit_needs_no_control_to_count(self):
         def judge(*shares, **changes):
             made = lambda *shares, **more: run(*shares).blocked(APP) | {
-                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
+                "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
             return verdict(ROUTES["cold_open"], made(0, 0), [made(*shares, **changes)])["status"]
 
         self.assertEqual(judge(*[900] * 20, opened=False), "escaped")
@@ -742,7 +784,7 @@ class TimelineTest(unittest.TestCase):
     def test_a_sound_may_not_go_on_behind_a_block(self):
         def judge(*heard, route="sound_later", played=22_000, shares=(0, 0)):
             made = lambda ms, *shares: run(*shares).blocked(APP) | {
-                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
                 "sound_ms": ms, "sound_left": False, "played_ms": played, "homes": 1}
             return verdict(ROUTES[route], made(0, *[900] * 100), [made(ms, *shares) for ms in heard])["status"]
 
@@ -925,7 +967,7 @@ class TimelineTest(unittest.TestCase):
 
         def judge(shown, opened=True, **control):
             made = lambda shown, **more: run(*[900] * shown).blocked(APP) | {
-                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
                 "asked_ms": 300} | more
             return verdict(ROUTES["website_stalled"], made(100, **control), [made(shown, opened=opened)])["status"]
         self.assertEqual([judge(100), judge(3)], ["escaped", "held"])
@@ -967,7 +1009,7 @@ class TimelineTest(unittest.TestCase):
 
         def judge(alone, *hidden):
             made = lambda hidden, *shares: run(*shares).blocked(APP) | {
-                "hidden_ms": hidden, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "hidden_ms": hidden, "hidden_upper_ms": hidden, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
                 "alone": alone, "allowed": {"lost_ms": 8_000, "touched_at_end": False}}
             return verdict(ROUTES["popup"], made(0, *[225] * 100), [made(ms, *[225] * 3, *[0] * 97) for ms in hidden])["status"]
         self.assertEqual([judge(True, 0, 500), judge(True, 0, 501), judge(False, 0, 500)], ["held", "broke_allowed", "unclear"])
@@ -996,7 +1038,7 @@ class TimelineTest(unittest.TestCase):
     def test_going_home_has_to_leave_a_cover(self):
         tried = lambda cover, *ms: {"left": True, "cover_goes_ms": cover, "app_ms": ms}
         made = lambda *leaving: run(*[900] * 100).blocked(APP) | {
-            "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+            "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
             "service": [True], "leaving": list(leaving), "homes": 0, "traces": {"home": 0, "app": 1000, "app_shows": 1000}}
         judge = lambda *runs: verdict(ROUTES["home_from_cover"], made(tried(None, 3000, 3000)) | {"longest_ms": 4000}, [
             made(*leaving) for leaving in runs])["status"]
@@ -1006,7 +1048,7 @@ class TimelineTest(unittest.TestCase):
 
     def test_a_row_tells_what_only_fading_tips(self):
         made = lambda **more: run(*[900] * 100).blocked(APP) | {
-            "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
+            "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True]} | more
         for clear, tipped in ((400, 450), True), ((400, 550), False):
             row = verdict(ROUTES["cold_open"], made(), [made(**dict(zip(
                 ("longest_ms", "longest_upper_ms", "clear_ms", "clear_upper_ms"), (450, 550, *clear))))])
@@ -1015,7 +1057,7 @@ class TimelineTest(unittest.TestCase):
     def test_a_call_also_shows_what_it_leaves_of_the_blocked_app(self):
         rig = Rig(None, None, "new", False, {"build": "new"})
         made = lambda use: run(*[900] * 100).blocked(APP) | {
-            "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 10, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
+            "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 10, "hidden_upper_ms": 10, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
             "service": [True], "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 30, "tapped": "Answer"}}
         rows = rig.results("incoming_call", made(5000), [made(0), made(800)])
         self.assertEqual([(row["route"], row["status"], row["judged_use"], row["judged_cover"]) for row in rows],

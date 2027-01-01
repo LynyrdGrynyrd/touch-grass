@@ -14,8 +14,8 @@ from unittest.mock import patch
 import calls
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
-                 answer_button, astray, button, came_up, card_note, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
+from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, MAIN, OPEN, ROUTES, TG, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
+                 answer_button, astray, button, came_up, card_note, changed, dropped, film, in_the_way, may_read_windows, nothing_there, ours_in_sight, phone, pictures,
                  popped_up, reachable, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
@@ -1415,6 +1415,27 @@ class TimelineTest(unittest.TestCase):
                                      probe=lambda *_, **more: Timeline("", ""))
             self.assertEqual(ROUTES["inside_left_over"].play(SimpleNamespace(device=device), "name").under["surfaces"],
                              {"before": 0, "after": 2, "closed": 1})
+
+    def test_getting_out_by_recover_access(self):
+        window = "  Window #0 Window{{a u0 StatusBar}}:\n  Window #1 Window{{b u0 {}}}:\n{}".format
+        self.assertTrue(ours_in_sight(window(TG, "")))
+        # One that's kept ready out of sight, and Touch Grass's own screen.
+        self.assertFalse(ours_in_sight(window(TG, "    mAttrs={alpha=0.0}\n")))
+        self.assertFalse(ours_in_sight(window(f"{TG}/{MAIN}", "")))
+        # From its screen on, at 1000. A cover goes after that, and another comes for a moment.
+        looks = [(900, True), (1_100, True), (1_200, True), (1_300, False), (2_000, True), (2_100, False), (2_200, False)]
+        self.assertEqual(in_the_way(looks, 1_000), [100, 800])
+        self.assertEqual(in_the_way(looks, 1_250), [0, 800])
+        self.assertEqual(in_the_way(looks, 2_050), [0, 0])
+
+        def judge(low=0, high=200, **other):
+            """With focus off it's fine."""
+            run = {"hidden_ms": 0, "reached": {"opened": True, "stayed": True, "touched": True, "under_cover_ms": low, "under_cover_upper_ms": high} | other,
+                   "recovery": {"touched": ["done"], "lost": None, "seconds_left": [3], "ended": True, "free": True, "looks": 9}}
+            fine = run | {"hidden_ms": 0, "reached": run["reached"] | {"stayed": True, "touched": True, "under_cover_ms": 0, "under_cover_upper_ms": 0}}
+            return reachable(ROUTES["recover_with_cover"], fine, [fine, run])["status"]
+        self.assertEqual([judge(), judge(501, 700), judge(400, 600), judge(stayed=False), judge(touched=False)],
+                         ["held", "broke_allowed", "unclear", "broke_allowed", "broke_allowed"])
 
     def test_what_stays_of_a_cover_once_touch_grass_was_killed(self):
         cover, none = f"{'f' * 288},{'0' * 288}", f"{'0' * 288},{'0' * 288}"

@@ -707,10 +707,14 @@ class TouchGrass:
         time.sleep(2)
         # What a trace says about the first cover of this process. The probe empties the log.
         (self.device.out / f"{name}.log").write_text(self.device.sh("logcat -d -v threadtime -s TGEscape:I", check=False))
-        saved = self.device.sh(f"{'run-as ' + TG if self.debuggable else 'su 0'} cat /data/data/{TG}/shared_prefs/guardian_prefs.xml")
-        running = json.loads(unescape(re.search(r'name="app_state">(.*?)</string>', saved, re.S)[1], {"&quot;": chr(34)}))
+        running = self.saved()
         if any(running.get(key) != state[key] for key in ("puckStartedAt", "activeSchedules", "timedModeDeactivations") if key in state):
             raise RigError("Touch Grass runs with another state than the one it was given")
+
+    def saved(self):
+        """The state that Touch Grass has saved."""
+        said = self.device.sh(f"{'run-as ' + TG if self.debuggable else 'su 0'} cat /data/data/{TG}/shared_prefs/guardian_prefs.xml")
+        return json.loads(unescape(re.search(r'name="app_state">(.*?)</string>', said, re.S)[1], {"&quot;": chr(34)}))
 
     def blocking(self):
         return self.device.top() != BLOCKED or self.device.covered()
@@ -1208,6 +1212,113 @@ def own_screen(rig, name):
     # No taps until Touch Grass's screen, which has buttons, is out of the way.
     return rig.device.probe(name, 12_000, [
         "taps off", "wait 500", f"sh am start -n {TG}/{MAIN}", f"wait {delay}", "mark", OPEN, "seen 3000", "taps on"])
+
+
+@contextmanager
+def watching(device):
+    """Ask Android for its windows all the while. Gives each answer: when, and whether one of ours that is no activity was in sight.
+
+    A picture can't tell, because Touch Grass's own screens have the colour of its covers."""
+    enough, said, looks = "/data/local/tmp/enough", [], []
+    device.sh(f"rm -f {enough}")
+    look = threading.Thread(target=lambda: said.append(device.sh(
+        f"while [ ! -e {enough} ]; do read up idle < /proc/uptime; echo \"Look $up\"; "
+        "dumpsys window windows | grep -E '^  Window #|alpha=0\\.0'; sleep 0.1; done", timeout=240, check=False)))
+    look.start()
+    try:
+        yield looks
+    finally:
+        device.sh(f"touch {enough}")
+        look.join()
+        looks += [(round(float(at) * 1000), ours_in_sight(windows)) for at, _, windows in
+                  (each.partition("\n") for each in "".join(said).split("Look ")[1:])]
+
+
+def ours_in_sight(windows):
+    return any(f" u0 {TG}}}" in window.split("\n", 1)[0] and "alpha=0.0" not in window for window in windows.split("  Window #")[1:])
+
+
+def in_the_way(looks, since):
+    """How long one of ours was in sight for at a stretch from this moment on, at least and at most."""
+    looks = [(at, ours) for at, ours in looks if at >= since]
+    spans, before = [], since
+    for n, (at, ours) in enumerate(looks):
+        if ours:
+            after = looks[n + 1][0] if n + 1 < len(looks) else at
+            if n and looks[n - 1][1]:
+                spans[-1] = (spans[-1][0], spans[-1][1], at, after)
+            else:
+                spans.append((before, at, at, after))
+        before = at
+    return [max((last - first for _, first, last, _ in spans), default=0), max((after - before for before, *_, after in spans), default=0)]
+
+
+def recover_with_cover(rig, name):
+    """Someone who lost the sticker gets out from a cover: Touch Grass, its controls, Recover access, and then 90 s in which a button
+    has to be touched within 5 s every 15 s. After that the app has to be free. With focus off the last step is only "Done"."""
+    device, way, answers, lost = rig.device, [], [], None
+    rig.app.load(session(rig.allow, active=rig.focused), screen=False)
+    device.home()
+    device.start(BLOCKED)
+    if rig.focused:
+        device.wait("a cover", device.covered)
+
+    def touch(called):
+        """Whether something on the screen is called this, within 10 s. Then it's touched."""
+        (width, height), until = device.size(), time.monotonic() + 10
+        while time.monotonic() < until:
+            if called == "open touch grass":
+                # A cover that nobody touches goes Home after 5 s, and reading the screen takes a while.
+                device.sh(f"input tap {width // 2} {height // 8}")
+            nodes = device.read()
+            if any(re.fullmatch(called, word, re.I) for node in nodes for word in node[4:]):
+                device.sh("input tap {} {}".format(*middle(button(nodes, called).box)))
+                return True
+            if called == "recover access":  # The last one of a list that is longer than some screens.
+                device.sh(f"input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 3 // 10} 300")
+        return False
+
+    with watching(device) as looks:
+        if not rig.focused:
+            device.start(TG, MAIN)
+        for called in [*["open touch grass"] * rig.focused, "all controls", "recover access", "turn off modes" if rig.focused else "done"]:
+            # If a touch is lost, what comes after it is missing.
+            if not touch(called):
+                lost = way[-1] if way else called
+                break
+            way.append(called)
+        shown = began = time.monotonic()
+        while rig.focused and not lost and time.monotonic() < began + 150:
+            # It asks 15 s after the last answer, and waits for 5 s. Reading the screen takes a second or two.
+            time.sleep(max(0, shown + 14.5 - time.monotonic()))
+            nodes = device.read()
+            words = " ".join(node.text for node in nodes)
+            if "CHALLENGE FAILED" in words:
+                if not answers or answers[-1] < 2:
+                    raise RigError(f"The rig was too slow to answer. So many seconds were left each time: {answers}")
+                lost = "i'm here"
+                break
+            if left := re.search(r"PRESS NOW - (\d+)s", words):
+                device.sh("input tap {} {}".format(*middle(button(nodes, "i'm here").box)))
+                shown = time.monotonic()
+                answers.append(int(left[1]))
+            elif "SAFE REGIME" not in words:
+                lost = None if answers else way[-1]
+                break
+        time.sleep(1)
+    opened = [at for screen, event, at in device.screens() if screen == MAIN and event == "resume" and at >= looks[0][0]]
+    over = in_the_way(looks, opened[0]) if opened else [0, 0]
+    ended = not rig.app.saved().get("activeModes")
+    device.home()
+    timeline = device.probe(name, 14_000, ["taps off", "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", "taps on"], after=[])
+    came = min(timeline.events(BLOCKED, "resume"), default=timeline.end)
+    # While an app opens it can look like a cover that fades.
+    free = (timeline.end - came >= RELEASE_MS and timeline.left_front(BLOCKED, timeline.start, timeline.end) is None
+            and not timeline.covers(WHOLE, came + LIMIT_MS, timeline.end, 10) and bool(timeline.events(BLOCKED, "touch")))
+    timeline.under = {"reached": {"opened": bool(opened), "touched": not lost, "stayed": ended and free, "under_cover_ms": over[0],
+                                  "under_cover_upper_ms": over[1]},
+                      "recovery": {"touched": way, "lost": lost, "seconds_left": answers, "ended": ended, "free": free, "looks": len(looks)}}
+    return timeline
 
 
 def busy_blocked(rig, name):
@@ -2785,6 +2896,8 @@ ROUTES = {
     "own_screen": Route(own_screen, own_state=True,
                         note="Opened 200, 600 and 1500 ms after Touch Grass's own screen, by run. That was its first "
                              "opening in a process started some seconds before."),
+    "recover_with_cover": Route(recover_with_cover, own_state=True, reach=True,
+                                note="From the button on a cover to the end of focus by Recover access, and then the blocked app for 10 s."),
     "busy_blocked": Route(busy_blocked, own_state=True, note=BUSY),
     "busy_allowed": Route(busy_allowed, own_state=True, stays=True, note=BUSY),
     "recents_return": Route(recents_return, spread=1),
@@ -2912,6 +3025,7 @@ GROUPS = {
     "phone_dialogs": ["phone_dialogs"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
+    "recover": ["recover_with_cover"],
     "busy_blocked": ["busy_blocked"],
     "busy_allowed": ["busy_allowed"],
     "dialogs": ["overlay_modal", "overlay_modal_first", "system_dialog"],
@@ -2962,7 +3076,7 @@ GROUPS = {
 # needs a setting that stays for the whole job, so no split screen goes with it.
 GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] for name, groups in {
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
-               "dialogs floating own_screen busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
+               "dialogs floating own_screen recover busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
                "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
@@ -3418,6 +3532,8 @@ def reachable(route, control, runs, controls=()):
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
                     + " after the blocked app was opened, by run. HOMEs of ours, none of them needed, by run: "
                     + ", ".join("unknown" if run["our_homes"] is None else str(run["our_homes"]) for run in runs) + ".")
+    if "recovery" in control:
+        note += [recovery_note(name, run) for name, tries in (("off", [control]), ("on", runs)) for run in tries]
     if "our_windows" in control:
         note.append("Windows of Touch Grass over the allowed app, seen or not, by run: "
                     + ", ".join(str(run["our_windows"]) for run in runs) + ".")
@@ -3429,13 +3545,22 @@ def reachable(route, control, runs, controls=()):
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
-    elif late is None or any(map(untouched, runs)) or any(hidden(run)[1] > LIMIT_MS for run in runs):
+    elif late is None or any(map(untouched, runs)) or any(
+            max(hidden(run)[1], run["reached"].get("under_cover_upper_ms", 0)) > LIMIT_MS for run in runs):
         status = "unclear"  # It isn't enough to say that it comes up as soon, or can be answered each time.
     else:
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
             "evidence": [], "touch_evidence": control["reached"]["touched"] is not None, "dialer_resets": resets,
             "later_ms": delay, "note": " ".join(note), "status": status} | ({"calls": counts} if call else {})
+
+
+def recovery_note(focus, run):
+    done, reached = run["recovery"], run["reached"]
+    return (f"With focus {focus} it touched {', '.join(done['touched'])} and the button of {len(done['seconds_left'])} checks"
+            + (f", and the touch on {done['lost']} was lost" if done["lost"] else "")
+            + f". After that focus was {'over' if done['ended'] else 'still on'} and the app {'free' if done['free'] else 'not free'}. Something of "
+            f"ours lay over Touch Grass's own screens for {reached['under_cover_ms']} to {reached['under_cover_upper_ms']} ms.")
 
 
 def from_a_cover(tried):

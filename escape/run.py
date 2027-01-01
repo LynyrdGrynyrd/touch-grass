@@ -1559,13 +1559,17 @@ def permission_dialog(rig, name):
 
     def forget():
         device.sh(f"am force-stop {ALLOWED}; pm revoke {ALLOWED} android.permission.CAMERA")
-        if device.api >= 30:
+        if device.api >= 33:
             device.sh(f"pm clear-permission-flags {ALLOWED} android.permission.CAMERA user-set user-fixed")
+        elif device.api >= 30:  # These can only forget an answer together with everything else.
+            device.sh(f"pm clear {ALLOWED}")
 
     forget()
     if not rig.focused:
         play_steps(device, [ask, "wait 3000"])
         rig.spots["allow"] = button(device.read(), "allow|while using the app|only this time").box
+        # A dialog nobody answers outlives the app, and comes back in the place of the next one.
+        play_steps(device, ["sh input tap {} {}".format(*middle(rig.spots["allow"])), "wait 1000"])
         forget()
         device.home()
     touch = "sh input tap {} {}".format(*middle(rig.spots["allow"]))

@@ -1469,11 +1469,133 @@ class WindowEnforcerTest {
         assertEquals(1, belowSystem().size)
     }
 
+    private val crashed = "com.android.server.am.AppErrorDialog"
+    /** A dialog with the focus. The list ends there. */
+    private fun dialogBy(app: String, kind: String?, id: Int = 91): AccessibilityWindowInfo {
+        service.get().onAccessibilityEvent(windowEvent(id, app, kind))
+        return system(id, dialog, focused = true)
+    }
+
+    /** It has round corners and a margin, where the app would show. HOME is no way out while it has the focus. */
+    @Test @Config(sdk = [29, 34]) fun `below Android's dialog about a crash a blocked app is covered there too`() {
+        for ((id, kind) in listOf(91 to crashed, 92 to "com.android.server.am.AppNotRespondingDialog")) {
+            // The app was there first, alone or beside another one, or it opens below the dialog.
+            for (place in listOf(screen, top, null)) {
+                opened(1, social)
+                if (place == top) opened(2, notes)
+                when (place) {
+                    screen -> look(openWindow(1, screen, focused = true))
+                    top -> look(openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+                    else -> look(openWindow(2, screen, focused = true))
+                }
+                assertTrue("never in advance", belowSystem().isEmpty())
+                val window = dialogBy("android", kind, id)
+                look(window)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                look(window)
+                val inFront = if (place == top) listOf(social, notes) else listOf(social)
+                repeat(5) {
+                    look(window, inFront = inFront)
+                    val low = belowSystem().single()
+                    assertEquals(place ?: screen, low.bounds())
+                    val out = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    assertEquals(out, low.window().flags and out)
+                    assertTrue("its buttons stay free", aboveAll().none { Rect.intersects(it.bounds(), dialog) })
+                    ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                }
+                look(openWindow(1, place ?: screen, focused = true))
+                assertTrue("the dialog is closed", belowSystem().isEmpty())
+                assertEquals(1, aboveAll().size)
+                startOver()
+            }
+        }
+    }
+
+    /** What an allowed app, the home screen or a call shows there has to be free, as soon as it reports itself. */
+    @Test @Config(sdk = [29, 34]) fun `a cover below the crash dialog goes with the first sign of anything else`() {
+        fun below(): AccessibilityWindowInfo {
+            opened(1, social)
+            look(openWindow(1, screen, focused = true))
+            return dialogBy("android", crashed).also {
+                look(it)
+                assertEquals(1, belowSystem().size)
+            }
+        }
+        for (next in listOf(home, notes, "com.google.android.permissioncontroller")) {
+            val window = below()
+            opened(20, next)
+            look(window)
+            assertTrue(next, covers().isEmpty())
+            startOver()
+        }
+        for (phone in listOf("com.android.phone", "com.google.android.dialer")) {
+            val window = below()
+            opened(20, phone)
+            assertTrue("$phone does not wait for a look", covers().isEmpty())
+            repeat(5) {
+                look(window, inFront = listOf(social).takeIf { _ -> it == 4 })
+                if (it < 4) assertTrue(phone, covers().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+            }
+            startOver()
+        }
+        val window = below()
+        enforcer.callStarts()
+        assertTrue("a ring", covers().isEmpty())
+        look(window)
+        assertTrue(covers().isEmpty())
+        startOver()
+
+        opened(2, notes)
+        look(openWindow(2, screen, focused = true))
+        look(dialogBy("android", crashed))
+        assertTrue("an allowed app", views().isEmpty())
+        val question = openWindow(20, dialog, focused = true, layer = 9)
+        opened(20, "com.google.android.permissioncontroller")
+        look(question, openWindow(1, screen, layer = 1))
+        assertTrue("a question lies in the same layer as the app", belowSystem().isEmpty())
+        assertEquals(0, homes())
+    }
+
+    /** Our overlay would lie above some of these, and nothing in the list tells. */
+    @Test @Config(sdk = [28, 29, 34]) fun `below any other system dialog nothing but the covers around it is put up`() {
+        val others = listOf(
+            "android" to null, "android" to "android.app.AlertDialog",
+            "android" to "com.android.server.policy.GlobalActions\$ActionsDialog",
+            "com.android.systemui" to "com.android.systemui.globalactions.GlobalActionsDialogLite\$ActionsDialogLite",
+            "com.android.systemui" to "com.android.systemui.volume.VolumeDialogImpl\$CustomDialog",
+            "com.android.systemui" to crashed, "example.overlay" to crashed
+        ) + listOf("android" to crashed).filter { Build.VERSION.SDK_INT < Build.VERSION_CODES.Q }
+        for ((i, other) in others.withIndex()) {
+            val (app, kind) = other
+            opened(1, social)
+            look(openWindow(1, screen, focused = true))
+            // A crash dialog that was there before changes nothing.
+            if (i % 2 == 0) look(dialogBy("android", crashed, id = 80))
+            val window = dialogBy(app, kind, id = 100 + i)
+            look(window)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            look(window)
+            look(window, inFront = listOf(social))
+            assertTrue("$app $kind", belowSystem().isEmpty())
+            assertEquals(screen.without(dialog), covered())
+            startOver()
+        }
+        val keyboard = openWindow(7, bottom, AccessibilityWindowInfo.TYPE_INPUT_METHOD, layer = 7)
+        opened(1, social)
+        opened(7, "example.keyboard")
+        look(openWindow(1, screen, focused = true), keyboard)
+        assertTrue(belowSystem().isEmpty())
+        assertTrue(aboveAll().none { Rect.intersects(it.bounds(), bottom) })
+    }
+
     @Test fun `there is no cover below the shade on a phone that may not stand it, or without the permission`() {
         fun none(why: String) {
             splitScreen()
             look(fillsTheScreen())
             assertTrue(why, views().isEmpty())
+            look(dialogBy("android", crashed))
+            assertTrue(why, belowSystem().isEmpty())
             startOver()
         }
         for (field in listOf("MANUFACTURER", "BRAND")) for (maker in listOf("samsung", "Xiaomi", "Redmi", "POCO")) {

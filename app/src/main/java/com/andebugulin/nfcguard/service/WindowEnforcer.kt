@@ -189,6 +189,8 @@ internal class WindowEnforcer(
         fun canBe(window: Int) = window == this.window || before != null && window !in before
     }
     private var call: Call? = null
+    /** Android's dialog about an app that has crashed or hangs. */
+    private var errorDialog: Int? = null
     /** A window of the phone app that may be a call, or just one more dialog next to a blocked app. */
     private var maybeCall: Call? = null
     private var clearedForPhoneApp: Long? = null
@@ -199,6 +201,7 @@ internal class WindowEnforcer(
     fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
         val owner = pages.ownerOf(app, activity, known = owners[window])
         owners[window] = owner
+        if (app == "android" && activity in ERROR_DIALOGS) errorDialog = window
         if (app != service.packageName) {
             home.overtakenBy(owner)
             // Another app may be opening, and the list can be 450 ms behind.
@@ -304,9 +307,11 @@ internal class WindowEnforcer(
             it.kind == ScreenWindow.Kind.SYSTEM && it.focused && it.display == ScreenWindow.MAIN_DISPLAY
         }
         val takesAllTouches = couldBeSeen && onTop != null && !WindowPlanner.isFilled(inList, screen)
-        // Without a name it can still be an alarm of some app, and our overlay would lie above that.
-        val seeThrough = hidden && onTop?.app != null && canCoverBelowSystem()
-        val below = lastApps?.takeIf { (takesAllTouches || seeThrough) && !it.moved }?.windows.orEmpty()
+        // Without a name it can still be an alarm of some app, and our overlay would lie above that. So it would above
+        // some of Android's dialogs, and above all of them up to Android 9.
+        val coverBelow = (hidden && onTop?.app != null || takesAllTouches && onTop?.id == errorDialog &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && canCoverBelowSystem()
+        val below = lastApps?.takeIf { (takesAllTouches || coverBelow) && !it.moved }?.windows.orEmpty()
             .filter { last -> shown.none { it.id == last.id } && !(last.isInPictureInPictureMode && last.isBlocked()) }
         val listed = shown + below
         val seen = withoutShadows(listed, inList + below.map { it.named().run { copy(layer = layer - BELOW_ALL) } })
@@ -384,8 +389,9 @@ internal class WindowEnforcer(
         }
 
         val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
-        // The notification shade and the power menu can be see-through, and only they know where.
-        val belowSystem = if (!hidden || callFirst) emptyList() else below.mapTo(HashSet()) { it.id }
+        // The notification shade and the power menu can be see-through, and only they know where. A dialog has round
+        // corners and a margin.
+        val belowSystem = if (!coverBelow || callFirst) emptyList() else below.mapTo(hashSetOf(UNLISTED)) { it.id }
             .let { ids -> fullPlan(stay = ids, of = windows.filter { it.id in ids }).covers }
         if (hidden) noAppSince = if (belowSystem.isEmpty()) null else noAppSince ?: now
         // Android 8.0 marks touches below any window of ours as obscured, and some apps then ignore them.
@@ -695,6 +701,8 @@ internal class WindowEnforcer(
          * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.
          */
         private const val NO_APP_WAIT_MS = 200L
+        private val ERROR_DIALOGS =
+            setOf("com.android.server.am.AppErrorDialog", "com.android.server.am.AppNotRespondingDialog")
         /** Stands for the window of an app that Android left out of the list. */
         private const val UNLISTED = -1
         /** Puts an app that is not listed below every window that is. */

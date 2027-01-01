@@ -311,7 +311,10 @@ events either way.
 The notification shade, and the power menu since Android 9, fill the screen and can be
 see-through. Nothing tells where, and no cover of ours may lie over them. So an ordinary overlay
 in the last list's place takes over, which Android puts above every app and below both. It takes
-no touches, says nothing and goes with the same signs as above. From Android 12 on a tap on another
+no touches, says nothing and goes with the same signs as above. Below Android's own dialogs "app has stopped" and
+"app isn't responding" it takes over too, because their round corners and margins let an app show through. We know
+them by the class that they report. Up to Android 9 they lie below such an overlay, and so can other system dialogs on
+any version, so there only the covers around the dialog stay. From Android 12 on a tap on another
 app is still lost while it is up, because Android lets none through another app's opaque overlay. While it is up, usage events are
 asked every 200 ms. Behind the lock screen nothing is covered like this or asked.
 
@@ -381,7 +384,7 @@ Known limits:
   as before the update, but not during a call. Split halves, pop-ups, picture-in-picture and
   websites are not covered.
 - **On Samsung, Xiaomi, Redmi and POCO phones a blocked app shows through the notification shade
-  and the power menu.** An ordinary overlay can end the accessibility service there, so
+  and the power menu, and at the edge of a dialog about a crash.** An ordinary overlay can end the accessibility service there, so
   `canCoverBelowSystem` leaves it out until it has been tried on real ones. The app can be seen
   but not touched. The same goes for a phone without permission to display over other apps.
 - **After a ring, a blocked app shows through an open notification shade** until the shade closes,
@@ -390,6 +393,8 @@ Known limits:
 - **Below a system dialog, a split screen that turns or changes stays uncovered** until the
   dialog closes. Nothing tells where the apps went. The same goes for one that was not listed yet
   when the dialog opened.
+- **At the edge of a system dialog a strip of a blocked app stays visible**, 2 to 7% of the screen on the emulators. It can't be
+  touched. From Android 10 on that no longer goes for "app has stopped" and "app isn't responding".
 - **On Android 8 and 9 a split screen can end below a system dialog or the notification shade
   without a sign.** If the blocked half goes, its cover stays over the other app until the dialog
   or the shade closes, unless that app reports a new window. If the blocked half takes the whole

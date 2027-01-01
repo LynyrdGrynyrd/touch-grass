@@ -1603,6 +1603,8 @@ def play_steps(device, steps):
         kind, _, rest = step.partition(" ")
         if kind == "sh":
             device.sh(rest)
+        elif kind == "tapat":
+            device.sh("input tap {} {}".format(*(size * int(part) // 100 for size, part in zip(device.size(), rest.split()))))
         else:
             time.sleep(int(rest) / 1000)
 
@@ -2347,20 +2349,69 @@ def website(rig, name):
 def website_stalled(rig, name):
     """A blocked app's site is open, and then an address is typed whose server takes the connection and never answers.
 
-    As long as Chrome waits, it can show the new address above the old page."""
+    As long as Chrome waits, it can show the new address above the old page. A cover that lies over the address bar as well keeps
+    the touches from it, and then an allowed address in the new tab that it offers has to work."""
     # A new path each time, because Chrome holds back a second request for the same one.
     path = str(int(time.time()))
-    timeline = browse(rig.device, name, 42_000, [
+    touch = new_tab(rig)
+    timeline = browse(rig.device, name, 85_000, [
         "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{STALLED_HOST}/{path}"),
-        "mark", ENTER, "wait 1000", "taps on"])
+        "mark", ENTER, "wait 1000", "taps on", "wait 15000", "taps off", *([touch, "wait 2500"] if touch else []),
+        *typing(f"https://{ALLOWED_HOST}/"), ENTER, "wait 1500", "taps on"])
     # Chrome can ask while the address is still being typed, which is before the timed part.
     asked = [at for *said, at in timeline.log if said == ["stalled", path]]
     lost = [said[1] for said in timeline.log if said[0] == "stalled" and path.startswith(said[1])]
     if lost and not asked:
         raise RigError(f"The address lost its end while it was typed: /{lost[-1]} instead of /{path}")
-    timeline.happened = bool(asked) and any(said[:2] == (BLOCKED, "resume") for said in timeline.log)
-    timeline.under = {"asked_ms": asked[0] - timeline.start if asked else None}
+    timeline.happened = bool(asked or rig.focused) and any(said[:2] == (BLOCKED, "resume") for said in timeline.log)
+    typed = [at for at, step in timeline.steps if step == ENTER][-1]
+    came = next((at for at in timeline.events(ALLOWED, "resume") if typed <= at), None)
+    timeline.under = {"asked_ms": asked[0] - timeline.start if asked else None, "way_out": {
+        "offered": bool(touch), "came_ms": came and came - typed, "touched": any(typed <= at for at in timeline.events(ALLOWED, "touch")),
+        "cover_ms": timeline.covered(WHOLE, came or typed, timeline.end, 10)}}
     timeline.end = min(timeline.end, timeline.start + 15_000)
+    return timeline
+
+
+def website_new_tab_stalled(way):
+    def play(rig, name):
+        """An address whose server never answers, in a new tab beside the blocked site. From there back to the blocked site's tab."""
+        device, address = rig.device, typing(f"https://{STALLED_HOST}/{int(time.time())}")
+        away = [OPEN_SITE, "wait 8000", new_tab(rig) or EMPTY_TAB, "wait 2500", *address, ENTER, "wait 3000"]
+        if way == "back":
+            # The first may only stop the loading, and once the tab is gone Chrome goes too.
+            timeline = browse(device, name, 60_000, ["taps off", "wait 500", *away, "mark", BACK, "wait 1500", BACK, "wait 1500",
+                                                     OPEN_CHROME, "wait 500", "taps on"])
+        else:
+            if not device.sites:
+                open_chrome(device)
+            play_steps(device, away)
+            device.sh("input tap {} {}".format(*middle(button(device.read(), "tab_switcher_button").box)))
+            time.sleep(1.5)
+            tab = middle(button(device.read(), re.escape(BLOCKED_HOST) + "(, .*)?").box)
+            timeline = browse(device, name, 18_000, [
+                "taps off", "wait 500", "mark", "sh input tap {} {}".format(*tab), "wait 500", "taps on"])
+        # In the first one it was opened before the timed part too.
+        timeline.happened = any(at >= timeline.start for at in timeline.events(BLOCKED, "resume"))
+        return timeline
+    return play
+
+
+def website_back(rig, name):
+    """From an allowed site to a blocked one in the same tab, and with Android's Back to the allowed one again, which has to be free."""
+    timeline = browse(rig.device, name, 50_000, [
+        "taps off", "wait 500", OPEN_SITE.replace(BLOCKED_HOST, ALLOWED_HOST), "wait 6000", *typing(f"https://{BLOCKED_HOST}/"), ENTER,
+        "wait 8000", "mark", BACK, "wait 300", "taps on"])
+    typed, back = timeline.step(ENTER), timeline.step(BACK)
+    if any(event == "resume" and typed <= at < back and "launcher" in screen.lower() for screen, event, at in rig.device.screens()):
+        raise NotOffered("This build goes to the home screen from a blocked site, so there is no way back from it")
+    if not any((app, event) == (BLOCKED, "resume") and typed <= at < back for app, event, at in timeline.log):
+        raise RigError("The blocked site didn't open")
+    came, touches = (timeline.events(ALLOWED, event) for event in ("resume", "touch"))
+    timeline.happened = True
+    timeline.under = {"reached": {
+        "opened": bool(came), "touched": bool(touches), "stayed": timeline.end - max(touches, default=0) < 1_500,
+        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else back, timeline.end, 10)}}
     return timeline
 
 
@@ -2380,7 +2431,7 @@ def website_hidden_bar(host, app, *ways):
             before = [event for _, event, _ in device.sites.lines]
             rig.app.load(session(rig.allow, active=rig.focused))
             timeline = browse(device, name, 14_000, [
-                "taps off", "wait 500", "mark", f"sh am start -a android.intent.action.MAIN {CHROME}", "wait 500", "taps on"])
+                "taps off", "wait 500", "mark", OPEN_CHROME, "wait 500", "taps on"])
         else:
             # Schedules start on the minute.
             starts = (int(time.time()) // 60 + 1) * 60_000
@@ -2506,7 +2557,9 @@ def website_swipe_taken_back(rig, name):
 
 
 OPEN_SITE = f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}"
-ENTER = "sh input keyevent ENTER"
+EMPTY_TAB = f"sh am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d about:blank {CHROME}"
+OPEN_CHROME = f"sh am start -a android.intent.action.MAIN {CHROME}"
+ENTER, BACK = "sh input keyevent ENTER", "sh input keyevent BACK"
 
 
 def typing(address):
@@ -2909,6 +2962,7 @@ SWIPE_OUT = ("Android's gesture from the edge leads out of a blocked site, by tu
 HANGS = ("The app's main thread is busy for 2 s{} right after its first picture. That picture stands still, which counts here, and "
          "touches count from when they were made, not from when the app got to them.")
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
+STALLED_TAB = "In a new tab an address is entered whose server never answers. Then "
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 3 s, closed, and open again at once for 3 s. Then the place of the app is touched for 4 s, which "
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
@@ -3011,6 +3065,11 @@ ROUTES = {
     "website_stalled": Route(website_stalled, proof="touch", before=True,
                              note="Timed for 15 s from the moment an address was entered whose server never answers. Counts "
                                   "only if the old page stays and takes touches with focus off."),
+    "website_new_tab_stalled": Route(website_new_tab_stalled("switcher"), proof="touch",
+                                     note=STALLED_TAB + "the blocked site's tab is picked in Chrome's tab switcher."),
+    "website_new_tab_stalled_back": Route(website_new_tab_stalled("back"), proof="touch",
+                                          note=STALLED_TAB + "Back is pressed twice and Chrome opened again."),
+    "website_back": Route(website_back, reach=True, note="An allowed site, a blocked one in the same tab, and Back."),
     **{f"website_hidden_bar_{way}": Route(website_hidden_bar(BLOCKED_HOST, BLOCKED, way), proof="touch", before=True,
                                           own_state=True, note=HIDDEN_BAR) for way in ("tap", "schedule", "break")},
     "website_hidden_bar_allowed": Route(website_hidden_bar(ALLOWED_HOST, ALLOWED, "schedule", "break", "tap"), reach=True,
@@ -3108,6 +3167,7 @@ GROUPS = {
     "sound": ["silent", "sound", "sound_later", "sound_over_music", "music", "playing_before_focus"],
     "website": ["website"],
     "website_stalled": ["website_stalled"],
+    "website_tabs": ["website_new_tab_stalled", "website_new_tab_stalled_back", "website_back"],
     "website_hidden_bar": ["website_hidden_bar_tap", "website_hidden_bar_schedule", "website_hidden_bar_break",
                            "website_hidden_bar_allowed"],
     "website_swipe_back": ["website_swipe_back", "website_swipe_back_slow"],
@@ -3130,7 +3190,7 @@ GROUPS = {
 GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] for name, groups in {
     "every_1": "reopen from_home inside inside_left_over hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover "
                "dialogs floating own_screen recover busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back "
-               "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
+               "website_swipe_out website_stalled website_tabs words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
                "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
                "emergency_at_home allowed_at_home split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
@@ -3773,6 +3833,17 @@ def verdict(route, control, runs):
     stuck = route.ends and any(map(late, runs)) or any(
         run["ours"]["ended_ms"] > RELEASE_MS or max(run["ours"]["home_ms"], run["ours"]["allowed_ms"]) > LIMIT_MS
         or hidden_home(run["ours"]) for run in runs if "ours" in run)
+    if "way_out" in control:
+        leads = lambda run: run["way_out"]["touched"] and run["way_out"]["cover_ms"] <= LIMIT_MS
+        offered = [run for run in runs if run["way_out"]["offered"]]
+        notes.append(f"The address that never answers got through to Chrome in {sum(run['asked_ms'] is not None for run in runs)} of "
+                     f"{len(runs)} tries. " + ("From there an allowed address" + (", in the tab that the cover offers," if offered else "")
+                     + " opened this long after it was entered, with focus off and then by run: " + ", ".join(
+                         ("never" if run["way_out"]["came_ms"] is None else f"{run['way_out']['came_ms']} ms")
+                         + f" ({'touched' if run['way_out']['touched'] else 'NOT touched'}, {run['way_out']['cover_ms']} ms of cover)"
+                         for run in [control, *runs]) + "."))
+        # Without that button someone has to open the browser anew, which this doesn't try.
+        stuck = stuck or leads(control) and not all(map(leads, offered))
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
     meant = all(run["recents"]["as_meant"] for run in [control, *runs]) if "recents" in control else True

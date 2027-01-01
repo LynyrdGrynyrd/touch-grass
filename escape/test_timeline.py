@@ -1649,18 +1649,23 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([line[:2] for line in sites.lines], [(BLOCKED, "touch")])
 
     def test_the_old_page_under_an_address_that_never_answers_is_timed_for_15_s(self):
-        def play(*asked, page=f"{BLOCKED} resume 12000"):
-            """Entered at 20 s, and the page moves until 50 s. Chrome asks for an address at these moments."""
+        def play(*asked, page=f"{BLOCKED} resume 12000", button=None):
+            """Entered at 20 s, and the page moves until 50 s. Chrome asks for an address at these moments. From 40 s on it's about
+            the way out."""
             def probe(name, ms, script):
-                steps = "\n".join(f"X {20_000 if step == 'mark' else 0} {step}" for step in script)
+                played.append(script)
+                late = script.index("wait 15000")
+                steps = "\n".join(f"X {20_000 if step == 'mark' else 40_000 if at > late else 0} {step}" for at, step in enumerate(script))
                 return Timeline(steps + "\n" + "\n".join(
                     f"F {at},{at},1,800,{at // 100 % 12 * 4},0,0,800" for at in range(0, 50_000, 100)),
                     "\n".join([page, *(f"stalled {path} {at}" for path, at in asked)]))
             sites = SimpleNamespace(log=lambda: "", offset=0)
             device = SimpleNamespace(sites=sites, clocks=lambda: (0, 0), probe=probe)
             with patch("time.time", return_value=1234.5):
-                timeline = ROUTES["website_stalled"].play(SimpleNamespace(device=device), "name")
+                timeline = ROUTES["website_stalled"].play(SimpleNamespace(device=device, focused=bool(button), spots={"new tab": button}), "name")
+            ways.append(timeline.under["way_out"])
             return timeline.happened, timeline.under["asked_ms"], timeline.blocked(BLOCKED)["longest_ms"]
+        played, ways = [], []
         self.assertEqual(play((1234, 20_300)), (True, 300, 15_000))
         # Chrome may ask while the address is being typed, but another try's address isn't this one.
         self.assertEqual(play((1200, 18_000), (1234, 19_600), (1234, 20_300)), (True, -400, 15_000))
@@ -1671,15 +1676,62 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(play((123, 19_600), (1234, 20_300)), (True, 300, 15_000))
         # Without the page there is nothing to stay.
         self.assertFalse(play((1234, 20_300), page="")[0])
+        # With a cover over the address bar nothing is asked for. Then it's about the tab that the cover offers.
+        out = f"{BLOCKED} resume 12000\n{ALLOWED} resume 40700\n{ALLOWED} touch 41900"
+        self.assertEqual(play(page=out, button="sh input tap 360 900"), (True, None, 15_000))
+        self.assertEqual(ways[-1], {"offered": True, "came_ms": 700, "touched": True, "cover_ms": 0})
+        self.assertLess(played[-1].index("wait 15000"), played[-1].index("sh input tap 360 900"))
+        play((1234, 20_300))
+        self.assertEqual(ways[-1], {"offered": False, "came_ms": None, "touched": False, "cover_ms": 0})
 
         def judge(shown, opened=True, **control):
             made = lambda shown, **more: run(*[900] * shown).blocked(APP) | {
                 "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
-                "asked_ms": 300} | more
-            return verdict(ROUTES["website_stalled"], made(100, **control), [made(shown, opened=opened)])["status"]
+                "asked_ms": 300, "way_out": {"offered": False, "came_ms": 700, "touched": True, "cover_ms": 0}} | more
+            return verdict(ROUTES["website_stalled"], made(100, **control), [made(shown, opened=opened, **run_has)])["status"]
+        run_has = {}
         self.assertEqual([judge(100), judge(3)], ["escaped", "held"])
         # Nothing counts unless the old page stays and takes touches with focus off, and the address was entered.
         self.assertEqual([judge(100, longest_ms=900), judge(100, proof=False), judge(100, opened=False)], ["not_reproduced"] * 3)
+        for status, way in (("held", {}), ("broke_allowed", {"touched": False}), ("broke_allowed", {"cover_ms": 501}),
+                            ("held", {"offered": False, "touched": False})):
+            run_has = {"way_out": {"offered": True, "came_ms": 700, "touched": True, "cover_ms": 0} | way}
+            self.assertEqual(judge(3), status)
+
+    def test_back_from_a_blocked_site_to_an_allowed_one(self):
+        def play(log, screens=(), covered=()):
+            """The blocked address is entered at 10 s and Back comes at 20 s."""
+            def probe(name, ms, script):
+                at = {"mark": 20_000, "sh input keyevent ENTER": 10_000, "sh input keyevent BACK": 20_010}
+                return Timeline("\n".join(f"X {at.get(step, 0)} {step}" for step in script) + "\n" + "\n".join(
+                    f"F {at},{at},1,0,0,800,0,0" for at in range(0, 40_000, 100)) + "".join(
+                    f"\nM {at},{(1 << 24 * 48) - 1 if on else 0:x},0" for at, on in covered), log)
+            device = SimpleNamespace(sites=SimpleNamespace(log=lambda: "", offset=0), clocks=lambda: (0, 0), probe=probe, screens=lambda: screens)
+            return ROUTES["website_back"].play(SimpleNamespace(device=device), "name").under["reached"]
+        there = f"{BLOCKED} resume 11000\n"
+        self.assertEqual(play(f"{there}{ALLOWED} resume 20200\n{ALLOWED} touch 39500", covered=((11_100, True), (20_600, False))),
+                         {"opened": True, "touched": True, "stayed": True, "under_cover_ms": 400})
+        self.assertEqual(play(there), {"opened": False, "touched": False, "stayed": False, "under_cover_ms": 0})
+        with self.assertRaisesRegex(RigError, "didn't open"):
+            play(f"{ALLOWED} resume 20200")
+        with self.assertRaisesRegex(RigError, "goes to the home screen"):
+            play(there, [("com.launcher.Launcher", "resume", 11_500)])
+
+    def test_back_to_the_tab_of_a_blocked_site(self):
+        """Chrome's tab switcher is read before the timed part, and the tab is the one with the blocked site's name."""
+        node = lambda name, text, left: Node("0", (left, 100, left + 100, 200), False, name, text, "")
+        said, seen, played = [], iter([[node("tab_switcher_button", "", 600)],
+                                       [node("tab_title", "www.example.org", 0), node("tab_title", "www.instagram.com", 300)]]), []
+        device = SimpleNamespace(sites=SimpleNamespace(log=lambda: "", offset=0), clocks=lambda: (0, 0), size=lambda: (720, 1520),
+                                 sh=said.append, read=lambda: next(seen),
+                                 probe=lambda name, ms, script: played.append(script) or Timeline(
+                                     "X 500 mark\nF 0,0,1,800,0,0,0,800\nF 9000,9000,1,800,0,0,0,800", f"{BLOCKED} resume {resumed}"))
+        with patch("time.sleep"):
+            resumed = 700
+            self.assertTrue(ROUTES["website_new_tab_stalled"].play(SimpleNamespace(device=device, focused=False, spots={}), "name").happened)
+        self.assertEqual(said[-1], "input tap 650 150")
+        self.assertIn("about:blank", " ".join(said))
+        self.assertEqual(played[0][2:4], ["mark", "sh input tap 350 150"])
 
     def test_a_try_fails_by_faults_of_the_rig_only(self):
         good = {"longest_ms": 9_000, "proof": True}

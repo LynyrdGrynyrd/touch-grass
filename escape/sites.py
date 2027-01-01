@@ -15,6 +15,7 @@ PORT = 8443
 PAGE = """<!doctype html><meta name="viewport" content="width=device-width"><title>Escape</title>
 <body style="margin:0;height:100vh;touch-action:none"><script>
 const fill = location.hostname === "%s" ? [255, 0, 255] : [0, 255, 0];
+document.title = location.hostname;  // Chrome's tab switcher names a tab by it.
 const tell = event => fetch("/" + event, {method: "POST", keepalive: true});
 setInterval(() => {
   const phase = Math.floor(performance.now() / 100) %% 12 * 4;

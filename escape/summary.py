@@ -43,6 +43,20 @@ def row(result):
     return "| " + " | ".join(cells) + " |"
 
 
+def louder(results):
+    """Where a build lets a blocked app be heard for longer than the old one does: each try for longer than each of old's.
+    What plays to the end of old's recording too can't be told apart."""
+    rows = {(r["route"], r["image"], r["build"]): r["runs"] for r in results if r["runs"] and "sound_ms" in r["runs"][0]}
+    for (route, image, build), runs in sorted(rows.items()):
+        old = rows.get((route, image, "old-release" if build.endswith("-release") else "old"))
+        if not old or any(run["sound_left"] for run in old):
+            continue
+        times, before = ([run["sound_ms"] for run in tries] for tries in (runs, old))
+        if min(times) > max(before):
+            yield (f"Worse than today: in {route} on {image}, build {build} lets the sound go on behind the block for "
+                   f"{', '.join(map(str, times))} ms, and the old build for {', '.join(map(str, before))} ms, by run.")
+
+
 def main():
     files = [json.loads(path.read_text()) for path in sorted(Path(sys.argv[1]).rglob("*.json"))
              if not path.name.startswith("cost")]
@@ -58,6 +72,7 @@ def main():
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
               "up after the blocked app had gone, or hid something else for over 500 ms at any time. "
+              "Still heard means that a blocked app's sound went on behind a block for over 5 s, and is a failure too. "
               "Touch Grass's own screen isn't a cover, for the old build as for the others. "
               "Time under our cover counts from when Android brought the dialer or call to the front. "
               "Each dialer had been open before, so this says nothing about one that starts cold.\n")
@@ -86,6 +101,8 @@ def main():
           f"{len(files)} jobs{': ' + ', '.join(dialogs) if dialogs else ''}.")
     tipped = [f"{r['route']} on {r['image']}, build {r['build']}" for r in results if r.get("tipped_by_fading")]
     print(f"\nRows over the limit only because a darkened or faded app or cover counts too: {', '.join(tipped) or 'none'}.")
+    for line in louder(results):
+        print("\n" + line)
     for result in results:
         for retry in result["retries"]:
             shown = (f"It shows a cover for {retry['cover_seen_ms']} ms, "

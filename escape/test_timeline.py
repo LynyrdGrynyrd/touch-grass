@@ -7,6 +7,7 @@ from unittest.mock import patch
 import cost
 from run import (DIALER, EMERGENCY, ROUTES, Device, Node, Rig, RigError, answer_button, button, changed, may_read_windows, phone, reachable,
                  telling, telltale, typed, unasked, verdict)
+from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -526,6 +527,28 @@ class TimelineTest(unittest.TestCase):
 
         self.assertEqual(judge(*[900] * 20, opened=False), "escaped")
         self.assertEqual(judge(0, 0), "not_reproduced")
+
+    def test_a_sound_may_not_go_on_behind_a_block(self):
+        def judge(*heard, route="sound_later", played=22_000, shares=(0, 0)):
+            made = lambda ms, *shares: run(*shares).blocked(APP) | {
+                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "sound_ms": ms, "sound_left": False, "played_ms": played, "homes": 1}
+            return verdict(ROUTES[route], made(0, *[900] * 100), [made(ms, *shares) for ms in heard])["status"]
+
+        self.assertEqual(judge(0, 5_000, 5_000), "held")
+        self.assertEqual(judge(0, 0, 5_001), "still_heard")
+        self.assertEqual(judge(0, 0, 5_001, shares=[900] * 20), "escaped")
+        # It has to be heard with focus off. The other app plays on when it is left, so nothing can stop it.
+        self.assertEqual(judge(0, 0, 0, played=5_000), "not_reproduced")
+        self.assertEqual(judge(27_000, route="sound"), "held")
+
+    def test_a_louder_build_is_worse_than_today(self):
+        row = lambda build, *heard, route="sound_later", left=False: {"route": route, "image": "29", "build": build,
+                                                                      "runs": [{"sound_ms": ms, "sound_left": left} for ms in heard]}
+        said = list(louder([row("old-release", 0, 0, 40), row("c4-release", 41, 900, 50), row("new-release", 40, 900, 900),
+                            row("old-release", 27_000, route="sound", left=True), row("c4-release", 27_100, route="sound")]))
+        self.assertEqual(len(said), 1)
+        self.assertIn("build c4-release lets the sound go on behind the block for 41, 900, 50 ms", said[0])
 
     def test_going_home_has_to_leave_a_cover(self):
         tried = lambda cover, *ms: {"left": True, "cover_goes_ms": cover, "app_ms": ms}

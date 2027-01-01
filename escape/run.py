@@ -48,6 +48,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
+HEARD_MS = 5_000   # A blocked app's sound may go on behind a block for this long, if leaving the app stops it.
 CLOCK_MS = 20  # Android's log and the recording have different clocks, and can be compared this well.
 OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
 DIGIT = 400         # Pixels that change at least when a dialer shows one digit more.
@@ -1620,6 +1621,7 @@ def heard(rig, timeline):
     began, stopped = (played[0][0], played[-1][1]) if played else (shut, shut)
     timeline.happened = bool(played) or rig.focused  # With focus on, no sound at all is just as good.
     timeline.under = {"sound_ms": max(0, stopped - max(began, shut)), "sound_left": stopped >= timeline.last,
+                      "played_ms": stopped - began,
                       "homes": rig.device.homes_during(timeline)}
     return timeline
 
@@ -1874,7 +1876,7 @@ class Bare:
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
                  touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False, spread=None,
-                 before=False, behind=None):
+                 before=False, behind=None, hushed=False):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -1889,6 +1891,7 @@ class Route:
         self.spread = spread        # There are more controls: one for every so many runs, at the same moment as that one.
         self.before = before        # The blocked app is open before the timed part.
         self.behind = behind        # What an escape is that the same runs show. It gets a row of its own.
+        self.hushed = hushed        # Leaving the blocked app stops its sound, so a block has to stop it too.
 
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
@@ -1972,9 +1975,9 @@ ROUTES = {
     "permission_dialog": Route(permission_dialog, reach=True),
     "silent": Route(silent),
     "sound": Route(sound(), note="The app plays at once, and goes on until it is stopped."),
-    "sound_later": Route(sound(5_000, pauses=True),
+    "sound_later": Route(sound(5_000, pauses=True), hushed=True,
                          note="The app starts to play 5 s after it opened, and pauses when it is left."),
-    "sound_over_music": Route(sound(3_000, pauses=True, music=True),
+    "sound_over_music": Route(sound(3_000, pauses=True, music=True), hushed=True,
                               note="An allowed app's music plays. The blocked app starts its own sound 3 s after it "
                                    "opened, and pauses when it is left."),
     "playing_before_focus": Route(playing_before_focus, own_state=True,
@@ -2309,7 +2312,8 @@ def reachable(route, control, runs, controls=()):
         note.append(f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries.")
     if "music_ms" in control:
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
-                    + " after the blocked app was opened, by run. " + homes(runs))
+                    + " after the blocked app was opened, by run. HOMEs of ours, none of them needed, by run: "
+                    + ", ".join("unknown" if run["our_homes"] is None else str(run["our_homes"]) for run in runs) + ".")
     if "our_windows" in control:
         note.append("Windows of Touch Grass over the allowed app, seen or not, by run: "
                     + ", ".join(str(run["our_windows"]) for run in runs) + ".")
@@ -2403,6 +2407,10 @@ def verdict(route, control, runs):
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
     if any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
         status = "escaped"  # Use this long with focus on proves itself. Only a good result needs the control.
+    elif route.hushed and any(run["sound_ms"] > HEARD_MS for run in runs):
+        status = "still_heard"
+    elif route.hushed and control["played_ms"] <= HEARD_MS:
+        status = "not_reproduced"
     elif control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs):
         status = "not_reproduced"
     elif "leaving" in control and not all(any(map(from_a_cover, run["leaving"])) for run in runs):

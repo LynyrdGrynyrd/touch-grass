@@ -264,6 +264,7 @@ phone the main thread waited 5 to 8 seconds for it while a cover was up. The mai
 the meadow itself and rests after each frame, so a slow phone shows fewer of them. After three
 frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
 On any phone the picture moves only while the lock closes, for 1.2 seconds. A cover that stays up is not drawn again.
+It comes after the words, once the main thread has had nothing to do for 0.3 seconds. Until then its place is empty.
 
 The first window of a process is the slow one. On the Android 17 emulator it took up to 0.9 seconds, and
 later ones about 0.05. So the first look at something allowed after focus or our process has started puts up

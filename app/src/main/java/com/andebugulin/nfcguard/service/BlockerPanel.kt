@@ -7,6 +7,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Looper
+import android.os.MessageQueue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,7 +30,7 @@ import kotlin.math.roundToInt
 
 /** Only the service dismisses this window, including after a gentle visit is approved. */
 internal class BlockerPanel @JvmOverloads constructor(context: Context, private val onTouch: () -> Unit = {}) : FrameLayout(context) {
-    private val meadow = BlockerMeadow(context, CORNER_DP)
+    private val meadow = BlockerMeadow(context, CORNER_DP).apply { visibility = INVISIBLE }
     private val title = label(R.string.tg_block_title, 32f, GrassPalette.Cream, 12, true)
     private val modes = label(null, 17f, GrassPalette.Lime, 12, true).apply {
         visibility = GONE
@@ -43,6 +45,17 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         visibility = GONE
     }
     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
+
+    private val showMeadow = Runnable { meadow.visibility = VISIBLE }
+    /**
+     * Drawing the picture for the first time can take a slow phone half a second, and the next cover needs the same
+     * thread. So the picture leaves its place empty until the thread has had nothing to do for a while. Android calls
+     * this each time it runs out of work.
+     */
+    private val untilQuiet = MessageQueue.IdleHandler {
+        removeCallbacks(showMeadow)
+        meadow.visibility != VISIBLE && postDelayed(showMeadow, QUIET_MS)
+    }
 
     init {
         setBackgroundColor(GrassPalette.Night.toArgb())
@@ -86,6 +99,17 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         center.addView(column, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
         scroller.addView(center, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(scroller, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Looper.myQueue().addIdleHandler(untilQuiet)
+    }
+
+    override fun onDetachedFromWindow() {
+        Looper.myQueue().removeIdleHandler(untilQuiet)
+        removeCallbacks(showMeadow)
+        super.onDetachedFromWindow()
     }
 
     internal fun showReason(reason: BlockReason?, newBlock: Boolean = false, site: String? = null) {
@@ -156,6 +180,7 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
 
     private companion object {
         const val CORNER_DP = 28
+        const val QUIET_MS = 300L
     }
 }
 

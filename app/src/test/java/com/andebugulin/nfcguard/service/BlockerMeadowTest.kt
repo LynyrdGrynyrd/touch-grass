@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.descendants
 import com.andebugulin.nfcguard.ui.puck.MeadowPreferences
 import com.andebugulin.nfcguard.ui.puck.drawMeadowFrame
 import com.andebugulin.nfcguard.ui.puck.meadowGrowth
@@ -89,12 +90,16 @@ class BlockerMeadowTest {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val host = FrameLayout(controller.get())
             controller.get().setContentView(host)
+            val reason = BlockReason("example.social", false, listOf(BlockReason.Cause("Study")))
+            /** The picture comes once nothing else has needed the main thread for a while. */
             fun panel() = BlockerPanel(controller.get()).also {
                 host.removeAllViews()
                 host.addView(it, 360, 640)
+                it.showReason(reason)
+                val meadow = it.descendants.filterIsInstance<BlockerMeadow>().single()
+                repeat(40) { if (!meadow.isShown) main.idleFor(Duration.ofMillis(16)) }
             }
             var panel = panel()
-            val reason = BlockReason("example.social", false, listOf(BlockReason.Cause("Study")))
             /** How many frames are drawn in this time, with a check every second. */
             val picture = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)
             fun frames(seconds: Int): Int {

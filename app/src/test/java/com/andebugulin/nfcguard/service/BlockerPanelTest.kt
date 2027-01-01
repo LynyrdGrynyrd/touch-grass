@@ -1,11 +1,15 @@
 package com.andebugulin.nfcguard.service
 
+import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -17,13 +21,16 @@ import androidx.compose.ui.graphics.toArgb
 import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.ui.GrassPalette
 import com.andebugulin.nfcguard.ui.MainActivity
+import java.time.Duration
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class BlockerPanelTest {
@@ -141,12 +148,50 @@ class BlockerPanelTest {
     fun thePictureStaysInsideThePanelsRoundCorners() {
         val panel = BlockerPanel(app).laidOut(1280, 3600)
         val meadow = panel.descendants.filterIsInstance<BlockerMeadow>().single()
+        meadow.visibility = View.VISIBLE
         val corner = android.graphics.Rect(0, 0, meadow.width, meadow.height)
         panel.offsetDescendantRectToMyCoords(meadow, corner)
         // A corner of 28 dp leaves 32.8 pixels free along the diagonal, one of 26 dp only 30.5.
         val picture = panel.picture()
         assertEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 31, corner.bottom - 1 - 31))
         assertNotEquals(GrassPalette.Night.toArgb(), picture.getPixel(corner.left + 35, corner.bottom - 1 - 35))
+    }
+
+    /** Drawing it takes long, and the next cover needs the same thread. */
+    @Test fun thePictureWaitsForAQuietThreadAndTheWordsDoNot() {
+        val main = shadowOf(Looper.getMainLooper())
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            fun shown() = BlockerPanel(app).also(controller.get()::setContentView)
+            fun BlockerPanel.meadow() = descendants.filterIsInstance<BlockerMeadow>().single()
+            fun BlockerPanel.words() = descendants.filter { it is TextView && it.isShown }
+                .map { Rect(0, 0, it.width, it.height).apply { offsetDescendantRectToMyCoords(it, this) } }.toList()
+            fun waits() = ReflectionHelpers.getField<List<*>>(Looper.myQueue(), "mIdleHandlers").isNotEmpty()
+            val panel = shown()
+            fun somethingComes() {
+                Handler(Looper.getMainLooper()).post {}
+                main.idle()
+            }
+            main.idleFor(Duration.ofMillis(20))
+            val words = panel.words()
+            assertTrue(words.size >= 4 && words.none { it.isEmpty })
+            repeat(50) {
+                somethingComes()
+                main.idleFor(Duration.ofMillis(200))
+                assertFalse("it never gets quiet", panel.meadow().isShown)
+            }
+            main.idleFor(Duration.ofMillis(100))
+            assertTrue(panel.meadow().isShown)
+            main.idleFor(Duration.ofMillis(20))
+            assertEquals("its place was free all along", words, panel.words())
+            assertFalse("once is enough", waits())
+
+            val short = shown()
+            somethingComes()
+            controller.get().setContentView(View(app))
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals(View.INVISIBLE, short.meadow().visibility)
+            assertFalse("a panel that has gone leaves nothing behind", waits())
+        }
     }
 
     @Test @Config(qualifiers = "w320dp-h400dp-mdpi")

@@ -8,6 +8,7 @@ import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.schedule
 
 import android.app.Application
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -18,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowSettings
 
 /**
  * `StateSyncer` is the only place allowed to dispatch `BlockerService.start`,
@@ -67,6 +69,27 @@ class StateSyncerTest {
     @Test fun `no active modes but a pending reactivation keeps the service alive`() {
         StateSyncer.sync(app, AppState(timedModeReactivations = mapOf("m1" to 123L)))
         assertNotNull(startedService())
+    }
+
+    /** Otherwise it would go on with the old rules. */
+    @Test fun `the end of focus reaches the service without the permission to draw over other apps`() {
+        val schedules = AppState(schedules = listOf(schedule()), modes = listOf(mode(id = "m1")))
+        ShadowSettings.setCanDrawOverlays(false)
+
+        StateSyncer.sync(app, schedules.copy(activeModes = setOf("m1")))
+        assertNull("a block cannot start without it", startedService())
+        StateSyncer.sync(app, schedules)
+        assertEquals(emptySet<String>(), activeIds(requireNotNull(startedService())))
+        assertNull(shadowOf(app).nextStoppedService)
+
+        val refused = object : ContextWrapper(app) {
+            override fun startForegroundService(service: Intent?) = throw IllegalStateException("not from the background")
+        }
+        StateSyncer.sync(refused, schedules)
+        assertNotNull("Android refuses to start it, so it has to end", shadowOf(app).nextStoppedService)
+        ShadowSettings.setCanDrawOverlays(true)
+        StateSyncer.sync(refused, schedules.copy(activeModes = setOf("m1")))
+        assertNull("one that still blocks goes on", shadowOf(app).nextStoppedService)
     }
 
     // ─── polarity and app union ───────────────────────────────────────────

@@ -356,7 +356,8 @@ class BlockerService : Service() {
                 visits.reset()
                 ++latestCommand
             }
-            if (!Settings.canDrawOverlays(context)) {
+            // A service that is running has to hear that nothing is blocked any more, or it goes on with the old rules.
+            if (activeModeIds.isNotEmpty() && !Settings.canDrawOverlays(context)) {
                 AppLogger.log("SERVICE", "Overlay permission is missing")
                 return
             }
@@ -374,6 +375,8 @@ class BlockerService : Service() {
             runCatching { context.startForegroundService(intent) }.onFailure {
                 mutableEnforcement.value = null
                 AppLogger.log("SERVICE", "Android refused to start monitoring: ${it.javaClass.simpleName}")
+                // If it runs, it has not heard that focus is over. An alarm starts it again for the next schedule.
+                if (activeModeIds.isEmpty()) stop(context)
             }
             runCatching { ScheduleAlarmReceiver.scheduleWatchdog(context) }
         }

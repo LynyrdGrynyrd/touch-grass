@@ -142,8 +142,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {api: '26', group: emergency_after_block, repeats: 3}
           - {api: '29', group: emergency_after_block, repeats: 3}
+          - {api: '31', group: emergency_after_block, repeats: 3}
           - {api: '34', group: emergency_after_block, repeats: 3}
+          - {api: '36', group: emergency_after_block, repeats: 3}
           - {api: '37.0', group: emergency_after_block, repeats: 3}
           - {api: '29', group: help, repeats: 1}
     runs-on: ubuntu-latest
@@ -175,10 +178,18 @@ jobs:
           name: try-${{ matrix.api }}-${{ matrix.group }}
           path: try
           retention-days: 14
+      # Only the routes after a block need this, and only on this version. Everything else runs anyway.
+      - uses: actions/upload-artifact@v4
+        if: matrix.group == 'emergency_after_block'
+        with:
+          name: passed-${{ matrix.api }}
+          path: try/*.json
+          retention-days: 3
 
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
     needs: [build, try, traces]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.traces.result == 'success' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
@@ -188,6 +199,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check that the try worked on this version
+        if: contains(matrix.group, 'after_block')
+        uses: actions/download-artifact@v4
+        with:
+          name: passed-${{ matrix.api }}
+          path: passed
       - name: Reuse the old build's results while the rig is the same
         id: earlier
         if: startsWith(matrix.build, 'old')

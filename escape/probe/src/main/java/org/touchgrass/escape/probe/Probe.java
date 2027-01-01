@@ -96,6 +96,8 @@ public final class Probe extends Instrumentation {
     private static final int FRAME_WIDTH = 180;
     /** Frames that can wait in the queue. The run count of a frame shows how close it came to that. */
     private static final int QUEUE = 12;
+    /** When a recording ends nothing else on the phone is called with this, so logcat can also be ended by it. */
+    private static final String OUR_LOG = "TGEscape:I";
     private static final int TILE_WIDTH = 90, TILES_ACROSS = 14, MAX_TILES = 112;
     /** Least share of the screen, in thousandths, that counts as an app showing. */
     private static final int SHOWING = 20;
@@ -136,6 +138,8 @@ public final class Probe extends Instrumentation {
     /** Where the blocked app last showed, in thousandths. */
     private volatile int aimX = -1, aimY;
     private volatile String failure;
+    /** Reads what the apps log as they do. */
+    private volatile Thread log;
 
     @Override
     public void onCreate(Bundle arguments) {
@@ -212,6 +216,11 @@ public final class Probe extends Instrumentation {
             actor.join(5_000);
             checker.join(5_000);
         } finally {
+            if (log != null) {
+                // logcat never ends by itself, and on Android 12 and older am instrument waits for it.
+                shell("pkill -f " + OUR_LOG);
+                log.join(5_000);
+            }
             mirror.release();
             reader.close();
         }
@@ -639,7 +648,7 @@ public final class Probe extends Instrumentation {
      */
     private boolean resumed(String app, boolean open) throws Exception {
         Matcher event = Pattern.compile("(?m)^" + Pattern.quote(app) + " (resume|pause) (\\d+)$")
-                .matcher(shell("logcat -d -v raw -s TGEscape:I"));
+                .matcher(shell("logcat -d -v raw -s " + OUR_LOG));
         while (event.find()) {
             if (Long.parseLong(event.group(2)) < marked) continue;
             if (event.group(1).equals("resume")) return true;
@@ -652,10 +661,10 @@ public final class Probe extends Instrumentation {
     private void logged(String[] app, String what) throws Exception {
         CountDownLatch came = new CountDownLatch(1);
         loggedAt = 0;
-        ParcelFileDescriptor log = ui.executeShellCommand("logcat -v raw -T 20 -s TGEscape:I");
-        started("log", () -> {
+        ParcelFileDescriptor output = ui.executeShellCommand("logcat -v raw -T 20 -s " + OUR_LOG);
+        log = started("log", () -> {
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(
-                    new ParcelFileDescriptor.AutoCloseInputStream(log)))) {
+                    new ParcelFileDescriptor.AutoCloseInputStream(output)))) {
                 // To the end. Android 8 ends the instrumentation if nobody reads what a command still has to say.
                 for (String line; (line = lines.readLine()) != null; ) {
                     String[] event = line.split(" ");

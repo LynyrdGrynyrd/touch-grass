@@ -39,6 +39,7 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
             f"dumpsys activity exit-info {TG}", "dumpsys accessibility", "dumpsys window",
             f"dumpsys alarm | grep -B 2 -A 6 -F {TG}",
             "settings get secure enabled_accessibility_services",
+            "ps -A -o PID,PPID,ARGS | grep -F -e logcat -e app_process",  # Why am instrument doesn't come back.
             *(f"su 0 cat /data/data/{TG}/{file}" for file in (
                 "files/guardian_debug.log", "shared_prefs/guardian_prefs.xml", "shared_prefs/boot_clock.xml"))]
 

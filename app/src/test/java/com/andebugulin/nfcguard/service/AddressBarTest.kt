@@ -76,9 +76,10 @@ class AddressBarTest {
 
     private fun window(vararg children: Node) = Node(bounds = screen, children = children.toList())
 
-    /** A page that imitates every address bar and names another site. */
+    /** A page that imitates every address bar and the browser's own screens, and names another site. */
     private fun page() = Node(virtual = true, bounds = screen, text = "reddit.com", children = listOf(
-        "com.android.chrome:id/url_bar", "org.mozilla.firefox:id/composable_toolbar", "ADDRESSBAR_URL_BOX"
+        "com.android.chrome:id/url_bar", "com.android.chrome:id/hub_main_container",
+        "org.mozilla.firefox:id/composable_toolbar", "org.mozilla.firefox:id/homepageView", "ADDRESSBAR_URL_BOX"
     ).map { Node(it, "reddit.com", " reddit.com. Search", virtual = true) })
 
     private fun chrome(address: Node?, name: String = "com.android.chrome", vararg others: Node) = window(
@@ -253,6 +254,18 @@ class AddressBarTest {
     @Test fun `a page title in a Firefox Custom Tab cannot stand in for its host`() {
         assertEquals("example.com", firefoxHost("Why I left instagram.com. A story example.com. Search or enter address"))
         assertEquals("instagram.com", firefoxHost("Instagram instagram.com. Search or enter address"))
+    }
+
+    /** Otherwise its cover would stay after Back from a blocked site. The toolbar there is no view, so its id finds nothing. */
+    @Test fun `Firefox's start page ends the last site, and only that page does`() {
+        val name = "org.mozilla.firefox"
+        val start = Node("$name:id/homepageView", bounds = screen, children = listOf(Node("$name:id/composable_toolbar", virtual = true,
+            children = listOf(Node("ADDRESSBAR_URL_BOX", description = "Search or enter address", virtual = true)))))
+        val (page, bar) = firefox("ADDRESSBAR_URL_BOX", " instagram.com. Search or enter address").children
+        assertEquals("instagram.com", AddressBar.read(window(page, bar), name)?.host)
+        assertNull("its bar has scrolled away", AddressBar.read(window(page), name))
+        assertEquals(AddressBar.Reading(null, AddressStrip(0, 2400, 1080, 2400), false), AddressBar.read(window(start), name))
+        assertEquals("a page that comes up over it", "instagram.com", AddressBar.read(window(start, page, bar), name)?.host)
     }
 
     @Test fun `typing in Firefox's Compose toolbar is not a visit`() {

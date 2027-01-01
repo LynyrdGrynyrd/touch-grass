@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS bunu, hangi uygulamanın ön planda olduğunu güvenilir şekilde algılamak için kullanır. Bazı cihazlarda (Pixel gibi) son uygulamalar ekranından dönünce standart yöntem çalışmadığı için gereklidir. TOUCH GRASS hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda, engellenen siteleri fark etmek için adres çubuğunu da okur. Bu bilgileri asla saklamaz veya göndermez.</string>
+    <string name="accessibility_service_description">TOUCH GRASS bunu, hangi uygulamanın ön planda olduğunu güvenilir şekilde algılamak için kullanır. Bazı cihazlarda (Pixel gibi) son uygulamalar ekranından dönünce standart yöntem çalışmadığı için gereklidir. TOUCH GRASS hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda adres çubuğunu da okur ve tarayıcının kendi ekranlarından hangisinin gösterildiğini kontrol eder. Bu bilgileri asla saklamaz veya göndermez.</string>
     <string name="widget_description">TOUCH GRASS modlarını ana ekrandan hızlıca etkinleştirin</string>
     <string name="common_cant_mix_block_and_allow">ENGELLE ve YALNIZCA İZİN VER birlikte kullanılamaz. Önce etkin modu kapatın.</string>
     <string name="common_more_information">Daha fazla bilgi</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Programlar zamanında.</string>
     <string name="onb_kitchen_tag">Mutfak etiketi</string>
     <string name="onb_let_it_work">ÇALIŞSIN</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass\'ın engellenen bir uygulamayı kaplamak yerine anında kapatmasını sağlar. Touch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda, engellenen siteleri fark etmek için adres çubuğunu da okur. Bu bilgileri asla saklamaz veya göndermez.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Touch Grass\'ın engellenen bir uygulamayı kaplamak yerine anında kapatmasını sağlar. Touch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda adres çubuğunu da okur ve tarayıcının kendi ekranlarından hangisinin gösterildiğini kontrol eder. Bu bilgileri asla saklamaz veya göndermez.</string>
     <string name="onb_lock">KİLİTLE</string>
     <string name="onb_lost_your_tag">ETİKETİ Mİ KAYBETTİNİZ?</string>
     <string name="onb_next">İLERİ</string>
     <string name="onb_nfcguard_needs_to_know_which">Touch Grass\'ın doğru uygulamayı engellemesi için hangisinin ön planda olduğunu bilmesi gerekir. Kullanım erişimi, uygulamalarınızın içinde ne olduğunu göstermez.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass, Android erişilebilirlik API\'sini yalnızca seçtiğiniz uygulamaları ve onların web sitelerini engellemek için kullanır.\n\nTouch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda, engellenen siteleri fark etmek için adres çubuğunu da okur. Bu bilgileri asla saklamaz veya göndermez. Ekrandaki başka hiçbir şeyi okumaz.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass, Android erişilebilirlik API\'sini yalnızca seçtiğiniz uygulamaları ve onların web sitelerini engellemek için kullanır.\n\nTouch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda adres çubuğunu da okur ve tarayıcının kendi ekranlarından hangisinin gösterildiğini kontrol eder. Bu bilgileri asla saklamaz veya göndermez. Ekrandaki başka hiçbir şeyi okumaz.</string>
     <string name="onb_notifications">BİLDİRİMLER</string>
     <string name="onb_open">AÇ</string>
     <string name="onb_pause_if_unused">KULLANILMAZSA DURAKLAT</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Mesai saatleri</string>
     <string name="onb_you_can_still_get_back">YİNE DE GERİ GİREBİLİRSİNİZ</string>
     <string name="onb_see_it_working">İŞE YARADIĞINI GÖRÜN</string>
-    <string name="onb_your_device_has_a_detection">Cihazınızda, bu olmadan engellemeyi güvenilmez kılan bir algılama hatası var. Touch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda, engellenen siteleri fark etmek için adres çubuğunu da okur. Bu bilgileri asla saklamaz veya göndermez.</string>
+    <string name="onb_your_device_has_a_detection">Cihazınızda, bu olmadan engellemeyi güvenilmez kılan bir algılama hatası var. Touch Grass hangi uygulama pencerelerinin açık olduğunu görür. Tarayıcıda adres çubuğunu da okur ve tarayıcının kendi ekranlarından hangisinin gösterildiğini kontrol eder. Bu bilgileri asla saklamaz veya göndermez.</string>
     <string name="onb_your_phone_gives_no_way">Telefonunuz bu listeyi okumaya izin vermiyor, bu yüzden bu satır işe yarayıp yaramadığını gösteremez.</string>
     <string name="onb_your_phone_keeps_a_list">Telefonunuz kendi kendine başlayabilen uygulamaların bir listesini tutar. Touch Grass varsayılan olarak bu listede değildir, bu yüzden telefon onu kapatabilir: programlar geç başlar ve yeniden başlatmadan sonra engelleme durur.</string>
     <string name="safety_challenge_failed">TEST BAŞARISIZ</string>

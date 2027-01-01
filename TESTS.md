@@ -372,9 +372,10 @@ opens the cover can only come then.
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms. A site never leads Home. Where a browser's own source says that other apps can
-open a new tab, which is Chrome, Brave, Firefox and DuckDuckGo, the cover takes the whole window with the bar. The way on
-is then Back or "New tab" on the cover, and the cover goes once the bar names no blocked site. In all other browsers only
-the page is covered, and another address can be typed. The last address belongs to its window: it survives
+open a new tab, which is Chrome, Brave, Firefox and DuckDuckGo, the cover takes the whole window with the bar.
+The way on is then Back or "New tab" on the cover, and the cover goes once the bar names no blocked site or
+Firefox shows its start page. In all other browsers only the page is covered, and another address can be
+typed. The last address belongs to its window: it survives
 a hidden bar and goes away with the window. The bar's place is kept inside that window,
 so the cover fits while the browser opens, turns or changes its size, without another
 reading. Android 13 tells the place and the window's size in two calls, so while the window
@@ -432,10 +433,11 @@ Known limits:
   the emulators it was in sight for at most 571 to 770 ms in six tries on Android 8, and 136 to 712 ms in six on
   Android 12. If the server never answers, it stays for as long as the browser waits: the whole 15 seconds of
   the recordings.
-- **Firefox's home page stays covered after Back from a blocked site.** Its address bar can't be found, so the last
-  address still holds. "New tab" on the cover is the way out. Read in the source of Firefox 162, not tried.
 - **A blocked site can be covered without words.** In a window less than 280 dp wide or high there is only the lock.
   Then Back is the way on, or making the window larger.
+- **A blocked site in Firefox would be uncovered if its start page were still in the window while the address bar
+  is hidden.** Then only the start page can be found. In the source of Firefox 162 a page replaces the start page, so
+  both should never be there. Nobody has tried it.
 - **Only the address bars in `AddressBar` are read.** Any other browser can show a
   blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
   checked in Tor itself.

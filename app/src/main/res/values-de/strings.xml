@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">TOUCH GRASS nutzt dies, um zuverlässig zu erkennen, welche App im Vordergrund ist. Das ist auf manchen Geräten (z. B. Pixel) nötig, auf denen die Standarderkennung nach der Rückkehr aus den letzten Apps versagt. TOUCH GRASS sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste, um gesperrte Websites zu erkennen. Es speichert oder sendet diese Daten nie.</string>
+    <string name="accessibility_service_description">TOUCH GRASS nutzt dies, um zuverlässig zu erkennen, welche App im Vordergrund ist. Das ist auf manchen Geräten (z. B. Pixel) nötig, auf denen die Standarderkennung nach der Rückkehr aus den letzten Apps versagt. TOUCH GRASS sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste und prüft, welche der eigenen Ansichten des Browsers gerade zu sehen ist. Es speichert oder sendet diese Daten nie.</string>
     <string name="widget_description">TOUCH GRASS-Modi schnell vom Startbildschirm aktivieren</string>
     <string name="common_cant_mix_block_and_allow">BLOCKIEREN und NUR ERLAUBEN lassen sich nicht kombinieren. Schalte zuerst den aktiven Modus aus.</string>
     <string name="common_more_information">Mehr Informationen</string>
@@ -165,12 +165,12 @@
     <string name="onb_keep_schedules_on_time">Zeitpläne pünktlich halten.</string>
     <string name="onb_kitchen_tag">Küchen-Tag</string>
     <string name="onb_let_it_work">LASS ES LAUFEN</string>
-    <string name="onb_lets_nfcguard_close_a_blocked">Lässt Touch Grass eine gesperrte App sofort schließen, statt sie zu verdecken. Touch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste, um gesperrte Websites zu erkennen. Es speichert oder sendet diese Daten nie.</string>
+    <string name="onb_lets_nfcguard_close_a_blocked">Lässt Touch Grass eine gesperrte App sofort schließen, statt sie zu verdecken. Touch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste und prüft, welche der eigenen Ansichten des Browsers gerade zu sehen ist. Es speichert oder sendet diese Daten nie.</string>
     <string name="onb_lock">SPERRE</string>
     <string name="onb_lost_your_tag">TAG VERLOREN?</string>
     <string name="onb_next">WEITER</string>
     <string name="onb_nfcguard_needs_to_know_which">Touch Grass muss wissen, welche App im Vordergrund ist, um die richtige zu sperren. Der Nutzungszugriff zeigt nicht, was in deinen Apps zu sehen ist.</string>
-    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass nutzt die Bedienungshilfen-API von Android nur, um die von dir gewählten Apps und ihre Websites zu sperren.\n\nTouch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste, um gesperrte Websites zu erkennen. Es speichert oder sendet diese Daten nie. Sonst liest es nichts auf dem Bildschirm.</string>
+    <string name="onb_nfcguard_uses_androids_accessibility_api">Touch Grass nutzt die Bedienungshilfen-API von Android nur, um die von dir gewählten Apps und ihre Websites zu sperren.\n\nTouch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste und prüft, welche der eigenen Ansichten des Browsers gerade zu sehen ist. Es speichert oder sendet diese Daten nie. Sonst liest es nichts auf dem Bildschirm.</string>
     <string name="onb_notifications">BENACHRICHTIGUNGEN</string>
     <string name="onb_open">ÖFFNEN</string>
     <string name="onb_pause_if_unused">PAUSIEREN BEI NICHTNUTZUNG</string>
@@ -196,7 +196,7 @@
     <string name="onb_work_hours">Arbeitszeit</string>
     <string name="onb_you_can_still_get_back">DU KOMMST TROTZDEM WIEDER REIN</string>
     <string name="onb_see_it_working">SIEH, DASS ES WIRKT</string>
-    <string name="onb_your_device_has_a_detection">Dein Gerät hat einen Erkennungsfehler, der die Sperre ohne dies unzuverlässig macht. Touch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste, um gesperrte Websites zu erkennen. Es speichert oder sendet diese Daten nie.</string>
+    <string name="onb_your_device_has_a_detection">Dein Gerät hat einen Erkennungsfehler, der die Sperre ohne dies unzuverlässig macht. Touch Grass sieht, welche App-Fenster geöffnet sind. In einem Browser liest es auch die Adressleiste und prüft, welche der eigenen Ansichten des Browsers gerade zu sehen ist. Es speichert oder sendet diese Daten nie.</string>
     <string name="onb_your_phone_gives_no_way">Dein Handy bietet keine Möglichkeit, diese Liste zu lesen, daher kann diese Zeile nicht anzeigen, ob es geklappt hat.</string>
     <string name="onb_your_phone_keeps_a_list">Dein Handy führt eine Liste von Apps, die selbst starten dürfen. Touch Grass steht standardmäßig nicht darauf, daher kann dein Handy es beenden - Zeitpläne starten dann verspätet und nach einem Neustart sperrt nichts mehr.</string>
     <string name="safety_challenge_failed">PRÜFUNG NICHT BESTANDEN</string>

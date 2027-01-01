@@ -20,8 +20,8 @@ import android.view.accessibility.AccessibilityEvent
  * recents→app transitions on some phones and know nothing about split screen, pop-ups or
  * picture-in-picture.
  *
- * It reads which windows are open, whose they are and where, never their titles. The only content
- * it reads is a browser's address bar, through [AddressBar], and only while a site could be blocked.
+ * It reads which windows are open, whose they are and where, never their titles. In a browser it also reads the address
+ * bar and checks which of the browser's own screens is showing, through [AddressBar] and only while a site could be blocked.
  */
 class ForegroundDetectorService : AccessibilityService() {
 

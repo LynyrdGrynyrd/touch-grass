@@ -13,7 +13,8 @@ import com.andebugulin.nfcguard.SiteRules
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Reads which site a browser shows from its address bar, and nothing else in the window.
+ * Reads which site a browser shows from its address bar, and checks which of the browser's own screens is showing:
+ * its start page, its tab overview or its video player. It reads no text there, and nothing else in the window.
  *
  * Every lookup goes through `findAccessibilityNodeInfosByViewId`, which matches the browser's own
  * Android views on screen. Page content has no view ids there, so it is never read and cannot
@@ -22,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 object AddressBar {
 
     /**
-     * [host] is null when the browser shows no site: a new tab, search words, its tab switcher.
+     * [host] is null when the browser shows no site: a new tab, search words, its start page, its tab overview.
      * It is also null while [editing], when the page behind is still the previous site.
      * [bar] is the strip to keep usable, so the user can go somewhere else.
      */
@@ -34,21 +35,22 @@ object AddressBar {
         val toolbar: String? = null,
         /** Shown instead of the address while typing, when it is a separate field. */
         val editor: String? = null,
-        /** Shown instead of a page. */
-        val tabSwitcher: String? = null,
+        /** The start page or the tab overview, shown instead of a page and without an address we can find. */
+        val noPage: String? = null,
         val composeToolbar: String? = null,
         /** Opens an empty tab. Null unless the browser's own source says that it does. */
         val newTab: (() -> Intent)? = null
     )
 
     /** Chrome, its Custom Tabs and browsers built from it. An unknown browser without these views reads as null. */
-    private val CHROMIUM = Browser(listOf("url_bar"), toolbar = "toolbar", tabSwitcher = "hub_main_container")
+    private val CHROMIUM = Browser(listOf("url_bar"), toolbar = "toolbar", noPage = "hub_main_container")
 
     /** Focus and older Firefox use Android views. Newer Firefox draws its toolbar in Compose. */
     private val MOZILLA = Browser(
         listOf("mozac_browser_toolbar_url_view"),
         toolbar = "mozac_browser_toolbar_origin_view",
         editor = "mozac_browser_toolbar_edit_url_view",
+        noPage = "homepageView",
         composeToolbar = "composable_toolbar"
     )
 
@@ -119,14 +121,14 @@ object AddressBar {
             return reading(strip, address.text?.let(SiteRules::hostOf))
         }
         browser.editor?.let(::find)?.let { return reading(it, editing = true) }
-        browser.tabSwitcher?.let(::find)?.let { return reading(it) }
         browser.composeToolbar?.let(::find)?.let { toolbar ->
             toolbar.descendant(COMPOSE_ADDRESS)?.let { address ->
                 return reading(toolbar, address.contentDescription?.let(::describedHost))
             }
             if (toolbar.descendant(COMPOSE_EDITOR) != null) return reading(toolbar, editing = true)
         }
-        return null
+        // Last, because an address on screen is always the better answer.
+        return browser.noPage?.let(::find)?.let { reading(it) }
     }
 
     /**

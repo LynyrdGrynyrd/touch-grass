@@ -142,6 +142,9 @@ First Robolectric run downloads `android-all` jars per API level (several
 minutes, once). Cached runs are seconds. Add `--rerun-tasks` when results look
 suspiciously `UP-TO-DATE`.
 
+A Compose test that waits for 60 seconds and fails with `AppNotIdleException` can be the fault of the test before it,
+which changed Compose state after its rule had finished. This happened on 45004f8 too.
+
 HTML reports: `domain/build/reports/tests/test/index.html`,
 `app/build/reports/tests/testDebugUnitTest/index.html`.
 
@@ -401,6 +404,11 @@ Known limits:
   chat heads or the exact halves of a split screen.
 - **With an allow list, a site stays open when none of its apps is installed.** So
   removing the app opens its website. A block list covers the site either way.
+- **After another address is entered, a blocked site stays open and usable until the next page shows.** The address
+  bar names the new site at once, and the cover goes with the old one. Nothing in the bar tells that the old page is
+  still up. On the emulators it was in sight for at most 571 to 770 ms in six tries on Android 8, and 136 to 712 ms in six
+  on Android 12. If the server never answers, it stays for as long as the browser waits: the whole 15 seconds of
+  the recordings.
 - **Only the address bars in `AddressBar` are read.** Any other browser can show a
   blocked site. Tor Browser is listed with Firefox's view ids, which nobody has
   checked in Tor itself.

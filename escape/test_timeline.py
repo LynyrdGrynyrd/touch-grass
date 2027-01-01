@@ -107,6 +107,16 @@ class TimelineTest(unittest.TestCase):
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
 
+    def test_an_app_shows_in_its_half_before_it_resumes(self):
+        # As on Android 8, where it resumes only once the app in the other half has opened.
+        top, bottom, nothing = "f" * 144 + "0" * 144, "0" * 144 + "f" * 144, "0" * 288
+        steps = "X 1000 mark\nX 1000 sh am stack move-task 7 3 true\nX 9000 left\n"
+        log = f"{APP} windowed 1090\n{APP} resume 2460"
+        split = Timeline(f"{steps}M 1210,{nothing},{top}", log).places(APP)
+        for cover, hides in ((top, 0), (bottom, 1700)):
+            run = Timeline(f"{steps}M 1210,{nothing},{top}\nM 1460,{cover},{nothing}\nM 3160,{nothing},{nothing}", log)
+            self.assertEqual(run.hidden(APP, split, "own"), hides)
+
     def test_an_app_that_was_open_before_the_recording_has_its_place(self):
         run = Timeline("X 5000 mark\nX 9000 left\nM 5000," + "f" * 144 + "0" * 144 + "," + "0" * 288, "")
         run.log = logged(f"--------- beginning of main\n{APP} resume 900") + run.log
@@ -279,8 +289,12 @@ class TimelineTest(unittest.TestCase):
         lines += "X 3000 sh am start -n allowed/x\nF 3500,3500,1,0,-1,900,0,0\nW 3200,250\nW 3600,0\nT 4400,9,500,500"
         timeline = Timeline(lines, "allowed touch 4410")
         self.assertEqual(timeline.visible(lambda f: f.blocked, still=True)[0], [[1000, 2000]])
-        self.assertEqual(timeline.left_behind("allowed"), {
+        self.assertEqual(timeline.left_behind("allowed", "own"), {
             "home_ms": 80, "allowed_ms": 200, "looks": 4, "allowed_shows": 900, "allowed_touched": True})
+        # Touch Grass's own screen came to the front instead of a cover staying.
+        timeline = Timeline(lines + "\nW 2800,1000\nW 3900,1000", "own resume 2700\nown stop 3950")
+        self.assertEqual([timeline.left_behind("allowed", own)[key] for own in ("own", "other") for key in ("home_ms", "allowed_ms")],
+                         [80, 0, 780, 900])
 
     def test_use_over_the_limit_needs_no_control_to_count(self):
         def judge(*shares, **changes):

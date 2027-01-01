@@ -293,7 +293,8 @@ class Timeline:
                 if not now:
                     continue
                 now = "card"
-            elif event in ("resume", "float") or event == "unpip" and now:
+            # On Android 8 an app shows in its half of the screen a second before it resumes.
+            elif event in ("resume", "float") or event == "unpip" and now or event == "windowed" and not now:
                 if not now:
                     changes.append((max([opened or t] + [at for at, _ in changes[-1:]]), "whole"))
                 # Recents opened while the app was still starting.
@@ -414,12 +415,13 @@ class Timeline:
     def covered(self, *stretch):
         return longest(self.covers(*stretch))
 
-    def left_behind(self, app):
+    def left_behind(self, app, own):
         """What Touch Grass still covers once the blocked app is closed, on the home screen and then
-        over an allowed app. Its card after a block takes no touches, so it isn't counted."""
+        over an allowed app. Its card after a block takes no touches, and its own screen isn't a cover, so neither counts."""
         closed = next((t for t, step in self.steps if step == "closed"), self.last)
         reopened = next((t for t, step in self.steps if t > closed and step.startswith("sh am start")), self.last)
-        covered = [t for t, share in self.watched if share > 0]
+        own_screen = self.states(own)
+        covered = [t for t, share in self.watched if share > 0 and not value_at(own_screen, t)]
         home = [t - closed for t in covered if closed <= t < reopened]
         over = [t - reopened for t in covered if t >= reopened]
         final = [f for f in self.frames if f.stamp <= self.last][-1]

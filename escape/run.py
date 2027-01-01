@@ -497,7 +497,8 @@ class TouchGrass:
         if self.accessibility:
             self.connect()
         if screen:
-            device.start(TG, screen=MAIN)
+            # Gone for good once something else opens. In a split screen it came back on top after the blocked app.
+            device.start(TG, "--activity-no-history", MAIN)
         if state.get("activeModes"):
             device.wait("the blocker service", lambda: "BlockerService" in self.services())
 
@@ -598,27 +599,27 @@ def reopen_from_home(rig, name):
         "wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500", "sh input keyevent HOME", "wait 300"])
 
 
-def halves(device, blocked_first, beside=ALLOWED, extras=""):
+def halves(device, blocked_first, beside=ALLOWED, extras="", blocked=BLOCKED):
     """The steps that put the blocked and the allowed app side by side, and the one that waits for the allowed app.
     The way in differs by Android version."""
     resumed = f"resumed {beside} 2200 open"
     if device.api <= 28:
         # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
-        device.start(BLOCKED)
+        device.start(blocked)
         time.sleep(2.5)
         device.start(beside, extras)
         time.sleep(1.5)
         if blocked_first:
-            script = [f"sh am stack move-task {device.task(BLOCKED)} 3 true", "wait 500",
+            script = [f"sh am stack move-task {device.task(blocked)} 3 true", "wait 500",
                       f"sh am start -n {beside}/{SCREEN}"]
         else:
             device.sh(f"am stack move-task {device.task(beside)} 3 true")
             time.sleep(2)
-            script = [OPEN]
+            script = [f"sh am start -n {blocked}/{SCREEN}"]
     elif device.api <= 30:
         # 3 and 4 are the two halves in WindowConfiguration.
         if blocked_first:
-            script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
+            script = [f"sh am start --windowingMode 3 -n {blocked}/{SCREEN}", "wait 700",
                       f"sh am start --windowingMode 4 {extras} -n {beside}/{SCREEN}"]
             resumed = f"resumed {beside} 2200"
         else:
@@ -626,13 +627,13 @@ def halves(device, blocked_first, beside=ALLOWED, extras=""):
             device.sh(f"am force-stop {beside}")
             device.start(beside, f"--windowingMode 3 {extras}")
             time.sleep(2)
-            script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
+            script = [f"sh am start --windowingMode 4 -n {blocked}/{SCREEN}"]
     else:
-        device.start(BLOCKED)
+        device.start(blocked)
         time.sleep(2.5)
         device.start(beside, extras)
         time.sleep(1.5)
-        script = [f"sh {device.move_to_half(BLOCKED, 0 if blocked_first else 1)}"]
+        script = [f"sh {device.move_to_half(blocked, 0 if blocked_first else 1)}"]
     return script, resumed
 
 
@@ -644,6 +645,28 @@ def split(blocked_first):
         return rig.device.probe(name, 12_000, [
             "taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"], taps="12,25|12,62")
     return play
+
+
+def split_taken_over(rig, name):
+    """The blocked app opens into the top half of a split screen, where another app was. The allowed one keeps its half."""
+    device = rig.device
+    if device.api >= 31:
+        # Only an app that is open already can be moved into a half.
+        device.start(BLOCKED)
+        time.sleep(2.5)
+        device.home()
+    try:
+        for step in halves(device, True, blocked=OTHER)[0]:
+            if step.startswith("sh "):
+                device.sh(step[3:])
+                time.sleep(2)
+        opening = (f"am start --stack 3 -n {BLOCKED}/{SCREEN}" if device.api <= 27 else
+                   f"am start --windowingMode 3 -n {BLOCKED}/{SCREEN}" if device.api <= 30 else
+                   device.move_to_half(BLOCKED, 0))
+        return device.probe(name, 12_000, ["taps off", "wait 500", "mark", f"sh {opening}", "wait 800", "taps on"],
+                            taps="12,25|12,62")
+    finally:
+        device.sh(f"am force-stop {OTHER}")
 
 
 def phone_dialogs(rig, name):
@@ -765,10 +788,8 @@ def pip_before_focus(rig, name):
         device.mark("opened")
 
     # No taps until Touch Grass, which the reload opens, is out of the way.
-    timeline = during(device, name, 32_000, [f"sh log -p i -t TGEscape {BLOCKED} pip 0"],
-                      ["wait 18000", "taps on"], work, taps="50,40")
-    add_own_screen(device, name, timeline)
-    return timeline
+    return during(device, name, 32_000, [f"sh log -p i -t TGEscape {BLOCKED} pip 0"],
+                  ["wait 18000", "taps on"], work, taps="50,40")
 
 
 def during(device, name, ms, first, then, work, **options):
@@ -802,10 +823,8 @@ def own_screen(rig, name):
     delay = (200, 600, 1500)[(rig.turn - 1) % 3] if rig.focused else 600
     rig.app.load(session(rig.allow, active=rig.focused), screen=False)
     # No taps until Touch Grass's screen, which has buttons, is out of the way.
-    timeline = rig.device.probe(name, 12_000, [
+    return rig.device.probe(name, 12_000, [
         "taps off", "wait 500", f"sh am start -n {TG}/{MAIN}", f"wait {delay}", "mark", OPEN, "seen 3000", "taps on"])
-    add_own_screen(rig.device, name, timeline)
-    return timeline
 
 
 def busy_blocked(rig, name):
@@ -814,7 +833,6 @@ def busy_blocked(rig, name):
     timeline = rig.device.probe(name, 12_000, [
         "taps off", ASK, "wait 700", ASK, "wait 700", f"sh am start -n {TG}/{MAIN}",
         f"wait {(0, 100, 200)[(rig.turn - 1) % 3]}", "mark", OPEN, ASK, "wait 100", ASK, "seen 3000", "taps on"])
-    add_own_screen(rig.device, name, timeline)
     busy = max((timeline.busy(at) for at in timeline.events(BLOCKED, "resume")[:1]), default=0)
     timeline.under, timeline.happened = {"busy_ms": busy}, busy > 0
     return timeline
@@ -827,7 +845,6 @@ def busy_allowed(rig, name):
     timeline = rig.device.probe(name, 125_000, [
         "taps off", ASK, "wait 700", ASK, "wait 700", "mark",
         *[own, OPEN, ASK, "wait 100", ASK, "wait 150", allowed, "wait 3000"] * 26])
-    add_own_screen(rig.device, name, timeline)
     # The last one may have been cut short.
     starts, opened = ([at for at, step in timeline.steps if step == start] for start in (own, allowed))
     spans = list(zip(opened, starts[1:]))
@@ -1534,6 +1551,7 @@ ROUTES = {
     # Android may give the allowed app as little as a quarter of a split screen.
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
+    "split_taken_over": Route(split_taken_over, proof="windowed", opened="windowed", allowed=150),
     "phone_dialogs": Route(phone_dialogs, proof="windowed", opened="windowed",
                            note="The phone app beside it opens and closes a dialog every 300 ms."),
     "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
@@ -1595,6 +1613,7 @@ GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "from_home": ["reopen_from_home"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
+    "split_taken_over": ["split_taken_over"],
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
     "popup": ["popup"],
@@ -1684,6 +1703,7 @@ class Rig:
         self.device.settle()
         name = f"{self.build}-{key}-{suffix}"
         timeline = route.play(self, name)
+        add_own_screen(self.device, name, timeline)
         run = timeline.blocked(BLOCKED)
         if not self.focused:
             self.places[key] = timeline.places(BLOCKED)
@@ -1712,7 +1732,7 @@ class Rig:
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp])
         if timeline.left:
             run["windowing"] = self.device.windowing(BLOCKED)
-            run["after"] = timeline.left_behind(ALLOWED)
+            run["after"] = timeline.left_behind(ALLOWED, TG)
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)

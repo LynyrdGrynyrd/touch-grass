@@ -68,6 +68,8 @@ jobs:
           # Closes the gap that a split screen leaves while a call is answered. That run has the same with new.
           add(["calls-release"], ["phone_dialogs", "split", "help allowed"], ["29", "34"])
           add(["trace-calls-release"], ["phone_dialogs"], ["29"])
+          # The other way round in a split screen: the allowed app is there first.
+          add(["old-release", "c-release"], ["split_taken_over"], ["26", "34"])
           # Whether the phone still gets to rest with a blocked app that keeps the screen on, for old, new and c.
           add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"

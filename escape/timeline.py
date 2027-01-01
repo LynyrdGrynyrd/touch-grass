@@ -74,6 +74,11 @@ def taken_by(homes, asked, left):
     return "first" if count == 1 else "later" if count else "none"
 
 
+def logged(log):
+    """What the target apps logged: (app, event, time since boot)."""
+    return [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
+
+
 class Frame:
     def __init__(self, stamp, arrival, run, blocked, phase, allowed, other, strip):
         self.stamp, self.arrival, self.run = stamp, arrival, run
@@ -115,7 +120,7 @@ class Timeline:
         self.sounds = [(int(at), set(map(int, usages))) for at, *usages in (row.split(",") for row in rows["P"])]
         self.happened = True  # Whether what the route needed besides the blocked app was there.
         self.clocks = [tuple(map(int, row.split(","))) for row in rows["C"]]
-        self.log = [(app, event, int(t)) for app, event, t in re.findall(r"^(\S+) (\w+) (\d+)$", log, re.M)]
+        self.log = logged(log)
         self.under = {}  # What a route found out about other windows by itself.
         times = [f.stamp for f in self.frames] + [s[1] for s in self.shots] + [t[0] for t in self.taps]
         self.last = max(times, default=0)

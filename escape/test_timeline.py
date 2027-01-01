@@ -3,7 +3,7 @@
 import unittest
 
 from run import ROUTES, Device, Node, button, reachable, telling, unasked, verdict
-from timeline import Timeline, longest, merged, taken_by
+from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
 
@@ -103,6 +103,11 @@ class TimelineTest(unittest.TestCase):
                                   log=both).hidden(APP, split, "own"), 700)
         # The app is gone from 7000, and the cover stays although the screen draws nothing new.
         self.assertEqual(timeline((2000, top, nothing), log=both).hidden(APP, split, "own"), 2000)
+
+    def test_an_app_that_was_open_before_the_recording_has_its_place(self):
+        run = Timeline("X 5000 mark\nX 9000 left\nM 5000," + "f" * 144 + "0" * 144 + "," + "0" * 288, "")
+        run.log = logged(f"--------- beginning of main\n{APP} resume 900") + run.log
+        self.assertEqual(run.hidden(APP, {"whole": (1 << 1152) - (1 << 576)}, "own"), 0)
 
     def test_the_blocked_app_may_sit_elsewhere_than_in_the_control(self):
         half, more, nothing = "0" * 144 + "f" * 144, "0" * 72 + "f" * 216, "0" * 288

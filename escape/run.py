@@ -18,7 +18,7 @@ import traceback
 from xml.sax.saxutils import escape as xml
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
-from timeline import COLUMNS, LIMIT_MS, ROWS, SHOWING, Timeline, taken_by
+from timeline import COLUMNS, LIMIT_MS, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -47,6 +47,7 @@ CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
 OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
+TOUCHES = 3         # So often a route touches the blocked app behind a menu.
 BUSY_ATTEMPTS = 20  # At least this many attempts of a run have to meet a busy main thread.
 RELEASE_MS = 10_000  # Focus gets this long after its real end to let the app go again.
 TOUCH_SHARE = 0.6   # Share of taps the control has to receive before missing touches mean anything.
@@ -955,9 +956,12 @@ def play_steps(device, steps):
 
 
 def cover_up(device):
-    """The blocked app in the top half of a split screen for long enough that its cover is up."""
+    """The blocked app in the top half of a split screen for long enough that its cover is up. Returns what it logged,
+    since a recording that starts later has to know that it's open."""
+    device.sh("logcat -c", check=False)
     script, _ = halves(device, blocked_first=True)
     play_steps(device, [*script, "wait 4000"])
+    return logged(device.sh("logcat -d -v raw -s TGEscape:I"))
 
 
 def button(nodes, pattern):
@@ -1068,10 +1072,10 @@ def incoming_call(locked):
                 device.hang_up()
                 if locked:
                     unlock(device)
-                device.home()
-                time.sleep(2)
+                # Android 10 wouldn't split the screen again otherwise, and a call has other buttons beside an app.
+                device.settle()
             way, box = rig.spots[spot]
-            cover_up(device)
+            opened = cover_up(device)
             got = {"cover_up": device.shows(TG), "opened": True}
 
             def work():
@@ -1088,6 +1092,7 @@ def incoming_call(locked):
         finally:
             device.hang_up()
             device.home()
+        timeline.log = opened + timeline.log
         rang, touched = (timeline.events("rig", event)[0] for event in ("rang", "touched"))
         if locked:
             got["opened"] = any(event == "resume" and rang <= at < touched and re.search("(?i)incall", screen)
@@ -1115,7 +1120,7 @@ def power_menu(rig, name):
         emergency = [node for node in names if re.match("emergency", node.text or node.about, re.I)]
         rig.spots["power"] = menu, in_thousandths(device, around(names)), emergency and middle(emergency[0].box)
     menu, box, emergency = rig.spots["power"]
-    cover_up(device)
+    opened = cover_up(device)
     got = {"cover_up": device.shows(TG)}
 
     def work():
@@ -1132,13 +1137,40 @@ def power_menu(rig, name):
             time.sleep(3)
 
     timeline = during(device, name, 16_000, [], [], work)
+    timeline.log = opened + timeline.log
     held, touched = (timeline.events("rig", event)[0] for event in ("held", "touched"))
     timeline.under = {"reached": got | {
         "under_cover_ms": timeline.covered(box, held, touched, 10),
         # None where the menu has no such button.
         "touched": any(event == "resume" and at > touched and re.search("emergency", screen, re.I)
                        for screen, event, at in device.screens()) if emergency else None}}
+    timeline.under["behind"] = behind(device, name, lambda: bool(menu & windows()))
     return timeline
+
+
+def behind(device, name, menu_open):
+    """What the menu leaves of the blocked app: how long it shows there, and whether it takes touches. A touch can
+    close the menu, so this has a recording of its own."""
+    device.settle()
+    cover_up(device)
+    width, height = device.size()
+    found = {}
+
+    def work():
+        device.mark("mark")
+        device.hold_power()
+        device.mark("held")
+        time.sleep(2)
+        found["open"] = menu_open()
+        device.mark("touching")
+        for _ in range(TOUCHES):
+            device.sh(f"input tap {width // 2} {height // 4}")
+        time.sleep(1)
+
+    timeline = during(device, f"{name}-behind", 12_000, [], [], work)
+    held, touching = (timeline.events("rig", event)[0] for event in ("held", "touching"))
+    return found | {"seen_ms": timeline.longest_use(BLOCKED, held, touching), "timed_ms": touching - held,
+                    "touches": sum(at >= touching for at in timeline.events(BLOCKED, "touch"))}
 
 
 def emergency_dialer_locked(above):
@@ -1157,14 +1189,15 @@ def emergency_dialer_locked(above):
                 unlock(device)
                 device.home()
             way, key, fives = rig.spots["locked"]
-            touch = "sh input tap {} {}".format(*middle(key))
+            touch, opened = "sh input tap {} {}".format(*middle(key)), []
             if above:
                 before = [*LOCK, "mark", OPEN_LOCKED, "wait 2500"]
             else:
-                cover_up(device)
+                opened = cover_up(device)
                 before = [*LOCK, "mark", "sh wm dismiss-keyguard", "wait 2000"]
             timeline = device.probe(name, 20_000, ["taps off", *before, way, "wait 3000", touch, "wait 1500"],
                                     after=[])
+            timeline.log = opened + timeline.log
             touched = typed(device.read()) > fives
             device.sh("input keyevent BACK")
         return reached(rig, timeline, "EmergencyDialer", timeline.step(way), timeline.step(touch), touched)
@@ -1794,6 +1827,11 @@ def reachable(route, control, runs):
     if "cover_up" in control["reached"]:
         note.append("A cover was up before it, by run: "
                     + ", ".join("yes" if run["reached"]["cover_up"] else "no" for run in runs) + ".")
+    if "behind" in control:
+        for name, tries in ("with focus on, by run", runs), ("with focus off", [control]):
+            note.append(f"Behind the menu, {name}, the blocked app showed for " + ", ".join(
+                f"{run['behind']['seen_ms']} of {run['behind']['timed_ms']} ms and took {run['behind']['touches']} of "
+                f"{TOUCHES} touches{'' if run['behind']['open'] else ' (the menu was not open)'}" for run in tries) + ".")
     if "gap_ms" in control:
         note.append("It opened this long after the blocked app, by run: "
                     + ", ".join(f"{run['gap_ms']} ms" for run in runs) + ".")

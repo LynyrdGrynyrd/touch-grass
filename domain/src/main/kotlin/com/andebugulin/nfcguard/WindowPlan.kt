@@ -270,7 +270,7 @@ object WindowPlanner {
     private operator fun List<Box>.minus(box: Box): List<Box> = flatMap { it - box }
 
     /** While one app opens over another, the old one is still listed with only an edge showing. */
-    private fun ScreenWindow.isInView(stack: List<ScreenWindow>): Boolean {
+    fun ScreenWindow.isInView(stack: List<ScreenWindow>): Boolean {
         val above = stack.filter { it.layer > layer && it.kind == ScreenWindow.Kind.APP && !it.pip }.flatMap { it.area }
         val left = above.fold(area) { boxes, box -> boxes - box }
         return left.sumOf { it.size } * SHARED_FRACTION >= area.sumOf { it.size } && left.isNotEmpty()

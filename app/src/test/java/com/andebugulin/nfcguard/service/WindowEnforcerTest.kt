@@ -855,6 +855,128 @@ class WindowEnforcerTest {
         assertEquals(0, homes())
     }
 
+    /** It may fill the screen now, and nothing but the list would say so. */
+    @Test @Config(sdk = [26, 28, 34]) fun `the places below such a window go as soon as the allowed half opens another window`() {
+        // During a visit the other blocked app is an allowed one.
+        for ((allowed, rule) in listOf(notes to setOf(social), notes to setOf(social, notes))) {
+            visiting = allowed
+            fun look(vararg windows: AccessibilityWindowInfo) =
+                look(*windows, rule = BlockDecider.Rule(BlockMode.BLOCK_SELECTED, rule))
+            opened(1, social)
+            opened(2, allowed)
+            look(openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+            look(*takesAllTouches)
+            opened(2, allowed)
+            look(*takesAllTouches)
+            assertEquals("the window it had is no news", top.without(dialog), covered())
+            opened(20, allowed)
+            repeat(5) {
+                look(*takesAllTouches)
+                assertTrue(covers().isEmpty())
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            }
+            startOver()
+        }
+    }
+
+    /** They report themselves at once, and the list can be 450 ms behind. */
+    @Test @Config(sdk = [26, 28, 34]) fun `the volume panel and the like take no place below such a window`() {
+        splitScreen()
+        look(*takesAllTouches)
+        opened(94, "com.android.systemui")
+        look(*takesAllTouches)
+        assertEquals(top.without(statusBar, dialog), covered())
+    }
+
+    /** On Android 8 it belongs to the same app as the volume panel, but it is a screen of its own. */
+    @Test @Config(sdk = [26, 28]) fun `Recents takes the places below such a window once usage events name it`() {
+        for (split in listOf(true, false)) {
+            if (split) splitScreen() else {
+                opened(1, social)
+                look(openWindow(1, screen, focused = true))
+            }
+            look(*takesAllTouches)
+            opened(20, "com.android.systemui")
+            look(*takesAllTouches)
+            assertFalse(covers().isEmpty())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+            assertTrue(requireNotNull(look(*takesAllTouches)).askUsage)
+            repeat(3) {
+                look(*takesAllTouches, inFront = listOf("com.android.systemui").takeIf { _ -> it != 1 })
+                assertTrue(covers().isEmpty())
+            }
+            startOver()
+        }
+        assertEquals(0, homes())
+    }
+
+    @Test @Config(sdk = [34]) fun `usage events without one of the apps end the places below such a window`() {
+        val popUp = Rect(20, 60, 200, 260)
+        val split = arrayOf(openWindow(1, top, focused = true), openWindow(2, bottom), divider)
+        val popUps = arrayOf(openWindow(1, popUp, layer = 2), openWindow(2, screen, layer = 1, focused = true))
+        for (windows in listOf(split, popUps)) {
+            fun below() {
+                opened(1, social)
+                opened(2, notes)
+                look(openWindow(99, screen, layer = 0), *windows)
+                look(*takesAllTouches)
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                look(*takesAllTouches, inFront = listOf(notes, social))
+                assertFalse("the home screen is behind them", covered().isEmpty)
+            }
+            below()
+            look(*takesAllTouches, inFront = listOf(notes))
+            assertTrue("the allowed app has the screen", covers().isEmpty())
+            look(*takesAllTouches)
+            assertTrue(covers().isEmpty())
+            startOver()
+
+            below()
+            look(*takesAllTouches, inFront = listOf(social))
+            assertEquals("the blocked app has it", screen.without(dialog), covered())
+            startOver()
+        }
+    }
+
+    /** Apps that are all over the screen are often listed for a moment after another one has come over them. */
+    @Test @Config(sdk = [34]) fun `an app behind the blocked one is not missed below such a window`() {
+        opened(1, social)
+        opened(2, notes)
+        look(openWindow(2, screen, layer = 1), openWindow(1, screen, layer = 2, focused = true))
+        look(*takesAllTouches)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        val look = look(*takesAllTouches, inFront = listOf(social))
+        assertEquals(screen.without(dialog), covered())
+        assertTrue("its place is known", look?.noApp == true)
+    }
+
+    @Test @Config(sdk = [26, 28, 34]) fun `a split screen that is not listed before such a window opens leaves the allowed half free`() {
+        for ((company, free) in listOf(notes to true, home to false)) {
+            opened(1, social)
+            look(openWindow(1, screen, focused = true))
+            opened(20, company)
+            opened(21, social)
+            look(*takesAllTouches)
+            repeat(5) {
+                ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+                look(*takesAllTouches, inFront = if (free) splitInFront.first() else listOf(social))
+                assertEquals(free, covers().isEmpty())
+            }
+            startOver()
+        }
+
+        opened(1, social)
+        look(openWindow(1, screen, focused = true))
+        look(*takesAllTouches)
+        opened(20, notes)
+        look(*takesAllTouches)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(*takesAllTouches, inFront = listOf(notes))
+        assertTrue(covers().isEmpty())
+        look(*takesAllTouches, inFront = listOf(social))
+        assertEquals("one came after the other", screen.without(dialog), covered())
+    }
+
     @Test @Config(sdk = [26, 28, 34]) fun `a call that the phone app opens from one half takes the places below such a window`() {
         opened(1, social)
         opened(2, "com.android.phone")
@@ -872,11 +994,12 @@ class WindowEnforcerTest {
 
     @Test @Config(sdk = [26, 28, 34]) fun `a blocked pop-up stays covered below such a window while another app is in use`() {
         val popUp = Rect(20, 60, 200, 260)
+        val popUpInFront = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) listOf(notes) else listOf(notes, social)
         opened(1, social)
         opened(2, notes)
         look(openWindow(2, screen, layer = 1, focused = true), openWindow(1, popUp, layer = 2))
         repeat(5) {
-            look(*takesAllTouches, inFront = listOf(notes).takeIf { _ -> it > 0 })
+            look(*takesAllTouches, inFront = popUpInFront.takeIf { _ -> it > 0 })
             assertEquals(popUp.without(), covered())
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         }
@@ -888,7 +1011,7 @@ class WindowEnforcerTest {
         enforcer.callStarts()
         assertTrue(covers().isEmpty())
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-        look(*takesAllTouches, inFront = listOf(social))
+        look(*takesAllTouches, inFront = splitInFront.first())
         assertTrue("it may be ringing there", covers().isEmpty())
 
         splitScreen()
@@ -909,7 +1032,7 @@ class WindowEnforcerTest {
         look(*takesAllTouches)
         assertTrue(covers().isEmpty())
         ShadowSystemClock.advanceBy(Duration.ofMillis(200))
-        look(*takesAllTouches, inFront = listOf(social))
+        look(*takesAllTouches, inFront = splitInFront.first())
         assertTrue("the allowed half is somewhere too", covers().isEmpty())
         startOver()
 

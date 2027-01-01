@@ -269,6 +269,18 @@ class WebPagesTest {
         assertEquals("nothing has to be read again first", belowBar.toSet(), covered())
     }
 
+    @Test fun `a web app that opens its page stays covered below a window that takes every touch`() {
+        enforcer.observed(5, webApp, "$webApp.SplashActivity")
+        look(openWindow(5, screen))
+        val dialog = openWindow(91, Rect(50, 300, 350, 500), AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
+        look(dialog)
+        val around = covered()
+        assertEquals(4, around.size)
+        enforcer.observed(6, browser, webAppActivity)
+        look(dialog)
+        assertEquals(around, covered())
+    }
+
     @Test fun `no other window is asked for the address of a browser that is not listed`() {
         val read = mutableSetOf<Int>()
         enforcer.close()

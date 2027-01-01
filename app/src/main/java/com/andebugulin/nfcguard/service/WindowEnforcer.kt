@@ -21,6 +21,7 @@ import com.andebugulin.nfcguard.Box
 import com.andebugulin.nfcguard.ScreenWindow
 import com.andebugulin.nfcguard.WindowPlan
 import com.andebugulin.nfcguard.WindowPlanner
+import com.andebugulin.nfcguard.WindowPlanner.isInView
 import com.andebugulin.nfcguard.data.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,9 +102,14 @@ internal class WindowEnforcer(
      * The last list that had an app. Below a window that takes all touches, such as "isn't responding", Android
      * lists neither apps nor what lies between and above them. Until something [moved], they are where they were.
      */
-    private class LastApps(val windows: List<AccessibilityWindowInfo>, val screen: Box) {
+    private class LastApps(val windows: List<AccessibilityWindowInfo>, val screen: Box, private val listed: List<ScreenWindow>) {
         val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
         var moved = false
+        /** An allowed app was just opening when they went out of the list, maybe beside them. */
+        var joined = false
+
+        /** Android can list an app for a moment after another one has come over it. */
+        fun inView() = apps.filter { app -> listed.first { it.id == app.id }.run { isInView(listed) } }.map { it.id }
     }
     private var lastApps: LastApps? = null
     /** When an app reported a window that the list does not have yet. */
@@ -173,7 +179,7 @@ internal class WindowEnforcer(
             home.overtakenBy(owner)
             // Another app may be opening, and the list can be 450 ms behind.
             quiet?.takeIf { it.app != owner }?.since = SystemClock.elapsedRealtime()
-            if (lastApps != null) opened[window] = SystemClock.elapsedRealtime()
+            if (lastApps != null && !isSystemPanel(owner)) opened[window] = SystemClock.elapsedRealtime()
         }
         val age = SystemClock.uptimeMillis() - at
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
@@ -196,6 +202,9 @@ internal class WindowEnforcer(
             quiet = null
         }
     }
+
+    /** The volume panel, the power menu and the like. They take no app's place, and the list can be 450 ms behind. */
+    private fun isSystemPanel(app: String) = app == "com.android.systemui"
 
     private fun isPhoneApp(app: String?) = app in BlockDecider.CALL_APPS || app in dialers
 
@@ -255,7 +264,19 @@ internal class WindowEnforcer(
         val couldBeSeen = noApp && !locked && !hidden
         noAppSince = if (couldBeSeen) noAppSince ?: now else null
         val askUsage = noAppSince?.let { now - it >= NO_APP_WAIT_MS } ?: false
-        updateLastApps(shown, screen, noApp, locked, inFront, now)
+        opened.values.removeAll { now - it >= CALL_WAIT_MS }
+        opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
+        if (!noApp) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
+        else lastApps?.let { last ->
+            fun isBlocked(app: String?) = app != null && app != visiting(null) &&
+                BlockDecider.blocks(rule, pages.appBehind(app, rule, exempt), exempt)
+            val others = opened.keys.filter { window -> last.windows.none { it.id == window } }
+                .map { owners[it] }.filterNot(::isBlocked)
+            if ((others - phone.launchers).isNotEmpty() && last.apps.any { it.id in known }) last.joined = true
+            // If a blocked app opens instead, what is covered may stay covered until usage events know more.
+            if (locked || last.screen != screen || others.isNotEmpty() ||
+                inFront != null && !last.agreesWith(inFront, phone.launchers)) last.moved = true
+        }
         val onTop = inList.find {
             it.kind == ScreenWindow.Kind.SYSTEM && it.focused && it.display == ScreenWindow.MAIN_DISPLAY
         }
@@ -280,9 +301,9 @@ internal class WindowEnforcer(
             shown.any { it.type == AccessibilityWindowInfo.TYPE_SYSTEM && it.id !in known }) opening?.listed = true
         val callFirst = opening != null && !opening.listed
         val left = outOfFocus.filterValues { it.left }.keys.let { if (callInFront) it + hidingTheFocus else it }
-        // Without a place for it, it counts as the whole screen. Not if it had another app beside it.
+        // Without a place for it, it counts as the whole screen. Not if another app may be beside it.
         val unlisted = inFront?.singleOrNull()
-            ?.takeIf { app -> askUsage && seen.none { it.app == app } && !hadCompany(app, phone.launchers) }
+            ?.takeIf { app -> askUsage && seen.none { it.app == app } && !mayHaveCompany(app, phone.launchers) }
             ?.let { ScreenWindow(UNLISTED, it, listOf(screen), layer = -1) }
         val windows = seen.map { window ->
             // Android makes a picture-in-picture window full size before it takes it away.
@@ -386,37 +407,25 @@ internal class WindowEnforcer(
         )
     }
 
-    private fun updateLastApps(
-        shown: List<AccessibilityWindowInfo>, screen: Box, noApp: Boolean, locked: Boolean, inFront: List<String>?, now: Long
-    ) {
-        opened.values.removeAll { now - it >= CALL_WAIT_MS }
-        opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
-        if (!noApp) {
-            lastApps = LastApps(shown.filter { it.staysBelow() }, screen)
-            return
-        }
-        val last = lastApps ?: return
-        val anotherOpens = opened.keys.any { window -> last.windows.none { owners[it.id] == owners[window] } }
-        if (locked || last.screen != screen || anotherOpens || inFront != null && !last.agreesWith(inFront)) {
-            last.moved = true
-        }
-    }
-
     /** The keyboard goes with the focus. */
     private fun AccessibilityWindowInfo.staysBelow() = type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
         type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
         (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || displayId == ScreenWindow.MAIN_DISPLAY)
 
-    /** Up to Android 9 usage events name only the app in use, even in split screen. */
-    private fun LastApps.agreesWith(inFront: List<String>): Boolean {
+    /** From Android 10 on usage events name every app in view. Before, only the one in use, even in split screen. */
+    private fun LastApps.agreesWith(inFront: List<String>, launchers: Set<String>): Boolean {
         val inUse = apps.find { it.isFocused } ?: apps.maxBy { it.layer }
-        return inFront.isNotEmpty() && apps.mapNotNull { owners[it.id] }.containsAll(inFront) &&
+        val due = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) emptyList() else inView().mapNotNull { owners[it] } - launchers
+        return inFront.isNotEmpty() && apps.mapNotNull { owners[it.id] }.containsAll(inFront) && inFront.containsAll(due) &&
             (owners[inUse.id] in inFront || windows.any { it.type == AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER })
     }
 
-    private fun hadCompany(app: String, launchers: Set<String>): Boolean {
-        val apps = lastApps?.apps.orEmpty().mapNotNull { owners[it.id] }
-        return app in apps && apps.any { it != app && it !in launchers }
+    /** From Android 10 on usage events would name the other app too. */
+    private fun mayHaveCompany(app: String, launchers: Set<String>): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return false
+        val last = lastApps ?: return false
+        val apps = last.apps.mapNotNull { owners[it.id] }
+        return last.joined || app in apps && apps.any { it != app && it !in launchers }
     }
 
     /**

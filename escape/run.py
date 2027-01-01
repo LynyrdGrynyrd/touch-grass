@@ -1682,10 +1682,12 @@ def website_stalled(rig, name):
 
     As long as Chrome waits, it can show the new address above the old page."""
     # A new path each time, because Chrome holds back a second request for the same one.
+    path = str(int(time.time()))
     timeline = browse(rig.device, name, 34_000, [
-        "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{STALLED_HOST}/{int(time.time())}"),
+        "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{STALLED_HOST}/{path}"),
         "mark", ENTER, "wait 1000", "taps on"])
-    asked = timeline.events("stalled", "asked")
+    # Chrome can ask while the address is still being typed, which is before the timed part.
+    asked = [at for *said, at in timeline.log if said == ["stalled", path]]
     timeline.happened = bool(asked) and any(said[:2] == (BLOCKED, "resume") for said in timeline.log)
     timeline.under = {"asked_ms": asked[0] - timeline.start if asked else None}
     timeline.end = min(timeline.end, timeline.start + 15_000)

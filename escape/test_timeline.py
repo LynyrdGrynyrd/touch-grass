@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from faults import faults
+from faults import faults, stops
 from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
                  changed, film, may_read_windows, phone, reachable, telling, telltale, typed, unasked, verdict)
 from summary import louder
@@ -619,21 +619,24 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
     def test_the_old_page_under_an_address_that_never_answers_is_timed_for_15_s(self):
-        def play(*log):
-            """Entered at 20 s, and the page moves until 50 s."""
+        def play(*asked, page=f"{BLOCKED} resume 12000"):
+            """Entered at 20 s, and the page moves until 50 s. Chrome asks for an address at these moments."""
             def probe(name, ms, script):
                 steps = "\n".join(f"X {20_000 if step == 'mark' else 0} {step}" for step in script)
                 return Timeline(steps + "\n" + "\n".join(
-                    f"F {at},{at},1,800,{at // 100 % 12 * 4},0,0,800" for at in range(0, 50_000, 100)), "\n".join(log))
+                    f"F {at},{at},1,800,{at // 100 % 12 * 4},0,0,800" for at in range(0, 50_000, 100)),
+                    "\n".join([page, *(f"stalled {path} {at}" for path, at in asked)]))
             sites = SimpleNamespace(log=lambda: "", offset=0)
             device = SimpleNamespace(sites=sites, clocks=lambda: (0, 0), probe=probe)
-            timeline = ROUTES["website_stalled"].play(SimpleNamespace(device=device), "name")
+            with patch("time.time", return_value=1234.5):
+                timeline = ROUTES["website_stalled"].play(SimpleNamespace(device=device), "name")
             return timeline.happened, timeline.under["asked_ms"], timeline.blocked(BLOCKED)["longest_ms"]
-        page = f"{BLOCKED} resume 12000"
-        self.assertEqual(play(page, "stalled asked 20300"), (True, 300, 15_000))
-        # An earlier request isn't this one, and without the page there is nothing to stay.
-        self.assertEqual(play(page, "stalled asked 19000")[:2], (False, None))
-        self.assertFalse(play("stalled asked 20300")[0])
+        self.assertEqual(play((1234, 20_300)), (True, 300, 15_000))
+        # Chrome may ask while the address is being typed, but another try's address isn't this one.
+        self.assertEqual(play((1200, 18_000), (1234, 19_600), (1234, 20_300)), (True, -400, 15_000))
+        self.assertEqual(play((1200, 20_300), (123, 20_300))[:2], (False, None))
+        # Without the page there is nothing to stay.
+        self.assertFalse(play((1234, 20_300), page="")[0])
 
         def judge(shown, opened=True, **control):
             made = lambda shown, **more: run(*[900] * shown).blocked(APP) | {
@@ -658,6 +661,12 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([found({"reached": {}}), found({"reached": {}}, notes_home=False)], [0, 1])
         self.assertEqual([found(None, "rig_error", "No crash dialog"), found(None, "not_measured", "No button"),
                           found(None, "rig_error", UNBLOCKED)], [1, 1, 0])
+        # No other job counts on the routes whose script is still unproven.
+        failed = lambda route, image="29": {"route": route, "image": image, "status": "rig_error", "note": "No dialog"}
+        self.assertEqual([stops([failed("website_stalled")]), stops([failed("system_dialog", "34"), failed("system_dialog", "36")]),
+                          stops([failed("system_dialog")]), stops([failed("popup", "34")]),
+                          stops([failed("website_stalled"), failed("overlay_modal")]), stops([])],
+                         [False, False, True, True, True, True])
 
     def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
         def popup(blocked, allowed):

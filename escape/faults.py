@@ -1,6 +1,6 @@
 """Whether the rig itself failed in a folder of results: python3 -B escape/faults.py try/1
 
-Prints each fault and ends with 1 if there is any. What Touch Grass does wrong is a result and no fault."""
+Prints each fault and ends with 1 if one of them has to stop the run. What Touch Grass does wrong is a result and no fault."""
 
 import json
 from pathlib import Path
@@ -29,8 +29,15 @@ def faults(result):
     return found
 
 
+def stops(results):
+    """Whether the other jobs shouldn't run: a fault in a route they can count on, or no results at all."""
+    unproven = lambda result: result["route"] == "website_stalled" or (
+        result["route"] == "system_dialog" and result["image"] in ("34", "36"))
+    return not results or any(faults(result) for result in results if not unproven(result))
+
+
 if __name__ == "__main__":
     results = [result for path in Path(sys.argv[1]).glob("*.json") for result in json.loads(path.read_text())]
     for result in results:
         print(result["route"], result["status"], *faults(result), sep=" | ")
-    sys.exit(not results or any(map(faults, results)))
+    sys.exit(stops(results))

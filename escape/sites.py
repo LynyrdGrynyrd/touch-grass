@@ -44,7 +44,7 @@ class Sites:
 
             def do_GET(self):
                 if self.headers["Host"].split(":")[0] == STALLED_HOST:
-                    log.append(("stalled", "asked", time.monotonic()))
+                    log.append(("stalled", self.path[1:], time.monotonic()))
                     time.sleep(120)  # Longer than any try. Then the connection closes without an answer.
                     return
                 self.answer(200, PAGE.encode()) if self.path == "/" else self.answer(404)

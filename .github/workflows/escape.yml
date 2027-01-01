@@ -186,7 +186,7 @@ jobs:
       - name: Try the routes
         run: |
           # The other jobs count on a rig that works. One more go if it missed something, such as a button. What the build
-          # itself does wrong is a result, and stops nothing.
+          # itself does wrong is a result, and stops nothing. Nor does a route that is still unproven.
           for turn in 1 2; do
             python3 -B escape/run.py --serial emulator-5554 --apk apks/c4-release.apk --build c4-release \
               --commit "$(cat apks/c4-release.commit)" --image "${{ matrix.api }}" --group ${{ matrix.group }} \

@@ -18,7 +18,7 @@ env:
 
 jobs:
   build:
-    name: Build old and new
+    name: Test the rig and build its apps
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:
@@ -37,17 +37,10 @@ jobs:
         run: python3 -B escape/test_timeline.py
       - name: Build
         run: |
-          mkdir -p apks/helpers "$RUNNER_TEMP/main-debug"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/main-debug"
-          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/main-debug" < escape/builds/main.patch
-          init="$PWD/.github/android-ci.init.gradle.kts"
-          ./gradlew --init-script "$init" :app:assembleDebug :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
-          (cd "$RUNNER_TEMP/main-debug" && ./gradlew --init-script "$init" :app:assembleDebug)
-          cp app/build/outputs/apk/debug/app-debug.apk apks/new.apk
-          cp "$RUNNER_TEMP/main-debug/app/build/outputs/apk/debug/app-debug.apk" apks/main.apk
+          mkdir -p apks/helpers
+          ./gradlew --init-script "$PWD/.github/android-ci.init.gradle.kts" \
+            :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
-      - name: Build what people get
-        run: bash escape/release.sh new old c4 c5 c5-pip c5-pip-2
       - name: Order the timing jobs
         id: order
         run: |
@@ -66,54 +59,17 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # Run 53148007314 of a529c5e has old and c4 for the page. Here comes the newest build on everything, and old again
-          # only where a route is new or is measured in another way, so that both are measured the same way in every row.
-          everywhere, newer = ["26", "29", "31", "34", "36", "37.0"], ["34", "36", "37.0"]
-          newest = ["c5-release"]
-          both = ["old-release", *newest]
-          # First what the next fixes wait for: why calls and dialers come up late on 36 and 37, and the phone app on 26.
-          add(["trace-c5-release"], ["call dialer", "power_menu"], ["36", "37.0"], 10)
-          add(["trace-c4-release"], ["call allowed power_menu"], ["36", "37.0"])
-          add(["trace-c4-release", "trace-c5-release"], ["dialer"], ["26"], 5)
-          # An allowed app once didn't open after the blocked one had shrunk to picture-in-picture on 34. The two trials differ
-          # from the newest build only in when they close that window.
-          add(["trace-c5-release", "trace-c5-pip-release", "trace-c5-pip-2-release"], ["pip_on_leaving"], ["34"], 20)
-          add(["trace-c5-release", "trace-c5-pip-release"], ["pip_on_leaving"], ["36", "37.0"], 10)
-          add([*both, "c5-pip-release", "c5-pip-2-release"], ["pip_on_leaving pip_with_sound"], newer, 20)
-          # How long a cover says nothing.
-          add(["c4-release", *newest], ["words"], everywhere, 10)
-          # Calls and dialers need 10 tries with focus off to say that they come up as soon, which no run before this had.
-          add(both, ["call"], newer, 20)
-          add(both, ["call_locked"], ["36"], 20)
-          add(both, ["call call_locked"], everywhere, 10)
-          # The modem drops a call now and then with focus off too, and it takes many to tell whether focus makes that more likely.
-          for copy in "-2", "-3":
-              add(newest, ["call", "call_locked"], ["36", "37.0"], 20, copy)
-          add(both, ["allowed", "power_menu", "power_menu_bottom power_menu_behind"], everywhere, 10)
-          add(both, ["emergency_button emergency_button_after_cover"], everywhere, 10)
-          add(both, ["emergency_after_block", "dialer_after_block"], everywhere, 40)
-          add(newest, ["after_block"], everywhere, 40)
-          add(both, ["dialer_after_home"], everywhere, 20)
-          # Then what the last build did worse than old, and the routes that no run has had yet.
-          add(newest, ["obscured dialogs split pip_before_focus"], everywhere)
-          add(both, ["pip_on_leaving pip_with_sound"], ["26", "29", "31"])
-          add(newest, ["recents_live"], everywhere, 12)
-          add(both, ["split_taken_over update killed_then_over turned phone_dialogs return"], everywhere)
-          add(both, ["website_hidden_bar website_swipe_back website_swipe_out"], newer, 4)
-          add(both, ["website_hidden_bar website_swipe_back"], ["26", "29", "31"], 4)
-          # And all the others for the newest build. Pop-ups are measured in another way than before.
-          add(newest, ["floating own_screen website"], everywhere, 6)
-          add(["old-release"], ["floating"], everywhere, 6)
-          add(["old-release"], ["shade"], ["31"])
-          add(newest, ["restart", "sound shade", "reopen from_home clock",
-                       "killed busy_blocked website_stalled busy_allowed home_from_cover"], everywhere)
-          add(newest, ["after_update after_update_restart"], ["26", "29"])
-          add(newest, ["emergency_after_block"], everywhere, 40, "-2")
-          # Two builds at a time, to have time for 5 runs of each.
-          add(["all"], ["cost"], everywhere, 5)
-          add(["all"], ["cost_screen_on"], ["29", "34", "37.0"])
-          # A blocked app that moves costs battery itself, for as long as it is behind a cover.
-          add(["all"], ["cost_left_open", "cost_left_open_still"], ["34", "37.0"], 5)
+          # A small run for recordings and quick answers, all with a trace. The full plan is in f0215cc.
+          everywhere, newest = ["26", "29", "31", "34", "36", "37.0"], ["trace-c5-release"]
+          # Our cover came over a call late after Answer in 2 of 20 tries on 34, so it takes many to have that here.
+          for copy in "-1", "-2", "-3":
+              add(newest, ["call"], ["34"], 10, copy)
+          # To replay every route against another build: one recording with focus off and one on.
+          add(newest, ["every_2", "every_1"], everywhere, 1)
+          # On 31 a touch on the notification in the shade did nothing, and the black dialer couldn't be told from the home
+          # screen. With focus off as well.
+          jobs += [{"api": "31", "build": "trace-c5-release", "group": group, "copy": "", "repeats": repeats}
+                   for group, repeats in (("shade", 3), ("emergency_after_block", 12))]
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -138,115 +94,21 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       # An update needs the same key, so the traces get an old build of their own to start from.
-      - run: bash escape/release.sh old trace-c4 trace-c5 trace-c5-pip trace-c5-pip-2 && mv apks/old-release.apk apks/trace-old-release.apk
+      - run: bash escape/release.sh old trace-c5 && mv apks/old-release.apk apks/trace-old-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
           path: apks
           retention-days: 3
 
-  try:
-    name: Try ${{ matrix.group }} on API ${{ matrix.api }}${{ matrix.build && format(' with {0}', matrix.build) }}
-    needs: [build, traces]
-    strategy:
-      fail-fast: false
-      matrix:
-        api: ['26', '29', '31', '34', '36', '37.0']
-        group: [emergency_button emergency_button_after_cover, emergency_after_block put_back, dialogs popup website_stalled]
-        # On 31 a pop-up fills the screen with focus off too, and has no title bar.
-        exclude: [{api: '31', group: dialogs popup website_stalled}]
-        include:
-          - {api: '31', group: dialogs website_stalled}
-          - {api: '36', group: call call_locked allowed}
-          - {api: '37.0', group: call call_locked allowed}
-          - {api: '34', group: dialogs, build: trace-c5-release}
-          - {api: '36', group: dialogs, build: trace-c5-release}
-          - {api: '37.0', group: dialogs, build: trace-c5-release}
-          # In what order the cover goes and a new app comes after a touch on something in the shade, and after a call is answered.
-          - {api: '26', group: shade, build: trace-c5-release}
-          - {api: '29', group: shade, build: trace-c5-release}
-          - {api: '31', group: shade, build: trace-c5-release}
-          - {api: '34', group: call, build: trace-c5-release, repeats: 10}
-          - {api: '34', group: pip_on_leaving, build: trace-c5-release}
-          - {api: '34', group: pip_on_leaving, build: trace-c5-pip-release}
-          - {api: '34', group: pip_on_leaving, build: trace-c5-pip-2-release}
-    env:
-      BUILD: ${{ matrix.build || 'c5-release' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ${{ matrix.build && 'escape-*' || 'escape-apks' }}
-          merge-multiple: true
-          path: apks
-      - name: Boot
-        run: bash escape/emulator.sh "${{ matrix.api }}"
-      - name: Try the routes
-        run: |
-          # The other jobs count on a rig that works. One more go if it missed something, such as a button. What the build
-          # itself does wrong is a result, and stops nothing. Nor does a route that is still unproven.
-          for turn in 1 2; do
-            python3 -B escape/run.py --serial emulator-5554 --apk "apks/$BUILD.apk" --build "$BUILD" \
-              --commit "$(cat "apks/$BUILD.commit")" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
-              --repeats ${{ matrix.repeats || startsWith(matrix.group, 'dialogs ') && 1 || 3 }} --helpers apks/helpers --out "try/$turn" || true
-            python3 -B escape/faults.py "try/$turn" && exit 0
-          done
-          exit 1
-      - name: Say in how many calls the rig touched nothing
-        if: ${{ startsWith(matrix.group, 'call ') && !cancelled() }}
-        run: python3 -B escape/calls.py try | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Keep what reads the trace
-        if: ${{ matrix.build && !cancelled() }}
-        run: cp "apks/$BUILD-mapping.txt" try/mapping.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: try-${{ matrix.api }}-${{ matrix.group }}${{ matrix.build && format('-{0}', matrix.build) }}
-          path: try
-          retention-days: 14
-
-  force_stop:
-    name: What a force stop does on API ${{ matrix.api }}
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        api: ['26', '29', '31', '34', '36', '37.0']
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: escape-apks
-          path: apks
-      - name: Boot
-        run: bash escape/emulator.sh "${{ matrix.api }}"
-      - name: Stop Touch Grass and look
-        run: |
-          python3 -B escape/force_stop.py --serial emulator-5554 --apk apks/c5-release.apk --helpers apks/helpers \
-            --image "${{ matrix.api }}" --out force-stop
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: force-stop-${{ matrix.api }}
-          path: force-stop
-          retention-days: 14
-
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
-    needs: [build, try, traces]
+    needs: [build, traces]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || 75 }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -290,7 +152,7 @@ jobs:
             --group ${{ matrix.group }} --repeats ${{ matrix.repeats }} --controls-from ${{ strategy.job-index }} \
             --helpers apks/helpers --out results
       - name: Mark the trace
-        if: startsWith(matrix.build, 'trace')
+        if: ${{ !cancelled() && startsWith(matrix.build, 'trace') }}
         run: |
           cp "apks/${{ matrix.build }}-mapping.txt" results/mapping.txt
           # Tracing slows the app down, so its times are no results.
@@ -304,57 +166,3 @@ jobs:
           name: ${{ startsWith(matrix.build, 'trace') && 'trace' || 'results' }}-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}${{ matrix.copy }}
           path: results
           retention-days: 14
-
-  clips:
-    name: Clips of ${{ matrix.build }}
-    needs: [build, time]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        build: [old-release, c5-release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: escape-apks
-          path: apks
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: results-34-${{ matrix.build }}-*
-          path: rows
-      - name: Boot
-        run: bash escape/emulator.sh 34
-      - name: Film the routes
-        run: |
-          for group in split reopen pip_on_leaving pip_before_focus floating; do
-            python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
-              --build "${{ matrix.build }}" --commit "$(cat "apks/${{ matrix.build }}.commit")" --image 34 --group "$group" \
-              --helpers apks/helpers --out clips --clips rows
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: clips-${{ matrix.build }}
-          path: clips
-          retention-days: 14
-
-  summary:
-    name: Table
-    needs: time
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: results-*
-          path: results
-      - run: python3 -B escape/summary.py results | tee -a "$GITHUB_STEP_SUMMARY"

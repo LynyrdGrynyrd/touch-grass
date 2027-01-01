@@ -2601,15 +2601,15 @@ GROUPS = {
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
 }
-# Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first.
+# Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first. A pop-up
+# needs a setting that stays for the whole job, so no split screen goes with it.
 GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] for name, groups in {
-    "every_1": "shade reopen from_home hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover floating own_screen "
+    "every_1": "reopen from_home hang pip_on_leaving pip_with_sound pip_before_focus home_from_cover dialogs floating own_screen "
                "busy_blocked busy_allowed sound website website_hidden_bar website_swipe_back website_swipe_out website_stalled "
-               "words turned obscured",
-    "every_2": "split split_taken_over power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
-               "dialer_after_block emergency_after_block dialer_after_home after_block emergency_button "
-               "emergency_button_after_cover phone_dialogs dialogs return killed_then_over killed clock after_update "
-               "after_update_restart restart"}.items()}
+               "words obscured clock emergency_button emergency_button_after_cover",
+    "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
+               "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
+               "return killed_then_over killed after_update after_update_restart restart"}.items()}
 
 
 class Rig:

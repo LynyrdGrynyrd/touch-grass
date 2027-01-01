@@ -1,0 +1,592 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+index 7a2daeb..786e5a6 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+@@ -101,20 +101,24 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+         val view = CoverView(context, onTouch, silent = true)
+         val windows = context.getSystemService(WindowManager::class.java)
+         val params = params(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, Box(0, 0, 1, 1), fades = false, touchable = false)
++        val began = android.os.SystemClock.elapsedRealtime()
+         try {
+             windows.addView(view, params.apply { alpha = 0f })
+         } catch (e: RuntimeException) {
+             AppLogger.log("SERVICE", "Warm-up refused: ${e.javaClass.simpleName}")
+             return
+         }
++        val added = android.os.SystemClock.elapsedRealtime()
+         view.post {
+             runCatching { windows.removeViewImmediate(view) }
++            val gone = android.os.SystemClock.elapsedRealtime()
+             val display = context.resources.displayMetrics
+             BlockerPanel(context).run {
+                 showReason(null)
+                 measure(View.MeasureSpec.makeMeasureSpec(display.widthPixels, View.MeasureSpec.EXACTLY),
+                     View.MeasureSpec.makeMeasureSpec(display.heightPixels, View.MeasureSpec.EXACTLY))
+             }
++            Trace.log("warm-up add=${added - began} first-frame-and-removal=${gone - added} words=${android.os.SystemClock.elapsedRealtime() - gone}")
+         }
+     }
+ 
+@@ -142,6 +146,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+         return try {
+             if (current != null) {
+                 if (current.box != box || current.fades != fades || current.view.waiting != waiting) {
++                    if (current.view.waiting && !waiting) Trace.log("kept ready, now shown ${box.left},${box.top},${box.right},${box.bottom}")
+                     current.view.waiting = waiting
+                     current.windows.updateViewLayout(current.view, params)
+                     current.box = box
+@@ -151,7 +156,25 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+             } else {
+                 val view = CoverView(display, onTouch, silent = key.belowSystem).apply { this.waiting = waiting }
+                 val windows = display.getSystemService(WindowManager::class.java)
++                val began = android.os.SystemClock.elapsedRealtime()
+                 windows.addView(view, params)
++                Trace.first("cover-added")
++                val added = android.os.SystemClock.elapsedRealtime()
++                val content = "${if (waiting) "kept ready" else "cover"} ${if (key.belowSystem) "BELOW-SYSTEM" else if (key.touchable) "PLAIN" else "UNDER-DIVIDER"} ${key.app} fades=$fades " +
++                    "${box.left},${box.top},${box.right},${box.bottom}"
++                view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
++                    private var drawn = false
++                    override fun onDraw() {
++                        if (drawn) return
++                        drawn = true
++                        Trace.first("cover-drawn")
++                        Trace.log("$content add=${added - began} draw-after=${android.os.SystemClock.elapsedRealtime() - added}")
++                        view.post { Trace.log("$content first pass done") }
++                    }
++                })
++                if (Build.VERSION.SDK_INT >= 29) view.viewTreeObserver.registerFrameCommitCallback {
++                    Trace.log("$content on screen after=${android.os.SystemClock.elapsedRealtime() - added}")
++                }
+                 Shown(view, windows, box, fades)
+             }
+         } catch (e: RuntimeException) {
+@@ -164,6 +187,8 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+     private fun remove(cover: Shown) {
+         // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
+         runCatching { cover.windows.removeViewImmediate(cover.view) }
++        Trace.log("${if (cover.view.waiting) "kept ready, gone unseen" else "cover removed"} fades=${cover.fades} type=${(cover.view.layoutParams as? WindowManager.LayoutParams)?.type} " +
++            "${cover.box.left},${cover.box.top},${cover.box.right},${cover.box.bottom}")
+     }
+ 
+     private fun contextFor(display: Int): Context? {
+@@ -214,10 +239,14 @@ internal class CoverView(
+ 
+     private val getReady = Runnable {
+         ready = true
++        val began = android.os.SystemClock.elapsedRealtime()
+         update()
++        Trace.log("cover filled with ${if (panel?.isVisible == true) "PANEL" else if (marked) "MARK" else "nothing"} " +
++            "took=${android.os.SystemClock.elapsedRealtime() - began}")
+     }
+     private val calmDown = Runnable {
+         calm = true
++        Trace.log("may say something new")
+         update()
+     }
+ 
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+index 7729f00..710fd65 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerPanel.kt
+@@ -46,7 +46,10 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private
+     }
+     private val instructions = label(R.string.tg_block_instructions, 17f, GrassPalette.Fog, 10)
+ 
+-    private val showMeadow = Runnable { meadow.visibility = VISIBLE }
++    private val showMeadow = Runnable {
++        meadow.visibility = VISIBLE
++        Trace.log("picture comes")
++    }
+     /**
+      * Drawing the picture for the first time can take a slow phone half a second, and the next cover needs the same
+      * thread. So the picture leaves its place empty until the thread has had nothing to do for a while. Android calls
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+index 6359438..420604c 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+@@ -84,6 +84,8 @@ class BlockerService : Service() {
+ 
+     override fun onCreate() {
+         super.onCreate()
++        Trace.first("blocker-service")
++        Trace.watchMain()
+         AppLogger.init(this)
+         mutableIdle.value = false
+         mutableRunning.value = true
+@@ -476,7 +478,9 @@ class BlockerService : Service() {
+         if (!ForegroundDetectorService.isRunning) return null
+         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
+         val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
++        val asked = android.os.SystemClock.elapsedRealtime()
+         return withContext(Dispatchers.Main) {
++            Trace.log("main free after=${android.os.SystemClock.elapsedRealtime() - asked} usage=$inFront")
+             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
+             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
+                 !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
+@@ -495,6 +499,7 @@ class BlockerService : Service() {
+     private suspend fun checkUsage(modes: Set<String>, rule: BlockDecider.Rule): Found? {
+         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
+         val inFront = foregroundAppDetector.visible(packages.launchers)
++        Trace.changed("no window list, usage=$inFront accessibility=${ForegroundDetectorService.isRunning}")
+         if (inFront.isEmpty()) return null
+         val visiting = visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
+         val blocked = inFront.filter { it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential) }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+index 633fe48..8be6302 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+@@ -57,18 +57,32 @@ internal class CardCovers(private val service: AccessibilityService) {
+             if (now - card.since < SETTLE_MS) service.attachAccessibilityOverlayToWindow(window, card.surface)
+         }
+         // Only after the colour, because building a view takes longer.
+-        new.forEach { window -> cards.getValue(window).apply { touch = takeTouches(surface) } }
++        new.forEach { window -> cards.getValue(window).apply {
++            Trace.log("inside asked window=$window")
++            watch(window, surface)
++            val began = SystemClock.elapsedRealtime()
++            touch = takeTouches(surface, window)
++            Trace.log("inside touch-view window=$window took=${SystemClock.elapsedRealtime() - began} built=${touch != null}")
++        } }
+         val (kept, done) = (cards.keys - blocked).partition(keep)
+         // Android does not tell when a window is gone for good, so the oldest go.
+         (done + kept.dropLast(MAX)).forEach(::remove)
+     }
+ 
++    /** By window, the id of the view that takes its touches. */
++    fun trace() = cards.mapValues { it.value.touch?.view?.createAccessibilityNodeInfo()?.windowId }
++
++    /** Says when Android really shows the colour, and when no longer. It only checks when it draws the next picture. */
++    private fun watch(window: Int, surface: SurfaceControl) = SurfaceControl.Transaction().setTrustedPresentationCallback(
++        surface, SurfaceControl.TrustedPresentationThresholds(.5f, .001f, 1), { it.run() }
++    ) { Trace.log("inside in-picture=$it window=$window") }.apply()
++
+     /** As large as the colour below it, because it is scaled with it. */
+-    private fun takeTouches(surface: SurfaceControl): SurfaceControlViewHost? = try {
++    private fun takeTouches(surface: SurfaceControl, window: Int): SurfaceControlViewHost? = try {
+         val display = service.getSystemService(DisplayManager::class.java).getDisplay(ScreenWindow.MAIN_DISPLAY)
+         // Without some token Android refuses the touches. Nobody has to know it.
+         SurfaceControlViewHost(service, display, Binder()).apply {
+-            setView(TouchView(service), SIDE, SIDE)
++            setView(TouchView(service, window), SIDE, SIDE)
+             val view = requireNotNull(surfacePackage)
+             SurfaceControl.Transaction().setLayer(view.surfaceControl, 1).setVisibility(view.surfaceControl, true)
+                 .reparent(view.surfaceControl, surface).apply()
+@@ -76,10 +90,11 @@ internal class CardCovers(private val service: AccessibilityService) {
+         }
+     } catch (e: RuntimeException) {
+         AppLogger.log("SERVICE", "Touches refused: ${e.javaClass.simpleName}")
++        Trace.log("inside touches refused: $e")
+         null
+     }
+ 
+-    private class TouchView(service: AccessibilityService) : View(service) {
++    private class TouchView(service: AccessibilityService, private val window: Int) : View(service) {
+         init {
+             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+         }
+@@ -98,7 +113,9 @@ internal class CardCovers(private val service: AccessibilityService) {
+         }
+ 
+         @Suppress("ClickableViewAccessibility") // Touches end here. There is nothing to press.
+-        override fun onTouchEvent(event: MotionEvent) = true
++        override fun onTouchEvent(event: MotionEvent) = true.also {
++            Trace.log("inside touched window=$window action=${event.actionMasked} late=${SystemClock.uptimeMillis() - event.eventTime}")
++        }
+     }
+ 
+     private fun surface() = colour?.let { colour ->
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
+index 26eabdc..501f5e2 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
+@@ -91,6 +91,7 @@ class ForegroundAppDetector(private val context: Context) {
+                 }
+                 if (event.timeStamp > newestEvent) {
+                     newestEvent = event.timeStamp
++                    Trace.log("usage event type=${event.eventType} app=$app dated-ahead=${event.timeStamp - now}")
+                     changedAt = minOf(now, event.timeStamp)
+                     mostRecent = null
+                 }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
+index 685cd0d..df0d201 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
+@@ -33,6 +33,9 @@ class ForegroundDetectorService : AccessibilityService() {
+ 
+     override fun onServiceConnected() {
+         super.onServiceConnected()
++        // 1 means Android lets us read the window list. Up to Android 10 it goes by the version before an update.
++        Trace.log("connected may-read-windows=${serviceInfo.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT}")
++        Trace.watchMain()
+         AppLogger.init(this)
+         enforcer = WindowEnforcer(
+             this,
+@@ -77,7 +80,7 @@ class ForegroundDetectorService : AccessibilityService() {
+                 notificationTimeout = 0
+                 if (browserInView) {
+                     // The event a browser sends when its address changes. Every other app sends it too.
+-                    eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
++                    eventTypes = eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SELECTED
+                     flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                 }
+             } else {
+@@ -87,10 +90,16 @@ class ForegroundDetectorService : AccessibilityService() {
+     }
+ 
+     override fun onAccessibilityEvent(event: AccessibilityEvent) {
++        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED) return Trace.loading(event)
+         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
++            Trace.log("content event window=${event.windowId} class=${event.className} types=${event.contentChangeTypes} late=${SystemClock.uptimeMillis() - event.eventTime}")
+             enforcer?.contentChanged(event.windowId)
+             return
+         }
++        if (Trace.woken == 0L) Trace.woken = SystemClock.elapsedRealtime()
++        Trace.log("event ${AccessibilityEvent.eventTypeToString(event.eventType)} window=${event.windowId} " +
++            "app=${event.packageName} class=${event.className} late=${SystemClock.uptimeMillis() - event.eventTime}" +
++            if (android.os.Build.VERSION.SDK_INT >= 28) " changes=${event.windowChanges}" else "")
+         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+             event.packageName?.let {
+                 enforcer?.observed(event.windowId, it.toString(), event.className?.toString(), event.eventTime)
+@@ -199,7 +208,7 @@ class ForegroundDetectorService : AccessibilityService() {
+          */
+         fun goHome(): Boolean {
+             return try {
+-                instance?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false
++                (instance?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false).also { Trace.log("home=$it") }
+             } catch (e: Exception) {
+                 android.util.Log.e("FG_DETECTOR", "goHome failed: ${e.message}")
+                 false
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
+new file mode 100644
+index 0000000..7738283
+--- /dev/null
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
+@@ -0,0 +1,120 @@
++package com.andebugulin.nfcguard.service
++
++import android.os.Looper
++import android.os.Process
++import android.os.SystemClock
++import android.util.Log
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import kotlin.concurrent.thread
++
++/** For the emulator rig only. Never merge this: it logs app names. */
++internal object Trace {
++    private val last = HashMap<String, Pair<String, Long>>()
++    var woken = 0L
++
++    /** The message the main thread is on, and since when. */
++    @Volatile private var running: Pair<Long, String>? = null
++
++    fun log(what: String) {
++        Log.i("TGEscape", "trace ${SystemClock.elapsedRealtime()} $what")
++    }
++
++    private val firsts = HashSet<String>()
++
++    /** What happens once per process, and how long after its start. */
++    @Synchronized fun first(what: String, more: String = "") {
++        if (firsts.add(what)) log("first $what since-process-start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} $more")
++    }
++
++    /** Each kind of line, told by its first word. Again after a second, because the rig empties the log before each try. */
++    @Synchronized fun changed(what: String) {
++        val kind = what.substringBefore(' ')
++        val now = SystemClock.elapsedRealtime()
++        if (last[kind]?.let { (before, at) -> before == what && now - at <= 1_000 } == true) return
++        log(what)
++        last[kind] = what to now
++    }
++
++    /** Logs each main-thread message over 30 ms, and what it was doing every 25 ms from then on. */
++    fun watchMain() {
++        if (running != null) return
++        val main = Looper.getMainLooper()
++        running = SystemClock.elapsedRealtime() to "start"
++        main.setMessageLogging { line ->
++            val now = SystemClock.elapsedRealtime()
++            if (line.startsWith(">")) {
++                running = now to line.removePrefix(">>>>> Dispatching to ")
++            } else {
++                running?.let { (since, what) -> if (now - since > SLOW_MS) log("main busy=${now - since} $what") }
++                running = null
++            }
++        }
++        thread(isDaemon = true, name = "trace") {
++            while (true) {
++                Thread.sleep(25)
++                val (since, _) = running ?: continue
++                val busy = SystemClock.elapsedRealtime() - since
++                if (busy <= SLOW_MS) continue
++                val stack = main.thread.stackTrace
++                // Where it is now, and the calls of our own that led there.
++                val ours = stack.filter { it.className.startsWith("com.andebugulin") }.take(3)
++                log("main at=$busy " + (stack.take(3) + ours).distinct().joinToString(" < ") {
++                    "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
++                })
++            }
++        }
++    }
++
++    /** The parts of Chrome's address bar that could tell, by view id. */
++    private val PARTS = mapOf("status" to "location_bar_status", "icon" to "location_bar_status_icon", "loading" to "toolbar_progress_bar")
++    private var watch: kotlinx.coroutines.Job? = null
++
++    /** From a new address on, looks at the address bar every 100 ms for 15 seconds. Logs each change and every full second. */
++    fun watchBar(scope: kotlinx.coroutines.CoroutineScope, window: android.view.accessibility.AccessibilityWindowInfo, browser: String, afterReading: () -> Unit) {
++        watch?.cancel()
++        watch = scope.launch {
++            val began = SystemClock.elapsedRealtime()
++            val descriptions = HashMap<String, String?>()
++            val changes = HashMap<String, Int>()
++            var logged = ""
++            var loggedAt = 0L
++            while (SystemClock.elapsedRealtime() - began < 15_000) {
++                val start = SystemClock.elapsedRealtime()
++                val state = withContext(Dispatchers.IO) {
++                    val root = window.rootOnly() ?: return@withContext "no window"
++                    PARTS.map { (name, id) ->
++                        val node = root.findAccessibilityNodeInfosByViewId("$browser:id/$id").firstOrNull()
++                        if (node != null) {
++                            val description = node.contentDescription?.toString()
++                            if (name in descriptions && descriptions[name] != description) changes.merge(name, 1, Int::plus)
++                            descriptions[name] = description
++                        }
++                        "$name=${if (node == null) "gone" else "there"} changed=${changes[name] ?: 0}"
++                    }.joinToString(" ")
++                }
++                afterReading()
++                val now = SystemClock.elapsedRealtime()
++                if (state != logged || now - loggedAt >= 1_000) {
++                    log("bar since-new-address=${start - began} took=${now - start} $state")
++                    logged = state
++                    loggedAt = now
++                }
++                delay(100)
++            }
++        }
++    }
++
++    private var progress = -1
++
++    /** Chrome's loading bar reports each step. Logs that it moved, not how far it is. */
++    fun loading(event: android.view.accessibility.AccessibilityEvent) {
++        if (event.className != "android.widget.ProgressBar") return
++        log("loading bar window=${event.windowId} ${if (event.currentItemIndex == progress) "same" else if (event.currentItemIndex < progress) "changed, started again" else "changed"}")
++        progress = event.currentItemIndex
++    }
++
++    private const val SLOW_MS = 30
++}
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
+index 474ef62..fb677fc 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WebPages.kt
+@@ -79,7 +79,7 @@ internal class WebPages(
+                 if (window.kind != ScreenWindow.Kind.APP || app == null || BlockDecider.blocks(rule, app, exempt) ||
+                     !AddressBar.isBrowser(context, app)) continue
+                 inView += window.id
+-                pages.getOrPut(window.id) { Page(app, info) }.window = info
++                pages.getOrPut(window.id) { Page(app, info).also { Trace.log("browser listed window=${window.id}") } }.window = info
+             }
+         }
+         pages.keys.retainAll(inView)
+@@ -118,6 +118,7 @@ internal class WebPages(
+         page.stale = true
+         if (page.reading) return
+         page.reading = true
++        var asked = SystemClock.elapsedRealtime()
+         scope.launch {
+             while (page.stale && pages[id] === page) {
+                 delay(page.readAt + READ_GAP_MS - SystemClock.elapsedRealtime())
+@@ -125,6 +126,11 @@ internal class WebPages(
+                 page.readAt = SystemClock.elapsedRealtime()
+                 val window = page.window
+                 val reading = withContext(Dispatchers.IO) { readAddress(window, page.browser) }
++                Trace.log("address window=$id waited=${page.readAt - asked} took=${SystemClock.elapsedRealtime() - page.readAt} " +
++                    "${if (reading == null) "none" else if (reading.editing) "typing" else if (reading.host == null) "no site" else if (reading.host == page.host) "same" else "new"} " +
++                    "bar=${reading?.bar?.run { "$top-$bottom of ${width}x$height" }} last-bar=${page.bar.run { "$top-$bottom of ${width}x$height" }}")
++                asked = SystemClock.elapsedRealtime()
++                if (reading != null && !reading.editing && page.host != null && reading.host != page.host) Trace.watchBar(scope, window, page.browser, afterReading)
+                 afterReading()
+                 // Without an address on the screen, or while one is typed, the page is still the last one.
+                 if (reading == null) continue
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index 44d4b19..762fdd4 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -210,6 +210,7 @@ internal class WindowEnforcer(
+             val known = playing ?: return
+             val now = SystemClock.elapsedRealtime()
+             playing = configs.associateWith { known[it] ?: now }
++            Trace.log("players ${playing?.map { (player, since) -> "${player.hashCode()}/${player.audioAttributes.usage} since=$since" }} own-from=$ownSoundFrom")
+             val check = now + SOUND_START_MS
+             quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
+                 it.again = check
+@@ -255,6 +256,7 @@ internal class WindowEnforcer(
+         val age = SystemClock.uptimeMillis() - at
+         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
+         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
++            Trace.log("phone app opens window=$window app=$app age=$age")
+             val now = SystemClock.elapsedRealtime()
+             moves.opens(now)
+             // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
+@@ -288,6 +290,7 @@ internal class WindowEnforcer(
+ 
+     /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
+     fun callStarts() {
++        Trace.log("ringing")
+         val now = SystemClock.elapsedRealtime()
+         if (call.let { it == null || it.until <= now }) {
+             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
+@@ -315,17 +318,24 @@ internal class WindowEnforcer(
+         visiting: (inView: Set<String>?) -> String?,
+         reason: (app: String) -> BlockReason?
+     ): Look? {
++        val began = SystemClock.elapsedRealtime()
++        val woken = Trace.woken.also { Trace.woken = 0L }
+         // Android may have a newer list than the one it has told us about.
+         if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
+         val own = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.ownWindows.orEmpty() else emptySet()
+-        val shown = read().filter { it.id !in own }
++        val all = read()
++        val shown = all.filter { it.id !in own }
++        val listedAt = SystemClock.elapsedRealtime()
+         val known = lastList.mapTo(HashSet()) { it.id }
+         lastList = shown
+         dialers = phone.dialers
+         if (shown.isEmpty()) {
++            Trace.first("empty-list")
++            Trace.changed("look empty")
+             clear(forgetHome = false)
+             return null
+         }
++        Trace.first("list", "took=${listedAt - began}")
+         val now = SystemClock.elapsedRealtime()
+         val screen = screen()
+         val exempt = phone.launchers + phone.essential
+@@ -468,7 +478,30 @@ internal class WindowEnforcer(
+             else plan.covers).fromOutside()
+         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
+             sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
++        val planned = SystemClock.elapsedRealtime()
+         val complete = cover() || callFirst
++        Trace.log("look event-to-look=${if (woken == 0L) -1 else began - woken} list=${listedAt - began} " +
++            "plan=${planned - listedAt} show=${SystemClock.elapsedRealtime() - planned}")
++        moves.untilOver(now).takeIf { it > 0 }?.let { Trace.log("says nothing new for=$it") }
++        Trace.changed("windows " + listed.zip(seen).joinToString("; ") { (raw, window) ->
++            "${raw.id} type=${raw.type} layer=${raw.layer} app=${window.app} focus=${raw.isFocused} " +
++                "active=${raw.isActive} pip=${window.pip} " +
++                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "display=${raw.displayId} " else "") +
++                (if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) "listed-at=" +
++                    raw.area().joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" } + " " else "") +
++                window.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
++        } + " plan covers=" + next.joinToString { cover ->
++            "${cover.window}:${cover.app}:leaving=${cover.leaving}:" +
++                cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" } + ":under-divider=" +
++                cover.underDivider.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
++        } + " below=${below.map { it.id }} below-system=" + belowSystem.joinToString { cover ->
++            "${cover.window}:${cover.app}:" + cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
++        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
++            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left call=${service.isCallOn()} " +
++            "screen=${screen.right}x${screen.bottom} visit=$visit sites=" + sites.map { (id, site) ->
++                "$id:${site.app}:bar=${site.bar.top}-${site.bar.bottom} of ${site.bar.width}x${site.bar.height}"
++            })
++        Trace.changed("rule $rule $phone")
+         if (next.isNotEmpty()) warm = true
+         // Not in this look: whoever started focus waits for it.
+         if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
+@@ -484,6 +517,11 @@ internal class WindowEnforcer(
+                     owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
+             }
+         )
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.trace()?.takeIf { it.isNotEmpty() }?.let { inside ->
++            Trace.changed("inside-cards " + inside.entries.joinToString { (window, touch) ->
++                "$window:listed=${all.any { it.id == window }}:touch-window=$touch:type=${all.find { it.id == touch }?.type}"
++            })
++        }
+         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still
+         // in its last place, an allowed app can have come since. So usage events have to name it first.
+         val covered = complete && plan.home?.let { home ->
+@@ -493,6 +531,8 @@ internal class WindowEnforcer(
+         val untilQuiet = untilQuiet(plan.home?.app, seen, now)
+         // With the focus elsewhere, HOME has done its work, whatever the list says.
+         val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
++        if (plan.home != null) Trace.changed("home? covered=$covered quiet=${untilQuiet == 0L} in-front=$inFront call=${service.isCallOn()} " +
++            "music=${service.getSystemService(AudioManager::class.java).isMusicActive} new-sound=${newSound()} tries=${home.tries}")
+         val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
+             leaving = it.window
+             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
+@@ -577,7 +617,11 @@ internal class WindowEnforcer(
+     }
+ 
+     /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
+-    private fun newSound() = newPlayers().isNotEmpty() && service.getSystemService(AudioManager::class.java).isMusicActive
++    private fun newSound() = (newPlayers().isNotEmpty() && service.getSystemService(AudioManager::class.java).isMusicActive).also {
++        Trace.log("new sound? $it media-started-since-own-from=${newPlayers().isNotEmpty()} music-active=" +
++            "${service.getSystemService(AudioManager::class.java).isMusicActive} own-from=$ownSoundFrom players=" +
++            playing?.map { (player, since) -> "${player.hashCode()}/${player.audioAttributes.usage} since=$since" })
++    }
+ 
+     /** Since when each of them plays. */
+     private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
+@@ -591,10 +635,14 @@ internal class WindowEnforcer(
+             playing = activePlaybackConfigurations.associateWith { 0L }
+         }
+         if (nothingBlocked) {
++            if (clearSince == null) Trace.log("nothing blocked from now")
+             clearSince = clearSince ?: now
+             return
+         }
+-        if (clearSince?.let { now - it >= SOUND_LAG_MS } == true) ownSoundFrom = now - SOUND_LAG_MS
++        if (clearSince?.let { now - it >= SOUND_LAG_MS } == true) {
++            ownSoundFrom = now - SOUND_LAG_MS
++            Trace.log("blocked app in view, own-from=$ownSoundFrom clear-since=$clearSince players=${playing?.map { (player, since) -> "${player.hashCode()}/${player.audioAttributes.usage} since=$since" }}")
++        }
+         clearSince = null
+     }
+ 
+@@ -621,6 +669,7 @@ internal class WindowEnforcer(
+     /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
+     private fun warmUp() {
+         val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
++        if (!warm) Trace.log("warm-up due, call-opening=$opening call-on=${service.isCallOn()} own-screen-in-front=${isOwnScreenInFront()}")
+         if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
+         warm = true
+         covers.warmUp()
+@@ -743,9 +792,11 @@ internal class WindowEnforcer(
+             owner.askedAt = now
+             owner.tries++
+             val window = listed.first { it.id == id }
++            Trace.log("asks for name window=$id try=${owner.tries}")
+             scope.launch {
+                 val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
+                 owner.asking = false
++                Trace.log("name window=$id app=$app try=${owner.tries}")
+                 stopNodeEvents()
+                 if (app != null) owners[id] = app
+                 if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
+@@ -760,7 +811,10 @@ internal class WindowEnforcer(
+         closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
+         AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
+         scope.launch {
+-            withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
++            Trace.log("dismiss window=${window.id} try=${closing[window.id]?.tries} stuck=$stuck home-tries=${home.tries} " +
++                "leaving=$leaving closing=${closing.mapValues { it.value.tries }}")
++            val done = withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
++            Trace.log("dismissed window=${window.id} result=$done")
+             stopNodeEvents()
+         }
+     }
+@@ -822,5 +876,5 @@ internal class WindowEnforcer(
+ }
+ 
+ /** The top of a window's content, without the rest of it that Android would otherwise send along. */
+-private fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
++internal fun AccessibilityWindowInfo.rootOnly(): AccessibilityNodeInfo? =
+     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) getRoot(0) else root

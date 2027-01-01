@@ -41,6 +41,8 @@ jobs:
           ./gradlew --init-script "$PWD/.github/android-ci.init.gradle.kts" \
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
+      - name: Build what people get
+        run: bash escape/release.sh c5 inside
       - name: Order the timing jobs
         id: order
         run: |
@@ -59,17 +61,27 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # A small run for recordings and quick answers, all with a trace. The full plan is in f0215cc.
+          # A small run for recordings and quick answers. The full plan is in f0215cc.
           everywhere, newest = ["26", "29", "31", "34", "36", "37.0"], ["trace-c5-release"]
+          # The trial draws its cover inside the app's own window on Android 14 and newer. Both builds without a trace, as that
+          # slows the app down, and the trial once more with one to see why.
+          newer, trial = ["34", "36", "37.0"], ["inside-release", "c5-release"]
+          add(trial, ["split reopen hang shade pip_before_focus"], newer, 5)
+          add(trial, ["call", "pip_on_leaving"], newer, 10)
+          add(trial, ["dialer_after_block"], newer, 40)
+          add(trial, ["recents_live"], newer, 8)
+          add(["trace-inside-release"], ["split reopen hang shade pip_before_focus call pip_on_leaving dialer_after_block "
+                                         "recents_live"], newer, 1)
+          add(trial, ["call"], newer, 10, "-2")
           # Our cover came over a call late after Answer in 2 of 20 tries on 34, so it takes many to have that here.
           for copy in "-1", "-2", "-3":
               add(newest, ["call"], ["34"], 10, copy)
-          # To replay every route against another build: one recording with focus off and one on.
-          add(newest, ["every_2", "every_1"], everywhere, 1)
           # On 31 a touch on the notification in the shade did nothing, and the black dialer couldn't be told from the home
           # screen. With focus off as well.
-          jobs += [{"api": "31", "build": "trace-c5-release", "group": group, "copy": "", "repeats": repeats}
-                   for group, repeats in (("shade", 3), ("emergency_after_block", 12))]
+          add(newest, ["shade"], ["31"])
+          add(newest, ["emergency_after_block"], ["31"], 12)
+          # To replay every route against another build: one recording with focus off and one on.
+          add(newest, ["every_2", "every_1"], everywhere, 1)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -94,7 +106,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       # An update needs the same key, so the traces get an old build of their own to start from.
-      - run: bash escape/release.sh old trace-c5 && mv apks/old-release.apk apks/trace-old-release.apk
+      - run: bash escape/release.sh old trace-c5 trace-inside && mv apks/old-release.apk apks/trace-old-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
@@ -166,3 +178,19 @@ jobs:
           name: ${{ startsWith(matrix.build, 'trace') && 'trace' || 'results' }}-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}${{ matrix.copy }}
           path: results
           retention-days: 14
+
+  summary:
+    name: Table
+    needs: time
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - run: python3 -B escape/summary.py results | tee -a "$GITHUB_STEP_SUMMARY"

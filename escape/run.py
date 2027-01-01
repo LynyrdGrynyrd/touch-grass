@@ -265,6 +265,12 @@ class Device:
                       if float(at) * 1000 - booted >= since - CLOCK_MS), None)
         return first and first == self.sh("ps -o UID -p $(pidof com.android.systemui)").split()[-1]
 
+    def notices(self):
+        """When Touch Grass changed its notification, in time since boot. It does so when focus starts."""
+        said = self.sh(f"logcat -d -b events -v epoch | grep -F notification_enqueue | grep -F {TG}", check=False)
+        booted = self.booted()
+        return [round(float(at) * 1000 - booted) for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M)]
+
     def homes_during(self, timeline):
         """How often anything asked for the home screen in the timed part, or None where Android doesn't log it."""
         return sum(timeline.start <= at <= timeline.end for at in self.homes()) if self.notes_home else None
@@ -961,6 +967,45 @@ def busy_blocked(rig, name):
     busy = max((timeline.busy(at) for at in timeline.events(BLOCKED, "resume")[:1]), default=0)
     timeline.under, timeline.happened = {"busy_ms": busy}, busy > 0
     return timeline
+
+
+def dark_behind_shade(rig, name):
+    """Someone turns the dark theme on in the shade, which makes Android build the blocked app's screen anew behind it."""
+    device = rig.device
+    night = re.search(r"Night mode: (\w+)", device.sh("cmd uimode night", check=False))
+    if not night:
+        raise NotOffered("This version of Android has no command for the dark theme.")
+    other = "no" if night[1] == "yes" else "yes"
+    try:
+        return device.probe(name, 16_000, [
+            "taps off", "wait 500", "mark", OPEN, "wait 3000", "sh cmd statusbar expand-settings", "wait 1500",
+            f"sh cmd uimode night {other}", "wait 3000", "sh cmd statusbar collapse", "wait 500", "taps on"])
+    finally:
+        device.sh(f"cmd uimode night {night[1]}")
+
+
+def turned(opening):
+    def play(rig, name):
+        """The phone is turned on its side and back with the blocked app open."""
+        device, turn = rig.device, "sh settings put system user_rotation "
+        device.sh("settings put system accelerometer_rotation 0")
+        try:
+            # These places are on the screen and in the blocked app either way.
+            return device.probe(name, 16_000, [
+                "taps off", "wait 500", "mark", *opening(device), "wait 2500", "taps on", "wait 1000", turn + "1", "wait 4000",
+                turn + "0"], taps="20,15|12,25")
+        finally:
+            device.sh("settings put system user_rotation 0")
+    return play
+
+
+def killed_then_over(rig, name):
+    """Android ends Touch Grass's process while it covers the blocked app, and then the session ends."""
+    device, left = rig.device, 60_000
+    up, now = device.clocks()
+    begin(rig, "timed", now, left)
+    return until_end(rig, name, up + left, [
+        "wait 500", "mark", OPEN, "wait 3000", f"sh su 0 kill -9 {device.sh(f'pidof {TG}').strip()}", "loop", *opens(2)])
 
 
 def busy_allowed(rig, name):
@@ -1697,6 +1742,77 @@ def website_stalled(rig, name):
     return timeline
 
 
+def website_hidden_bar(host, app, *ways):
+    def play(rig, name):
+        """Focus starts while Chrome shows a long page whose address bar has scrolled away: after a tap, for which Touch
+        Grass opens and Chrome comes back, by a schedule, or at the end of a break."""
+        device, way = rig.device, ways[(rig.turn - 1) % len(ways)]
+        if not device.sites:
+            open_chrome(device)
+        width, height = device.size()
+        scrolled = [f"sh am start -a android.intent.action.VIEW -d https://{host}/long {CHROME}", "wait 6000",
+                    f"sh input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 3 // 10} 300", "wait 1500"]
+        if way == "tap":
+            device.sites.log()
+            play_steps(device, scrolled)
+            before = [event for _, event, _ in device.sites.lines]
+            rig.app.load(session(rig.allow, active=rig.focused))
+            timeline = browse(device, name, 14_000, [
+                "taps off", "wait 500", "mark", f"sh am start -a android.intent.action.MAIN {CHROME}", "wait 500", "taps on"])
+        else:
+            # Schedules start on the minute.
+            starts = (int(time.time()) // 60 + 1) * 60_000
+            device.set_clock(starts - 45_000)
+            up, wall = device.clocks()
+            rig.app.load(session(rig.allow, active=False, **(starting(way, starts) if rig.focused else {})))
+            left = up + starts - wall - device.clocks()[0]
+            if left < 15_000:
+                raise RigError(f"Only {left} ms were left to open the page before focus started")
+            timeline = browse(device, name, left + 12_000, ["taps off", "wait 500", *scrolled, "taps on"])
+            timeline.start, before = up + starts - wall, []
+        bar = [event for event in before if event in ("high", "low")] + [
+            event for at, event in sorted((at, event) for of, event, at in timeline.log if of == app)
+            if event in ("high", "low") and (way == "tap" or at < timeline.start)]
+        if not bar or way != "tap" and bar[-1] == "low":
+            raise RigError("The address bar didn't scroll away")
+        if bar[-1] == "low" and not rig.focused:
+            raise NotOffered("Chrome shows its address bar again by itself once it comes back.")
+        timeline.happened = True
+        timeline.under = {"way": way, "began_ms": next((at - timeline.start for at in device.notices() if at >= timeline.start), None)}
+        if app == ALLOWED:
+            since, touches = timeline.step("taps on"), timeline.events(ALLOWED, "touch")
+            timeline.under["reached"] = {
+                "opened": bool(touches), "stayed": timeline.end - max(touches, default=0) < 1_500, "touched": bool(touches),
+                "under_cover_ms": timeline.covered(WHOLE, max(since, timeline.start), timeline.end, 10)}
+        return timeline
+    return play
+
+
+def starting(way, at):
+    """The saved state of a session that starts at this time."""
+    if way == "break":
+        return {"timedModeReactivations": {"study": at}}
+    start, end = (time.gmtime(at / 1000 + more) for more in (0, 3_600))
+    return {"schedules": [{"id": "work", "name": "Work", "linkedModeIds": ["study"], "hasEndTime": True, "timeSlot": {"dayTimes": [
+        {"day": start.tm_wday + 1, "startHour": start.tm_hour, "startMinute": start.tm_min,
+         "endHour": end.tm_hour, "endMinute": end.tm_min}]}}]}
+
+
+def website_swipe_back(ms):
+    def play(rig, name):
+        """From an allowed site back to the blocked one with the gesture from the edge, in so many ms."""
+        device = rig.device
+        width, height = device.size()
+        before = navigation(device, "swipe")
+        try:
+            return browse(device, name, 28_000 + ms, [
+                "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{ALLOWED_HOST}/"), ENTER, "wait 3000", "mark",
+                f"sh input swipe 2 {height // 2} {width * 6 // 10} {height // 2} {ms}", "wait 500", "taps on"])
+        finally:
+            navigation(device, before)
+    return play
+
+
 OPEN_SITE = f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}"
 ENTER = "sh input keyevent ENTER"
 
@@ -1988,6 +2104,7 @@ LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, 
 UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
 BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main thread was still busy when the blocked "
         "app came to the front, by how long it took to answer a question from outside.")
+HIDDEN_BAR = "Focus starts with Chrome's address bar scrolled away. Timed from the planned start, or from when Chrome comes back."
 PIP = "Picture-in-picture takes no touches, so use means that it plays on screen."
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. Then the place of the app is touched for 4 s, which "
@@ -2066,6 +2183,16 @@ ROUTES = {
     "website_stalled": Route(website_stalled, proof="touch", before=True,
                              note="Timed for 15 s from the moment an address was entered whose server never answers. Counts "
                                   "only if the old page stays and takes touches with focus off."),
+    **{f"website_hidden_bar_{way}": Route(website_hidden_bar(BLOCKED_HOST, BLOCKED, way), proof="touch", before=True,
+                                          own_state=True, note=HIDDEN_BAR) for way in ("tap", "schedule", "break")},
+    "website_hidden_bar_allowed": Route(website_hidden_bar(ALLOWED_HOST, ALLOWED, "schedule", "break", "tap"), reach=True,
+                                        own_state=True, note=HIDDEN_BAR + " The site is allowed and has to stay."),
+    "website_swipe_back": Route(website_swipe_back(300), note="From an allowed site, with Android's gesture."),
+    "website_swipe_back_slow": Route(website_swipe_back(3_000), note="The same gesture drawn over 3 s."),
+    "dark_behind_shade": Route(dark_behind_shade),
+    "turned": Route(turned(lambda device: [OPEN])),
+    "turned_split": Route(turned(lambda device: halves(device, True)[0]), allowed=100),
+    "killed_then_over": Route(killed_then_over, own_state=True, ends=True, steady=False, note=CLOCK),
     "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
     "clock_schedule": Route(clock("schedule"), own_state=True, ends=True, note=CLOCK),
     "restart": Route(restart, own_state=True, ends=True,
@@ -2113,6 +2240,11 @@ GROUPS = {
     "sound": ["silent", "sound", "sound_later", "sound_over_music", "music", "playing_before_focus"],
     "website": ["website"],
     "website_stalled": ["website_stalled"],
+    "website_hidden_bar": ["website_hidden_bar_tap", "website_hidden_bar_schedule", "website_hidden_bar_break",
+                           "website_hidden_bar_allowed"],
+    "website_swipe_back": ["website_swipe_back", "website_swipe_back_slow"],
+    "turned": ["dark_behind_shade", "turned", "turned_split"],
+    "killed_then_over": ["killed_then_over"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],

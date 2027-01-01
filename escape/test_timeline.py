@@ -10,9 +10,10 @@ from unittest.mock import patch
 
 import cost
 from faults import faults, stops
-from run import (BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
-                 changed, film, may_read_windows, phone, reachable, telling, telltale, typed, typing, unasked, verdict)
-from sites import Sites
+from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
+                 changed, film, may_read_windows, phone, reachable, starting, telling, telltale, typed, typing, unasked,
+                 verdict, website_hidden_bar)
+from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
 
@@ -643,6 +644,35 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home), {"hidden_ms": 0, "taken": True, "app_below": True})
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
+
+    def test_a_page_whose_address_bar_scrolls_away_is_longer_than_the_screen(self):
+        self.assertIn('style="margin:0;height:500vh"', LONG_PAGE)
+        self.assertEqual((LONG_PAGE.count("<script>"), LONG_PAGE.count("</script>")), (1, 1))
+
+    def test_a_schedule_starts_at_its_minute_and_lasts_an_hour(self):
+        # Friday, 1 January 2027, 23:59 UTC.
+        slot = starting("schedule", 1_798_847_940_000)["schedules"][0]["timeSlot"]["dayTimes"]
+        self.assertEqual(slot, [{"day": 5, "startHour": 23, "startMinute": 59, "endHour": 0, "endMinute": 59}])
+
+    def test_focus_that_starts_over_a_scrolled_page_is_timed_from_its_start(self):
+        """The page opens at 30 s, its address bar goes at 37 s, and focus starts at 60 s."""
+        def play(*events, focused=True, app=BLOCKED, way="schedule"):
+            def probe(name, ms, script):
+                steps = "\n".join(f"X {55_000 if step == 'taps on' else 0} {step}" for step in script)
+                return Timeline(f"{steps}\nM 60300,{'f' * 288},{'0' * 288}\nF 72000,72000,1,0,0,0,0,0",
+                                "\n".join(f"{app} {event} {at}" for event, at in events))
+            device = SimpleNamespace(sites=SimpleNamespace(log=lambda: "", lines=[], offset=0), clocks=lambda: (10_000, 970_000),
+                                     size=lambda: (100, 200), set_clock=lambda wall: None, notices=lambda: [20_000, 60_200], probe=probe)
+            rig = SimpleNamespace(device=device, app=SimpleNamespace(load=lambda state: None), allow=False, focused=focused, turn=1)
+            with patch("time.time", return_value=1_000):
+                return website_hidden_bar("host", app, way)(rig, "name")
+        timeline = play(("high", 37_000), ("low", 60_400))
+        self.assertEqual((timeline.start, timeline.under), (60_000, {"way": "schedule", "began_ms": 200}))
+        for events in (), (("high", 60_500),), (("high", 37_000), ("low", 59_000)):
+            with self.assertRaisesRegex(RigError, "didn't scroll away"):
+                play(*events)
+        allowed = play(("high", 37_000), ("touch", 61_000), ("touch", 71_000), app=ALLOWED).under["reached"]
+        self.assertEqual(allowed, {"opened": True, "stayed": True, "touched": True, "under_cover_ms": 11_700})
 
     def test_an_address_is_typed_in_short_pieces(self):
         pieces = [step.removeprefix("sh input text ") for step in typing("https://www.example.com/1234567890") if "text" in step]

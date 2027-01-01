@@ -24,6 +24,14 @@ addEventListener("touchstart", () => tell("touch"));
 addEventListener("visibilitychange", () => tell(document.hidden ? "stop" : "resume"));
 tell("resume");
 </script>""" % BLOCKED_HOST
+# Long enough to scroll Chrome's address bar away, which makes the page's window higher.
+LONG_PAGE = PAGE.replace("100vh;touch-action:none", "500vh").replace("</script>", """
+let least = innerHeight, high = false;
+setInterval(() => {
+  least = Math.min(least, innerHeight);
+  if (high !== innerHeight > least + 20) tell((high = !high) ? "high" : "low");
+}, 50);
+</script>""")
 
 
 class Sites:
@@ -47,7 +55,8 @@ class Sites:
                     log.append(("stalled", self.path[1:], time.monotonic()))
                     time.sleep(120)  # Longer than any try. Then the connection closes without an answer.
                     return
-                self.answer(200, PAGE.encode()) if self.path == "/" else self.answer(404)
+                page = {"/": PAGE, "/long": LONG_PAGE}.get(self.path)
+                self.answer(200, page.encode()) if page else self.answer(404)
 
             def do_POST(self):
                 log.append((apps[self.headers["Host"].split(":")[0]], self.path[1:], time.monotonic()))

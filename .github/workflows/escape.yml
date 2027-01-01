@@ -75,6 +75,8 @@ jobs:
           # Touch Grass started gets no cover.
           add(["trace-c4-release"], ["call allowed power_menu"], ["36", "37.0"])
           add(["trace-c4-release"], ["dialogs"], ["34", "36", "37.0"])
+          # The phone app stays under the cover for as long as Android 8 takes to stop the blocked one.
+          add(["trace-c4-release"], ["dialer"], ["26"], 5)
           # An allowed app once didn't open after the blocked one had shrunk to picture-in-picture on 34.
           add(["trace-c4-release"], ["pip_on_leaving"], ["34"], 10)
           add(both, ["pip_on_leaving"], ["34", "36", "37.0"], 20)

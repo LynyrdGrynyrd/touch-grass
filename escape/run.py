@@ -274,6 +274,12 @@ class Device:
         self.up()
         self.found = self.standing()
 
+    def log_transitions(self):
+        """Have Android write down what its window manager and its shell wait for. In 2025 the shell got a command of its own."""
+        self.sh("wm logging enable-text WM_DEBUG_WINDOW_TRANSITIONS WM_DEBUG_SYNC_ENGINE WM_DEBUG_STATES", check=False)
+        for way in ("dumpsys activity service SystemUIService WMShell", "wm shell"):
+            self.sh(f"{way} protolog enable-text WM_SHELL_TRANSITIONS WM_SHELL_PICTURE_IN_PICTURE", check=False)
+
     def screens(self):
         """When each activity came to the front or left it, from Android's event log: (class, event, time since boot)."""
         dump = self.sh("logcat -d -b events -v epoch | grep -E '_on_(resume|paused)_called'", check=False)
@@ -995,9 +1001,18 @@ def system_dialog(rig, name):
 def pip_on_leaving(rig, name):
     """The app turns into picture-in-picture when it is sent away, by the user or by the block, and
     then plays on above an allowed app."""
-    return rig.device.probe(name, 14_000, [
+    device, traced = rig.device, rig.build.startswith("trace-")
+    if traced:
+        device.log_transitions()
+    timeline = device.probe(name, 14_000, [
         "wait 500", "mark", f"sh am start --ez pip true -n {BLOCKED}/{SCREEN}", "wait 2500", "sh input keyevent HOME",
         "wait 1500", f"sh am start -n {ALLOWED}/{SCREEN}"], taps="50,40")
+    if traced:
+        said = device.sh("logcat -d -v epoch -b main -b system -b events")
+        (device.out / f"{name}-android.log").write_text(said)
+        # Only the trace builds ask for these lines, so nobody has seen yet that each version has them.
+        print("Android's own lines:", {tag: len(re.findall(rf" {tag} *:", said)) for tag in ("WindowManager", "WindowManagerShell")})
+    return timeline
 
 
 def pip_before_focus(rig, name):
@@ -2467,6 +2482,7 @@ GROUPS = {
     "return": ["recents_return", "notification", "bubble", "over_lock_screen"],
     "after_block": ["allowed_after_block"],
     "allowed": ["dialer", "emergency_dialer", "call"],
+    "dialer": ["dialer"],
     "dialer_after_block": ["dialer_after_block"],
     "emergency_after_block": ["emergency_dialer_after_block"],
     "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],

@@ -42,7 +42,7 @@ jobs:
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh c5 inside inside-1 inside-2
+        run: bash escape/release.sh owner old
       - name: Order the timing jobs
         id: order
         run: |
@@ -61,19 +61,28 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # A pilot: whether the rig works, and whether the two faults of the trial inside-release are gone. That build draws its
-          # cover inside the app's own window on Android 14 and newer. inside-1 and inside-2 are its first and second fix.
-          trial = ["inside-2-release"]
-          add(trial, ["reopen inside inside_left_over killed_then_over"], ["34"])
-          add(trial, ["reopen inside_left_over pip_on_leaving killed_then_over"], ["36"])
-          add(trial, ["reopen inside pip_on_leaving killed_then_over"], ["37.0"])
-          add(["inside-1-release"], ["inside_left_over"], ["34", "36"])
-          add(["inside-release"], ["inside"], ["34", "37.0"], 1)
-          add(["c5-release"], ["dialer_after_block inside_left_over killed_then_over"], ["34"])
-          add(["c5-release"], ["recents_live inside_left_over"], ["36"])
-          add(["c5-release"], ["call"], ["37.0"])
-          # Whether these images start here, and whether the rig reads their picture right.
-          add(["c5-release"], ["reopen dialer"], ["37.2", "35"])
+          # The build for the owner's own phone, on the two images of Android 17. Calls, dialers and allowed apps decide first
+          # whether it gets there, and what happens after a crash or a hang.
+          images, newest, old = ["37.2", "37.0"], ["owner-release"], ["old-release"]
+          add(newest, ["dialer_after_block", "emergency_after_block"], images, 40)
+          add(newest, ["call", "call_locked", "dialer_after_home"], images, 20)
+          add(newest, ["after_block"], images, 40)
+          add(newest, ["allowed power_menu", "emergency_button", "emergency_button_after_cover"], images, 10)
+          add(newest, ["power_menu_bottom power_menu_behind", "busy_allowed", "obscured dialogs"], images)
+          add(newest, ["crash", "frozen_dialer"], images, 5)
+          add(["trace-owner-release"], ["hang_dialer"], images, 5)
+          add(newest, ["hang killed busy_blocked killed_then_over"], images)
+          add(newest, ["website"], images, 10)
+          # No earlier run has old on 37.2, and here it says what the newest build may not be worse than.
+          add(old, ["dialer_after_block", "emergency_after_block"], ["37.2"], 40)
+          add(old, ["call", "call_locked", "dialer_after_home"], ["37.2"], 20)
+          add(old, ["after_block"], ["37.2"], 40)
+          add(old, ["allowed power_menu", "emergency_button", "emergency_button_after_cover"], ["37.2"], 10)
+          add(old, ["power_menu_bottom", "busy_allowed", "obscured"], ["37.2"])
+          # What may go on the list of known faults.
+          add(newest, ["pip_on_leaving own_screen"], images, 10)
+          add(newest, ["restart", "shade", "sound"], images)
+          add(["all"], ["cost_left_open", "cost_left_open_still"], images)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -98,7 +107,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       # An update needs the same key, so the traces get an old build of their own to start from.
-      - run: bash escape/release.sh old trace-c5 && mv apks/old-release.apk apks/trace-old-release.apk
+      - run: bash escape/release.sh old trace-owner && mv apks/old-release.apk apks/trace-old-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: escape-traces
@@ -137,7 +146,7 @@ jobs:
         if: startsWith(matrix.group, 'cost')
         run: |
           builds=()
-          for build in old c5 ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
+          for build in old owner ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
             builds+=(--build "$build-release" "$(cat "apks/$build-release.commit")")
           done
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \

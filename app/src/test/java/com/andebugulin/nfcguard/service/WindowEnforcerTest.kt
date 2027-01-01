@@ -47,6 +47,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSystemClock
@@ -258,11 +260,12 @@ class WindowEnforcerTest {
             assertTrue(what, after(1, blocked).askUsage)
             startOver()
         }
+        fun bar(layer: Int) = openWindow(4, statusBar, AccessibilityWindowInfo.TYPE_SYSTEM, layer = layer)
         for (nothing in listOf({ opened(1, social) }, { opened(70, app.packageName) })) {
-            after(0, blocked)
-            after(900, blocked)
+            after(0, blocked, bar(layer = 1))
+            after(900, blocked, ours, bar(layer = 71))
             nothing()
-            assertTrue(after(100, blocked).askUsage)
+            assertTrue("our own windows come and go, and the others move up and down", after(100, blocked, bar(layer = 1)).askUsage)
             startOver()
         }
 
@@ -302,6 +305,7 @@ class WindowEnforcerTest {
         audio.mode = AudioManager.MODE_IN_CALL
         assertFalse(requireNotNull(look(*windows)).sentHome)
         audio.mode = AudioManager.MODE_NORMAL
+        playing()
         assertTrue("there is no time to wait", requireNotNull(look(*windows)).sentHome)
         ShadowSystemClock.advanceBy(Duration.ofMillis(999))
         look(*windows, inFront = listOf(social))
@@ -310,6 +314,28 @@ class WindowEnforcerTest {
         assertTrue(requireNotNull(look(*windows)).askUsage)
         look(*windows, inFront = listOf(social))
         assertEquals(2, homes())
+
+        startOver()
+        assertTrue(requireNotNull(look(*windows)).sentHome)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+        look(*windows, system(4, Rect(0, 0, 400, 100)))
+        look(*windows)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        look(*windows, inFront = listOf(social))
+        assertEquals("something has just been on the screen", 3, homes())
+    }
+
+    /** Every cover is refused, as when Android has just dropped the accessibility service's token. */
+    @Implements(className = "android.view.WindowManagerImpl", isInAndroidSdk = false)
+    class RefusingWindows : ShadowWindowManagerImpl() {
+        @Implementation override fun addView(view: View, params: ViewGroup.LayoutParams): Unit = throw WindowManager.BadTokenException()
+    }
+
+    @Config(shadows = [RefusingWindows::class])
+    @Test fun `where Android refuses the cover the first Home goes at once`() {
+        opened(1, social)
+        val look = requireNotNull(look(openWindow(1, screen, focused = true)))
+        assertTrue(look.sentHome && look.applied)
     }
 
     @Test fun `behind a cover only an app that plays sound is sent Home`() {
@@ -321,7 +347,7 @@ class WindowEnforcerTest {
         assertTrue(seen.applied)
         repeat(20) {
             ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
-            if (requireNotNull(look(blocked)).askUsage) look(blocked, inFront = listOf(social))
+            assertFalse("there is nothing to go Home for", requireNotNull(look(blocked)).askUsage)
         }
         assertEquals(0, homes())
         assertEquals(1, covers().size)
@@ -382,13 +408,32 @@ class WindowEnforcerTest {
         enforcer.clear()
         playing(1)
         assertFalse("focus starts inside the app", quiet(blocked).sentHome)
-        enforcer.clear()
+        assertFalse("a player that has started and is silent", homeAfter {
+            playing(2)
+            shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(false)
+        })
         opened(3, "com.android.systemui")
         val shade = openWindow(3, screen, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
-        playing(1)
-        look(shade)
+        assertTrue("nobody knows what the notification shade hides", homeAfter {
+            playing(2)
+            look(shade)
+            pass(1_000)
+        })
+        assertTrue("nor what a phone app does before it is listed", homeAfter {
+            look(blocked)
+            playing(2)
+            pass(1_000)
+            opened(4, "com.android.phone")
+            look(blocked)
+            pass(1_000)
+        })
+        enforcer.clear()
         pass(1_000)
-        assertFalse("nobody knows what the notification shade hides", quiet(blocked).sentHome)
+        playing(1)
+        look(shade, locked = true)
+        pass(1_000)
+        playing(1, 2)
+        assertTrue("apps behind the lock screen have stopped", quiet(blocked).sentHome)
     }
 
     @Test fun `a call screen, a ring or the emergency dialer cancels a HOME that is waiting`() {
@@ -406,6 +451,12 @@ class WindowEnforcerTest {
             assertFalse("only a cover that is up starts the wait", requireNotNull(look(blocked)).askUsage)
             ShadowSystemClock.advanceBy(Duration.ofMillis(999))
             assertFalse(requireNotNull(look(blocked)).askUsage)
+            look(openWindow(2, screen, focused = true))
+
+            look(blocked)
+            comes()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
+            assertFalse("the main thread had no time for a look meanwhile", requireNotNull(look(blocked)).askUsage)
             look(openWindow(2, screen, focused = true))
         }
         assertEquals(0, homes())

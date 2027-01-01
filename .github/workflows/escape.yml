@@ -61,32 +61,18 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # The build for the owner's own phone, on the two images of Android 17. Calls, dialers and allowed apps decide first
-          # whether it gets there, and what happens after a crash or a hang.
+          # The build for the owner's own phone, on the two images of Android 17: what the first round left out.
           images, newest, old = ["37.2", "37.0"], ["owner-release"], ["old-release"]
-          add(newest, ["dialer_after_block", "emergency_after_block"], images, 40)
-          add(newest, ["call", "call_vibrate", "call_locked", "dialer_after_home"], images, 20)
-          add(newest, ["after_block"], images, 40)
-          add(newest, ["dialer_cold", "allowed power_menu", "emergency_button", "emergency_button_after_cover"], images, 10)
-          add(newest, ["over_lock"], images, 8)
-          add(newest, ["power_menu_bottom power_menu_behind", "busy_allowed", "obscured dialogs"], images)
-          add(newest, ["crash", "frozen_dialer"], images, 5)
-          add(["trace-owner-release"], ["hang_dialer"], images, 5)
-          add(newest, ["hang killed busy_blocked killed_then_over"], images)
-          add(newest, ["website"], images, 10)
-          # No earlier run has old on 37.2, and here it says what the newest build may not be worse than.
-          add(old, ["dialer_after_block", "emergency_after_block"], ["37.2"], 40)
-          add(old, ["call", "call_vibrate"], images, 20)
-          add(old, ["dialer_cold"], images, 10)
-          add(old, ["over_lock"], images, 8)
-          add(old, ["call_locked", "dialer_after_home"], ["37.2"], 20)
-          add(old, ["after_block"], ["37.2"], 40)
-          add(old, ["allowed power_menu", "emergency_button", "emergency_button_after_cover"], ["37.2"], 10)
-          add(old, ["power_menu_bottom", "busy_allowed", "obscured"], ["37.2"])
-          # What may go on the list of known faults.
-          add(newest, ["pip_on_leaving own_screen"], images, 10)
-          add(newest, ["restart", "shade", "sound"], images)
-          add(["all"], ["cost_left_open", "cost_left_open_still"], images)
+          add(newest, ["call_after_block"], images, 20)
+          add(newest, ["dialer_at_home", "emergency_at_home", "allowed_at_home"], images, 40)
+          # The same build with an id of its own, beside the normal app.
+          add(["trial-release"], ["side_by_side"], images)
+          add(newest, ["recover"], images)
+          add(newest, ["website_stalled website_tabs"], images, 5)
+          # Old has neither a button on its cover that leads to Recover access, nor a way back from a blocked site.
+          add(old, ["call_after_block"], images, 20)
+          add(old, ["dialer_at_home", "emergency_at_home", "allowed_at_home"], images, 40)
+          add(old, ["website_stalled website_tabs"], images, 5)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END

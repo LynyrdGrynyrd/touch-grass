@@ -40,6 +40,23 @@
             android:exported="true"
             android:taskAffinity=".lock" />
 
+        <!-- Lets the app become the phone app. The rig turns it on only for that. -->
+        <activity-alias
+            android:name=".Phone"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".Screen">
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.DIAL" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="tel" />
+            </intent-filter>
+        </activity-alias>
+
         <receiver
             android:name=".Floater"
             android:exported="true" />

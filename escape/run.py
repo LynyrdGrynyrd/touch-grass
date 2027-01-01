@@ -559,39 +559,39 @@ def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
 
 
-def halves(device, blocked_first):
+def halves(device, blocked_first, beside=ALLOWED, extras=""):
     """The steps that put the blocked and the allowed app side by side, and the one that waits for the allowed app.
     The way in differs by Android version."""
-    resumed = f"resumed {ALLOWED} 2200 open"
+    resumed = f"resumed {beside} 2200 open"
     if device.api <= 28:
         # The docked stack (id 3) is the top half. Whatever starts next fills the rest.
         device.start(BLOCKED)
         time.sleep(2.5)
-        device.start(ALLOWED)
+        device.start(beside, extras)
         time.sleep(1.5)
         if blocked_first:
             script = [f"sh am stack move-task {device.task(BLOCKED)} 3 true", "wait 500",
-                      f"sh am start -n {ALLOWED}/{SCREEN}"]
+                      f"sh am start -n {beside}/{SCREEN}"]
         else:
-            device.sh(f"am stack move-task {device.task(ALLOWED)} 3 true")
+            device.sh(f"am stack move-task {device.task(beside)} 3 true")
             time.sleep(2)
             script = [OPEN]
     elif device.api <= 30:
         # 3 and 4 are the two halves in WindowConfiguration.
         if blocked_first:
             script = [f"sh am start --windowingMode 3 -n {BLOCKED}/{SCREEN}", "wait 700",
-                      f"sh am start --windowingMode 4 -n {ALLOWED}/{SCREEN}"]
-            resumed = f"resumed {ALLOWED} 2200"
+                      f"sh am start --windowingMode 4 {extras} -n {beside}/{SCREEN}"]
+            resumed = f"resumed {beside} 2200"
         else:
             # On Android 10 an app that was still running kept the whole screen.
-            device.sh(f"am force-stop {ALLOWED}")
-            device.start(ALLOWED, "--windowingMode 3")
+            device.sh(f"am force-stop {beside}")
+            device.start(beside, f"--windowingMode 3 {extras}")
             time.sleep(2)
             script = [f"sh am start --windowingMode 4 -n {BLOCKED}/{SCREEN}"]
     else:
         device.start(BLOCKED)
         time.sleep(2.5)
-        device.start(ALLOWED)
+        device.start(beside, extras)
         time.sleep(1.5)
         script = [f"sh {device.move_to_half(BLOCKED, 0 if blocked_first else 1)}"]
     return script, resumed
@@ -605,6 +605,22 @@ def split(blocked_first):
         return rig.device.probe(name, 12_000, [
             "taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"], taps="12,25|12,62")
     return play
+
+
+def phone_dialogs(rig, name):
+    """The phone app beside the blocked app opens and closes a dialog all the time. A cover has to make way for calls."""
+    device = rig.device
+    if not rig.focused:
+        device.sh(f"su 0 pm enable {OTHER}/org.touchgrass.escape.targets.Phone")
+        device.sh(f"cmd role add-role-holder android.app.role.DIALER {OTHER}", check=False)
+        if OTHER not in device.sh("telecom get-default-dialer", check=False):
+            raise NotMeasured("The test app can't be made the phone app here")
+    script, resumed = halves(device, True, beside=OTHER, extras="--ez dialogs true")
+    try:
+        return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
+                            taps="12,25|12,62")
+    finally:
+        device.sh(f"am force-stop {OTHER}")
 
 
 def popup(rig, name):
@@ -1379,6 +1395,8 @@ ROUTES = {
     # Android may give the allowed app as little as a quarter of a split screen.
     "split_blocked_top": Route(split(True), proof="windowed", opened="windowed", allowed=150),
     "split_blocked_bottom": Route(split(False), proof="windowed", opened="windowed", allowed=150),
+    "phone_dialogs": Route(phone_dialogs, proof="windowed", opened="windowed",
+                           note="The phone app beside it opens and closes a dialog every 300 ms."),
     "popup": Route(popup, proof="windowed", opened="windowed", allowed=300),
     "overlay_modal": Route(overlay_modal(False), allowed=500, touch=False, note=UNDER),
     "overlay_modal_first": Route(overlay_modal(True), allowed=500, touch=False, own_state=True,
@@ -1432,6 +1450,7 @@ GROUPS = {
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "chat_head"],
     "popup": ["popup"],
+    "phone_dialogs": ["phone_dialogs"],  # Changes the phone app for good.
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
     "busy_blocked": ["busy_blocked"],

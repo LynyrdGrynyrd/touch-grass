@@ -2,6 +2,8 @@ package org.touchgrass.escape.targets;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -38,7 +40,17 @@ public class Screen extends Activity {
         findViewById(android.R.id.content).setFilterTouchesWhenObscured(intent.getBooleanExtra("shy", false));
         int usage = intent.getIntExtra("sound", 0);
         if (usage != 0) Sound.play(getApplicationContext(), usage);
+        if (intent.getBooleanExtra("dialogs", false)) flicker(new AlertDialog.Builder(this)
+                .setMessage("Escape").setCancelable(false).create());
         if (intent.getBooleanExtra("ask", false)) requestPermissions(new String[] {Manifest.permission.CAMERA}, 1);
+    }
+
+    /** Open and close a dialog for as long as the app lives. */
+    private void flicker(Dialog dialog) {
+        if (isDestroyed()) return;
+        if (dialog.isShowing()) dialog.dismiss();
+        else dialog.show();
+        getWindow().getDecorView().postDelayed(() -> flicker(dialog), 300);
     }
 
     @Override

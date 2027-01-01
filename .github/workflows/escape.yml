@@ -75,6 +75,9 @@ jobs:
           # Touch Grass started gets no cover.
           add(["trace-c4-release"], ["call allowed power_menu"], ["36", "37.0"])
           add(["trace-c4-release"], ["dialogs"], ["34", "36", "37.0"])
+          # An allowed app once didn't open after the blocked one had shrunk to picture-in-picture on 34.
+          add(["trace-c4-release"], ["pip_on_leaving"], ["34"], 10)
+          add(both, ["pip_on_leaving"], ["34", "36", "37.0"], 20)
           # Calls and dialers need 10 tries with focus off to say that they come up as soon, which no run before this had.
           add(both, ["call"], ["34", "36", "37.0"], 20)
           add(both, ["call_locked"], ["36"], 20)
@@ -85,13 +88,14 @@ jobs:
           add(newest, ["after_block"], everywhere, 40)
           add(both, ["dialer_after_home"], everywhere, 20)
           # Then what the last build did worse than old, and the routes that no run has had yet.
-          add(newest, ["obscured dialogs split pip"], everywhere)
+          add(newest, ["obscured dialogs split pip_before_focus pip_on_leaving"], ["26", "29", "31"])
+          add(newest, ["obscured dialogs split pip_before_focus"], ["34", "36", "37.0"])
           add(both, ["recents_live"], everywhere, 12)
-          add(both, ["split_taken_over update", "killed_then_over turned phone_dialogs", "website_hidden_bar"], everywhere)
-          add(both, ["website_swipe_back website_swipe_out"], ["34", "36", "37.0"], 4)
-          add(newest, ["website_swipe_back"], ["29", "31"], 4)
+          add(both, ["split_taken_over update", "killed_then_over turned phone_dialogs"], everywhere)
+          add(both, ["website_hidden_bar website_swipe_back"], everywhere, 4)
+          add(both, ["website_swipe_out"], ["34", "36", "37.0"], 4)
           # And all the others for the newest build.
-          add(newest, ["own_screen website", "floating"], everywhere, 6)
+          add(newest, ["own_screen website floating"], everywhere, 6)
           add(newest, ["restart", "sound", "return shade", "reopen from_home clock",
                        "killed busy_blocked website_stalled busy_allowed home_from_cover"], everywhere)
           add(newest, ["after_update after_update_restart"], ["26", "29"])

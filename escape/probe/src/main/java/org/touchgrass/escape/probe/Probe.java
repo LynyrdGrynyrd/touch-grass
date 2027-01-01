@@ -252,16 +252,27 @@ public final class Probe extends Instrumentation {
         return text == null ? "" : text.toString().replaceAll("\\s+", " ");
     }
 
-    /** Ask Android about the blocker while the app that it should have blocked is still open. */
-    private void evidence() throws Exception {
-        try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), "evidence.txt"))) {
+    /** Ask Android about what is still so now, such as the blocker while the app that it should have blocked is open. */
+    private void evidence(String about) throws Exception {
+        try (PrintWriter out = new PrintWriter(new File(getTargetContext().getFilesDir(), about + ".txt"))) {
             out.println("Asked at " + SystemClock.elapsedRealtime());
-            for (String command : script("evidence").split("\n")) {
+            for (String command : script(about).split("\n")) {
                 out.println("\n$ " + command);
                 out.println(shell(command));
                 out.flush();
             }
         }
+    }
+
+    /** After a step that opens the allowed app: if that hasn't come 2 s later, ask Android what it is waiting for. */
+    private void expect(String command) {
+        Matcher opens = Pattern.compile("am start .*-n (\\S+\\.allowed)/").matcher(command);
+        if (!opens.find()) return;
+        started("missing", () -> {
+            SystemClock.sleep(2_000);
+            if (SystemClock.elapsedRealtime() < finish && latest.share[Look.ALLOWED] < SHOWING
+                    && !resumed(opens.group(1), false)) evidence("missing");
+        });
     }
 
     /** The buttons' bar, or the low strip that gestures leave. */
@@ -366,7 +377,7 @@ public final class Probe extends Instrumentation {
             if (shows && !showed) opened = stamp;
             if (shows && !asked && stamp - opened >= 4_000 && stamp < focusEnds) {
                 asked = true;
-                started("evidence", this::evidence);
+                started("evidence", () -> evidence("evidence"));
             }
             if (previous == null || !look.sameCells(previous)) {
                 write("M " + stamp + ',' + Look.hex(look.cover) + ',' + Look.hex(look.blocked));
@@ -532,7 +543,7 @@ public final class Probe extends Instrumentation {
                 case "activities": keep(step[0], "dumpsys activity activities"); break;
                 case "windows": keep(step[0], "dumpsys window windows"); break;
                 case "watch": watchWindows(rest.split(" ")[0], Long.parseLong(rest.split(" ")[1])); break;
-                case "sh": shell(rest); break;
+                case "sh": shell(rest); expect(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
                 case "after": {
                     long left = loggedAt + Long.parseLong(rest) - SystemClock.elapsedRealtime();

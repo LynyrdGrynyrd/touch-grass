@@ -46,6 +46,8 @@ EVIDENCE = [f"pidof {TG}", f"dumpsys activity processes {TG}", f"dumpsys activit
             *(f"su 0 cat /data/data/{TG}/{file}" for file in (
                 "files/guardian_debug.log", "shared_prefs/guardian_prefs.xml", "shared_prefs/boot_clock.xml"))]
 
+MISSING = ["dumpsys activity service SystemUIService WMShell", "dumpsys activity activities", "dumpsys window"]
+
 CONTROL_MS = 3_000  # With focus off, a route has to give at least this much use to be a test at all.
 COVER_MS = 1_000    # Touch Grass gets this long to take its covers down after the blocked app has gone.
 LASTING_MS = 4_000  # Longer than blocking a reopened app takes, so use this long means that blocking had stopped.
@@ -499,16 +501,16 @@ class Device:
     def probe(self, name, ms, script, taps="50,45", after=LEAVE, focus_ends=None, keep_log=False):
         if not keep_log:
             self.sh("logcat -c", check=False)
-        self.sh(f"run-as {PROBE} rm -f files/evidence.txt files/windows.txt")
-        code, then, evidence = (base64.b64encode("\n".join(steps).encode()).decode()
-                                for steps in ([SERVICE, *script], after, self.evidence))
+        self.sh(f"run-as {PROBE} rm -f files/evidence.txt files/missing.txt files/windows.txt")
+        code, then, evidence, missing = (base64.b64encode("\n".join(steps).encode()).decode()
+                                         for steps in ([SERVICE, *script], after, self.evidence, MISSING))
         extra = (f"-e evidence {evidence} " if evidence else "") + (f"-e focusends {focus_ends} " if focus_ends else "")
         process = self.sh(f"pidof {TG}", check=False)
         if self.clips:
             clip = subprocess.Popen([*self.adb, "shell", "screenrecord", "--size", "360x760", "--bit-rate", "300000",
                                      "--time-limit", str(min(ms // 1000 + 4, 24)), "/sdcard/clip.mp4"])
         output = self.sh(f"am instrument -w -r {self.hidden_api} -e ms {ms} -e taps {shlex.quote(taps)} "
-                         f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} {extra}"
+                         f"-e script {code} -e afterms {LEAVE_MS if after else 0} -e after {then or 'x'} -e missing {missing} {extra}"
                          f"{PROBE}/.Probe", timeout=(ms + LEAVE_MS) / 1000 + 90)
         if "INSTRUMENTATION_RESULT: tg_result=ok" not in output:
             (self.out / f"{name}-failed.log").write_text(self.sh("logcat -d -t 3000"))
@@ -529,6 +531,11 @@ class Device:
         said = self.run("exec-out", "run-as", PROBE, "cat", "files/evidence.txt", check=False)
         if "Asked at" in said:
             (self.out / f"{name}-while-open.log").write_text(said)
+        said = self.run("exec-out", "run-as", PROBE, "cat", "files/missing.txt", check=False)
+        if "Asked at" in said:
+            # Android logs its transitions by itself.
+            (self.out / f"{name}-missing.log").write_text(
+                said + "\n$ logcat\n" + self.sh("logcat -d -b main -b system -b events -b crash"))
         if "windows" in script:
             (self.out / f"{name}-windows.txt").write_text(
                 self.run("exec-out", "run-as", PROBE, "cat", "files/windows.txt"))
@@ -2353,7 +2360,7 @@ ROUTES = {
                                  note=UNDER + " The window was open before Touch Grass started."),
     "system_dialog": Route(system_dialog, allowed=300, touch=False, own_state=True, note=UNDER),
     "chat_head": Route(chat_head, proof="float", opened="float", allowed=300),
-    "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, note=PIP),
+    "pip_on_leaving": Route(pip_on_leaving, proof="pip", allowed=500, touch=False, spread=1, note=PIP),
     "pip_before_focus": Route(pip_before_focus, proof=None, opened=None, allowed=500, touch=False, own_state=True,
                               note=PIP + " Timed from the blocker service starting, which includes its start-up."),
     "own_screen": Route(own_screen, own_state=True,
@@ -2445,7 +2452,8 @@ GROUPS = {
     "home_from_cover": ["home_from_cover", "home_from_cover_gesture"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
     "split_taken_over": ["split_taken_over"],
-    "pip": ["pip_on_leaving", "pip_before_focus"],
+    "pip_on_leaving": ["pip_on_leaving"],
+    "pip_before_focus": ["pip_before_focus"],
     "floating": ["popup", "popup_full_screen", "chat_head"],
     "popup": ["popup", "popup_full_screen"],
     "phone_dialogs": ["phone_dialogs"],
@@ -2638,6 +2646,9 @@ class Rig:
         route, controls = ROUTES[key], self.controls.get(key, [])
         rows = [(key, stayed(route, control, runs) if route.stays else
                  reachable(route, control, runs, controls) if route.reach else verdict(route, control, runs))]
+        if route.allowed and controls:
+            rows[0][1]["note"] += (f" With focus off the allowed app wasn't usable in "
+                                   f"{sum(not kept(run) for run in [control, *controls])} of {len(controls) + 1} tries.")
         if route.behind:
             rows.append((f"{key}_behind", verdict(route.behind, control, runs)))
         for name, result in rows:
@@ -2696,7 +2707,7 @@ def stayed(route, control, runs):
             return not run["lost_to"] and not hid(control, run)
         return (run["top"] == control["top"] and run["covered"] == 0 and not hid(control, run) and not run.get("lost_to")
                 and run.get("under_cover_ms", 0) <= LIMIT_MS
-                and (not route.allowed or run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]))
+                and (not route.allowed or kept(run)))
 
     allowed = all(map(fine, runs)) if fine(control) and "launcher" not in control["top"] else None
     note = route.note
@@ -2880,9 +2891,13 @@ def evidence(run):
     return "both" if seen and touched else "seen" if seen else "touched" if touched else "none"
 
 
+def kept(run):
+    """Whether the allowed app stayed usable."""
+    return run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]
+
+
 def verdict(route, control, runs):
     notes = [route.note] if route.note else []
-    kept = lambda run: run["allowed"]["lost_ms"] <= LIMIT_MS and run["allowed"]["touched_at_end"]
     allowed = None
     if route.allowed:
         if kept(control):

@@ -22,7 +22,10 @@ import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import com.andebugulin.nfcguard.ui.puck.observeBlockerMotion
 import kotlin.math.roundToInt
 
-/** The non-focusable service window has no Compose lifecycle. Tie its breeze to this view. */
+/**
+ * The lock closes once for each block, while the breeze dies down. Then the picture stays as it is: a cover can be up
+ * for as long as the blocked app is open. The service window has no Compose lifecycle, so the view ties it to itself.
+ */
 internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) : View(context) {
     private val scope = CanvasDrawScope()
     private val season = context.meadowSeason()
@@ -33,33 +36,27 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
     private var stopObserving: (() -> Unit)? = null
     var motionEnabled = false
         private set
-    // Share the breeze clock, but play the snap just once, including across scrolls and motion changes.
-    private val entranceFrames = BREEZE_FRAMES * 1_200 / BREEZE_MILLIS
-    private var entering = true
     /** Drawn on the main thread, which the next cover needs too. So a slow phone gets fewer frames, or only the last. */
     private var restUntil = 0L
-    /** A cover can stay up for as long as the blocked app is open. So the breeze dies down after half a minute. */
-    private val calmAt = SystemClock.uptimeMillis() + BREEZE_ROUNDS * BREEZE_MILLIS
     private var frameBegan = 0L
     private var slowFrames = 0
     var still = SystemClock.elapsedRealtime() < stillUntil
         private set
+    /** 0 until the lock has begun to close. */
     private var frame = 0
         set(value) {
             if (field == value) return
-            if (value >= entranceFrames) entering = false
             field = value
             invalidate()
         }
-    private val breeze = ValueAnimator.ofInt(0, BREEZE_FRAMES).apply {
-        duration = BREEZE_MILLIS.toLong()
-        repeatCount = BREEZE_ROUNDS - 1
+    private val closing = ValueAnimator.ofInt(0, LAST_FRAME).apply {
+        duration = CLOSING_MS
         interpolator = LinearInterpolator()
         addUpdateListener {
             val now = SystemClock.uptimeMillis()
             val next = it.animatedValue as Int
             if (slowFrames >= MAX_SLOW_FRAMES) stop()
-            else if (now >= restUntil && next != frame) {
+            else if (next != frame && (now >= restUntil || next == LAST_FRAME)) {
                 frameBegan = now
                 frame = next
             }
@@ -70,7 +67,12 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         still = true
         stillUntil = SystemClock.elapsedRealtime() + STILL_MS
         updateMotion()
-        invalidate()
+    }
+
+    private fun finish() {
+        closing.cancel()
+        frameBegan = 0L
+        frame = LAST_FRAME
     }
 
     override fun onAttachedToWindow() {
@@ -78,11 +80,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         viewTreeObserver.addOnScrollChangedListener(scroll)
         stopObserving = context.observeBlockerMotion {
             motionEnabled = it
-            if (!motionEnabled) {
-                entering = false
-                invalidate()
-            }
-            updateMotion()
+            if (it) updateMotion() else finish()
         }
     }
 
@@ -90,38 +88,27 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         viewTreeObserver.removeOnScrollChangedListener(scroll)
         stopObserving?.invoke()
         stopObserving = null
-        entering = false
-        breeze.cancel()
+        finish()
         super.onDetachedFromWindow()
     }
 
     fun newBlock() {
-        if (motionEnabled && breeze.isStarted) {
-            entering = true
-            restUntil = 0L
-            breeze.currentPlayTime = 0L
-            invalidate()
-        }
+        if (!motionEnabled || still) return
+        closing.cancel()
+        frame = 0
+        updateMotion()
     }
 
     private fun updateMotion() {
         if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
             getLocalVisibleRect(viewport)) {
-            if (!breeze.isStarted && SystemClock.uptimeMillis() < calmAt) breeze.start()
-        } else {
-            if (breeze.isStarted || still) entering = false
-            breeze.cancel()
-            frameBegan = 0L
-            frame = 0
-        }
+            if (frame == 0 && !closing.isStarted) closing.start()
+        } else if (still || closing.isStarted) finish()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if (isVisible) updateMotion() else {
-            entering = false
-            breeze.cancel()
-        }
+        if (isVisible) updateMotion() else finish()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -146,8 +133,9 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         canvas.translate(0f, (height - width * 164f / 360f) * .5f)
         scope.draw(Density(resources.displayMetrics.density), LayoutDirection.Ltr,
             androidx.compose.ui.graphics.Canvas(canvas), Size(width.toFloat(), height.toFloat())) {
-            val progress = if (entering) frame.toFloat() / entranceFrames else 1f
-            drawMeadowFrame(season, 1f, growth, frame.toFloat() / BREEZE_FRAMES, cue = progress)
+            val progress = frame.toFloat() / LAST_FRAME
+            // The end of the loop, where the wind drops to nothing.
+            drawMeadowFrame(season, 1f, growth, 1f - (LAST_FRAME - frame).toFloat() / BREEZE_FRAMES, cue = progress)
             drawBlockSeal(progress)
         }
         if (frameBegan == 0L) return
@@ -156,8 +144,8 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         val took = end - frameBegan
         frameBegan = 0L
         slowFrames = if (took > SLOW_FRAME_MS) slowFrames + 1 else maxOf(0, slowFrames - 1)
-        // At most half of the time while the lock closes, and then a quarter.
-        restUntil = end + took * if (entering) 1 else 3
+        // At most half of the time.
+        restUntil = end + took
     }
 
     private companion object {
@@ -167,7 +155,8 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         const val MAX_SLOW_FRAMES = 3
         /** The next picture often comes soon after, on a phone that is just as busy. */
         const val STILL_MS = 60_000L
-        const val BREEZE_ROUNDS = 4
+        const val CLOSING_MS = 1_200L
+        const val LAST_FRAME = (BREEZE_FRAMES * CLOSING_MS / BREEZE_MILLIS).toInt()
         var stillUntil = 0L
     }
 }

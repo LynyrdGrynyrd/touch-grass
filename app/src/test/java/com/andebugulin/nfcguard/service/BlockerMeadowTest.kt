@@ -3,13 +3,22 @@ package com.andebugulin.nfcguard.service
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Path
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.andebugulin.nfcguard.ui.puck.MeadowPreferences
+import com.andebugulin.nfcguard.ui.puck.drawMeadowFrame
+import com.andebugulin.nfcguard.ui.puck.meadowGrowth
+import com.andebugulin.nfcguard.ui.puck.meadowSeason
 import java.time.Duration
+import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,7 +40,7 @@ import org.robolectric.util.ReflectionHelpers
 class BlockerMeadowTest {
     @After fun forgetThatItWasSlow() = ReflectionHelpers.setStaticField(BlockerMeadow::class.java, "stillUntil", 0L)
 
-    @Test fun theLockClosesOnceAndTheNextBreezeDoesNotReopenIt() {
+    @Test fun theLockClosesOnceForEachBlock() {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -48,7 +57,23 @@ class BlockerMeadowTest {
             val arriving = seal(8)
             val locked = seal(85)
             assertFalse(arriving.sameAs(locked))
-            assertTrue(locked.sameAs(seal(415))) // Same instant in the second eight-second loop.
+            assertTrue(locked.sameAs(seal(415)))
+            val calm = Bitmap.createBitmap(360, 164, Bitmap.Config.ARGB_8888)
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(Canvas(calm)), Size(360f, 164f)) {
+                drawMeadowFrame(controller.get().meadowSeason(), 1f, meadowGrowth(0), 0f)
+            }
+            val ended = Bitmap.createBitmap(360, 164, Bitmap.Config.ARGB_8888).also { meadow.draw(Canvas(it)) }
+            // Beside the lock. The view cuts its corners, which rounds a few colors differently.
+            fun Bitmap.greens() = (30..120).flatMap { x -> (30..140).map { y -> Color.green(getPixel(x, y)) } }
+            val off = calm.greens().zip(ended.greens()).maxOf { (one, other) -> abs(one - other) }
+            assertTrue("the breeze ends where the wind is still, $off", off < 8)
+            meadow.newBlock()
+            val closing = seal(8)
+            assertFalse(locked.sameAs(closing))
+            seal(20)
+            meadow.newBlock()
+            assertTrue("it starts anew", closing.sameAs(seal(8)))
+            assertTrue(locked.sameAs(seal(85)))
             meadow.newBlock()
             assertFalse(locked.sameAs(seal(8)))
             MeadowPreferences(controller.get()).setMotionEnabled(false)
@@ -57,7 +82,7 @@ class BlockerMeadowTest {
     }
 
     /** A cover can stay up for as long as the blocked app is open. */
-    @Test fun theBreezeComesToRest() {
+    @Test fun thePictureRestsOnceTheLockHasClosed() {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         val main = shadowOf(Looper.getMainLooper())
@@ -71,6 +96,7 @@ class BlockerMeadowTest {
             var panel = panel()
             val reason = BlockReason("example.social", false, listOf(BlockReason.Cause("Study")))
             /** How many frames are drawn in this time, with a check every second. */
+            val picture = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)
             fun frames(seconds: Int): Int {
                 var drawn = 0
                 repeat(seconds) {
@@ -80,21 +106,26 @@ class BlockerMeadowTest {
                         main.idleFor(Duration.ofMillis(16))
                         if (panel.isDirty) {
                             drawn++
-                            panel.draw(Canvas(Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)))
+                            panel.draw(Canvas(picture))
                         }
                     }
                 }
                 return drawn
             }
-            assertTrue(frames(30) > 30 * 27)
-            frames(5)
-            assertTrue("only the scroll bar fades once", frames(60) < 30)
+            assertTrue(frames(1) in 27..31)
+            frames(3)
+            val closed = Bitmap.createBitmap(picture)
+            assertEquals(0, frames(60))
             host.visibility = View.INVISIBLE
             frames(1)
             host.visibility = View.VISIBLE
-            assertTrue("it does not start again when the screen comes back on", frames(5) < 30)
+            frames(1)
+            assertTrue("it does not start again when the screen comes back on", closed.sameAs(picture))
             panel = panel()
-            assertTrue("the next one moves", frames(5) > 5 * 20)
+            assertTrue("the next one moves", frames(1) > 20)
+            MeadowPreferences(controller.get()).setMotionEnabled(false)
+            frames(1)
+            assertTrue("it has stopped where a still one is", closed.sameAs(picture))
         }
     }
 
@@ -129,22 +160,27 @@ class BlockerMeadowTest {
                         drawn++
                     }
                 }
-                assertTrue("still moves", drawn > 1)
                 return drawn * (wait + draw) / (SystemClock.uptimeMillis() - start).toFloat()
             }
             val closing = busy(30, 10, 1_000)
             assertTrue("the lock closes smoothly enough: $closing", closing in .3f.. .55f)
-            main.idleFor(Duration.ofMillis(500))
-            val breeze = busy(30, 10, 6_000)
-            assertTrue("the breeze takes $breeze", breeze <= .26f)
-            while (!meadow.isDirty) main.idleFor(Duration.ofMillis(16))
-            meadow.draw(slow(40))
+            busy(30, 10, 500)
             val locked = bitmap.lock()
+            meadow.newBlock()
+            busy(0, 40, 200)
             meadow.newBlock()
             meadow.draw(slow(0))
             assertFalse("a new block never waits", locked.sameAs(bitmap.lock()))
-            val quick = busy(1, 1, 2_000)
+            val quick = busy(1, 1, 1_000)
             assertTrue("a fast phone keeps every frame: $quick", quick in .05f.. .08f)
+            val ends = listOf(25L, 30L, 35L, 40L, 45L).map { draw ->
+                meadow.newBlock()
+                busy(0, draw, 1_500)
+                Bitmap.createBitmap(bitmap).beside()
+            }
+            MeadowPreferences(controller.get()).setMotionEnabled(false)
+            meadow.draw(slow(0))
+            for (end in ends) assertTrue("the last frame is never left out", end.sameAs(bitmap.beside()))
         }
     }
 
@@ -177,7 +213,7 @@ class BlockerMeadowTest {
             }
             val smooth = meadow()
             smooth.frames(3) { if (it % 5 == 2) 200 else 2 }
-            assertTrue("one slow frame is an accident", smooth.frames(1) { 2 } > 20)
+            assertFalse("one slow frame is an accident", smooth.still)
             val closed = smooth.picture().lock()
 
             val slow = meadow()
@@ -202,6 +238,9 @@ class BlockerMeadowTest {
         }
     }
 
+    /** The leaves and the light around the medallion, far from the corners, which get darker each time. */
+    private fun Bitmap.beside() = Bitmap.createBitmap(this, 100, 10, 160, 130)
+
     /** The inside of the medallion, which the swaying landscape does not change. */
     private fun Bitmap.lock() = Bitmap.createBitmap(this, 166, 52, 28, 43)
 
@@ -225,11 +264,17 @@ class BlockerMeadowTest {
             host.visibility = View.INVISIBLE
             assertTrue(frame().sameAs(frame()))
             host.visibility = View.VISIBLE
+            val seenAgain = frame()
+            assertTrue("only a new block moves it again", seenAgain.sameAs(frame()))
+            meadow.newBlock()
             assertFalse(frame().sameAs(frame()))
             val preferences = MeadowPreferences(activity)
             preferences.setMotionEnabled(false)
-            assertTrue(frame().sameAs(frame()))
+            val finished = frame()
+            assertTrue(finished.sameAs(frame()))
+            assertTrue("hidden halfway, it is finished too", finished.sameAs(seenAgain))
             preferences.setMotionEnabled(true)
+            meadow.newBlock()
             assertFalse(frame().sameAs(frame()))
             host.removeView(meadow)
             assertTrue(frame().sameAs(frame()))

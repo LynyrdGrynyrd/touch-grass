@@ -262,7 +262,7 @@ The blocking screen, the covers and the card are drawn without Android's render 
 phone the main thread waited 5 to 8 seconds for it while a cover was up. The main thread now draws
 the meadow itself and rests after each frame, so a slow phone shows fewer of them. After three
 frames of more than 50 ms, less one for each quicker frame, it shows the finished picture for a minute.
-On any phone the breeze comes to rest after about 30 seconds, and a cover that stays up is not drawn again.
+On any phone the picture moves only while the lock closes, for 1.2 seconds. A cover that stays up is not drawn again.
 
 A call screen or the emergency dialer takes the covers down with its own event, on the lock screen
 too. Until the window list has it in front, half a second at most, nothing is covered or sent Home.

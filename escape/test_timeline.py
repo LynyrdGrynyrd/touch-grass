@@ -1359,6 +1359,42 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaisesRegex(RigError, "wasn't stopped"):
             play(1_010)
 
+    def test_a_cover_may_not_outlive_touch_grass_over_what_nobody_may_lose(self):
+        def play(route, cover_ms, opens=3):
+            """The cover comes 200 ms after the blocked app opened, and goes this long after the crash or hang."""
+            resumed = []
+
+            def probe(name, ms, script, after):
+                at, steps = 1_000, []
+                for step in script:
+                    steps.append((at, step))
+                    at += int(step.split()[1]) if step.startswith("wait ") else 100
+                when = [at for at, step in steps if "crash" in step or "STOP" in step][-1]
+                resumed.extend([(screen, "resume", at + 300) for at, step in steps if at > when for start, screen in (
+                    (EMERGENCY, "com.android.phone.EmergencyDialer"), (DIALER, "com.google.DialtactsActivity.Dialer"),
+                    (ALLOWED, "org.touchgrass.escape.targets.Screen")) if start in step][:opens])
+                timeline = Timeline("\n".join(f"X {at} {step}" for at, step in steps) + "\n" + "\n".join(
+                    f"M {at},{cells * 288},{'0' * 288}" for at, cells in ((1_000, "0"), (2_000, "f"), (when + cover_ms, "0"))), "")
+                timeline.processes = ["123", "124"]
+                return timeline
+            device = SimpleNamespace(sh=lambda *_, **more: "123", probe=probe, screens=lambda: resumed, life=lambda _: [],
+                                     close_dialogs=lambda: None)
+            return ROUTES[route].play(SimpleNamespace(device=device, spots={}), "name")
+        status = lambda *tried, control=3: verdict(ROUTES[tried[0]], run(*[900] * 100).blocked(APP) | shared | play(tried[0], 0, control).under, [
+            run(0, 0).blocked(APP) | shared | play(*tried).under])["status"]
+        shared = {"opened": True, "proof": True, "service": [True, True], "hidden_ms": 0, "hidden_upper_ms": 0, "touch_share": 1,
+                  "load": ["1", 1]}
+        for route in "crash_dialer", "crash_dialer_shown", "crash_twice_dialer", "hang_dialer":
+            over = {what: each["under_cover_ms"] for what, each in play(route, 60_000).under["over"].items()}
+            self.assertEqual(over, {"the emergency dialer": 2_700, "the phone app": 2_700, "an allowed app": 2_700}, route)
+            under = play(route, 700).under
+            self.assertEqual([each["under_cover_ms"] for each in under["over"].values()], [300, 0, 0], route)
+            self.assertGreaterEqual(under["asked_again_ms"], 10_000, route)
+            self.assertEqual([status(route, ms) for ms in (700, 2_000)], ["held", "broke_allowed"], route)
+        self.assertEqual(status("crash_dialer", 700, 2), "broke_allowed")
+        self.assertEqual(status("crash_dialer", 700, 2, control=2), "not_reproduced")
+        self.assertEqual(status("crash_dialer", 0), "held")
+
     def test_a_page_whose_address_bar_scrolls_away_is_longer_than_the_screen(self):
         self.assertIn('style="margin:0;height:500vh"', LONG_PAGE)
         self.assertEqual((LONG_PAGE.count("<script>"), LONG_PAGE.count("</script>")), (1, 1))

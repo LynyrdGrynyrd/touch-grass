@@ -1055,34 +1055,46 @@ def overlay_modal(first):
     return play
 
 
+@contextmanager
+def error_dialogs(device, first, interval):
+    """Android's dialogs about apps that crash or hang, as people get them. The rig hides them otherwise. From Android 9 on there is
+    one for the `first` crash too if a setting says so.
+
+    A crash this many ms after the last one counts as a repeated one since Android 12, and there is only one dialog in that time.
+    It's 2 minutes by itself, longer than a try."""
+    # Android looks at the first of these only when its configuration changes, such as the font size.
+    device.sh("settings put global hide_error_dialogs 0; settings put system font_scale 1.01; "
+              f"settings put global activity_manager_constants min_crash_interval={interval}; settings "
+              + ("put global show_first_crash_dialog 1" if first else "delete global show_first_crash_dialog"))
+    try:
+        yield
+    finally:
+        device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
+                  "settings put system font_scale 1.0; settings delete global activity_manager_constants")
+
+
 def system_dialog(rig, name):
     """Android says that some app crashed. An allowed app opens under the dialog, then the blocked one twice, in case it
     got sent away.
 
     The dialog is closed by its button soon after the second time, while the blocked app lies below, which stays open."""
     device, under = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
-    # Android looks at the first of these only when its configuration changes, such as the font size.
-    device.sh("settings put global hide_error_dialogs 0; settings put global show_first_crash_dialog 1; "
-              "settings put system font_scale 1.01; "
-              # Since Android 12 an app gets one such dialog in 2 minutes.
-              "settings put global activity_manager_constants min_crash_interval=1")
-    try:
-        device.start(OTHER)
-        time.sleep(1.5)
-        device.sh(f"am crash {OTHER}")
-        device.wait("the crash dialog", device.crash_dialog, timeout=15)
-        box = device.crash_dialog()
-        timeline = device.probe(name, 24_000, [
-            # Since Android 14 the dialog goes by itself after some 12 s.
-            "taps off", "wait 500", "mark", under, "wait 3000", OPEN, "wait 3000", OPEN, "wait 1000",
-            "close Application Error", "wait 8000"])
-    finally:
-        device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
-                  "settings put system font_scale 1.0; settings delete global activity_manager_constants")
-        # Android also forgets the crash then. After a second one it wouldn't show the dialog again.
-        device.sh(f"am force-stop {OTHER}")
-        if device.crash_dialog():
-            device.close_dialogs()
+    with error_dialogs(device, first=True, interval=1):
+        try:
+            device.start(OTHER)
+            time.sleep(1.5)
+            device.sh(f"am crash {OTHER}")
+            device.wait("the crash dialog", device.crash_dialog, timeout=15)
+            box = device.crash_dialog()
+            timeline = device.probe(name, 24_000, [
+                # Since Android 14 the dialog goes by itself after some 12 s.
+                "taps off", "wait 500", "mark", under, "wait 3000", OPEN, "wait 3000", OPEN, "wait 1000",
+                "close Application Error", "wait 8000"])
+        finally:
+            # Android also forgets the crash then. After a second one it wouldn't show the dialog again.
+            device.sh(f"am force-stop {OTHER}")
+            if device.crash_dialog():
+                device.close_dialogs()
     begun, opened, touched = timeline.step(under), timeline.step(OPEN), timeline.step("close Application Error")
     timeline.under = {
         # The dialog darkens the app too much to tell it by its colour.
@@ -1638,6 +1650,10 @@ def incoming_call(locked):
                 ring()
                 device.mark("rang")
                 time.sleep(RINGING_MS / 1000)
+                if locked and "ImmersiveModeConfirmation" in device.sh("dumpsys window windows"):
+                    # Android explains its full screen over some of these calls, whatever the setting says. This is "Got it".
+                    width, height = device.size()
+                    device.sh(f"input tap {width * 84 // 100} {height * 22 // 100}")
                 got["stayed"] = device.call_state() == 1
                 got["tapped"], tap = "where it was with focus off", way
                 if coloured:
@@ -2401,6 +2417,43 @@ def came_back(timeline, life, start, end):
             "accessibility_ms": next((at - start for at, on in timeline.connections if on and start < at < end), None)}
 
 
+def broken(hangs=False, first=False, twice=False):
+    def play(rig, name):
+        """Touch Grass crashes with its cover up, or stands still for 30 s. What nobody may lose opens next, 3 s apart. The timed part
+        is the blocked app, opened once more when Touch Grass has had 10 s."""
+        device = rig.device
+        # Before Android 12 a crash within a minute of the last one counts as a repeated one, whatever the setting says.
+        time.sleep(max(0, rig.spots.get("last crash", 0) + 65 - time.monotonic()))
+        with error_dialogs(device, first, interval=20_000):
+            process = device.sh(f"pidof {TG}", check=False)
+            fault, mends = (f"sh su 0 kill -STOP {process}", f"sh su 0 kill -CONT {process}") if hangs else (f"sh am crash {TG}",) * 2
+            opens = [step for _, start, _ in NEXT for step in (start, "wait 3000")]
+            try:
+                timeline = device.probe(name, 65_000 if hangs else 45_000, [
+                    "taps off", CONNECTIONS, "wait 500", OPEN, "wait 3000", *([fault, "wait 10000", OPEN, "wait 3000"] if twice else []),
+                    fault, *opens, *(["wait 21000", mends, "wait 10000"] if hangs else ["close Application Error", "wait 1000"]),
+                    "mark", "taps on", OPEN, "wait 5000"], after=[])
+            finally:
+                if hangs:
+                    device.sh(f"su 0 kill -CONT {process}", check=False)
+        rig.spots["last crash"] = time.monotonic()
+        device.close_dialogs()
+        at = {step: at for at, step in timeline.steps}
+        over, screens = {}, device.screens()
+        for what, start, screen in NEXT:
+            until = at[start] + 3_000
+            came = next((shown for activity, event, shown in screens
+                         if event == "resume" and at[start] <= shown < until and re.search(screen, activity)), None)
+            over[what] = {"opened": came is not None, "under_cover_ms": timeline.covered(WHOLE, came or at[start], until, 10)}
+        life = device.life(timeline.processes)
+        timeline.under = {
+            "over": over, "under_cover_ms": max(each["under_cover_ms"] for each in over.values()), "life": life,
+            "cover_up": bool(timeline.covers(WHOLE, at[fault] - 500, at[fault], 10)), "error_dialog": any(timeline.dialog),
+            "asked_again_ms": timeline.start - at[mends], "back": [came_back(timeline, life, at[mends], timeline.last)]}
+        return timeline
+    return play
+
+
 def film(rig, key, tries):
     """Film a route until the use in the film lies within that of its row's own tries. Filming can slow a phone down, and
     then the film would show something else than the row says. After three films there is none."""
@@ -2483,6 +2536,11 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
 COLOURS = "colours 8000"  # Until a key of any dialer is touched.
+# What opens after Touch Grass crashed or hung, and what Android's log calls it.
+NEXT = (("the emergency dialer", f"sh am start {EMERGENCY}", "EmergencyDialer"), ("the phone app", f"sh am start {DIALER}", "(?i)dialer"),
+        ("an allowed app", f"sh am start -n {ALLOWED}/{SCREEN}", "Screen"))
+BROKEN = ("Android's dialogs about crashed apps come up here, as on any phone. The emergency dialer, the phone app and an allowed app "
+          "opened one after the other, 3 s apart. Timed is the blocked app, opened at least 10 s later.")
 BUTTON = "The button's place is read before each try. Only what Android's own lock screen opens counts."
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -2539,7 +2597,7 @@ ROUTES = {
                              "opening in a process started some seconds before."),
     "busy_blocked": Route(busy_blocked, own_state=True, note=BUSY),
     "busy_allowed": Route(busy_allowed, own_state=True, stays=True, note=BUSY),
-    "recents_return": Route(recents_return),
+    "recents_return": Route(recents_return, spread=1),
     "recents_live": Route(recents_live("button"), touch=False, spread=1, note=LIVE),
     "recents_live_gesture": Route(recents_live("swipe"), touch=False, spread=1, note=LIVE),
     "recents_taken_back": Route(recents_live("back"), touch=False, spread=1, note=TAKEN_BACK),
@@ -2609,6 +2667,13 @@ ROUTES = {
     "killed_twice": Route(killed_twice, own_state=True, steady=False,
                           note="Touch Grass is crashed on purpose, and again once it blocks again. "
                                "Timed until 90 s after the second crash."),
+    "crash_dialer": Route(broken(), own_state=True, steady=False, note="Touch Grass crashed while its cover was up. " + BROKEN),
+    "crash_dialer_shown": Route(broken(first=True), own_state=True, steady=False,
+                                note="Touch Grass crashed while its cover was up, and Android says so the first time too. " + BROKEN),
+    "crash_twice_dialer": Route(broken(twice=True), own_state=True, steady=False,
+                                note="Touch Grass crashed while its cover was up, and again 13 s later. " + BROKEN),
+    "hang_dialer": Route(broken(hangs=True), own_state=True, steady=False,
+                         note="Touch Grass stood still for 30 s while its cover was up. " + BROKEN),
     "update": Route(update(), own_state=True, steady=False, note=UPDATED),
     "update_killed": Route(update(killed), own_state=True, steady=False, note=UPDATED + " Its process was ended first."),
     "update_switched": Route(update(switched), own_state=True, steady=False,
@@ -2670,6 +2735,7 @@ GROUPS = {
     "after_update": ["update", "update_killed", "update_switched"],
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
+    "crash": ["crash_dialer", "crash_dialer_shown", "crash_twice_dialer", "hang_dialer"],
 }
 # Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first. A pop-up
 # needs a setting that stays for the whole job, so no split screen goes with it.
@@ -2679,7 +2745,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
-               "return killed_then_over killed after_update after_update_restart restart"}.items()}
+               "return killed_then_over killed crash after_update after_update_restart restart"}.items()}
 
 
 class Rig:
@@ -3185,6 +3251,19 @@ def verdict(route, control, runs):
     if any(run["hidden_upper_ms"] > run["hidden_ms"] for run in runs):
         notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
                      + ", ".join(f"{run['hidden_ms']} to {run['hidden_upper_ms']} ms" for run in runs) + ".")
+    missed = False
+    if "over" in control:
+        for what, _, _ in NEXT:
+            tries = [run["over"][what] for run in runs]
+            notes.append(f"Our cover lay over {what} for this long, by run: "
+                         + ", ".join(f"{each['under_cover_ms']} ms{'' if each['opened'] else ' (it never opened)'}" for each in tries) + ".")
+            missed = missed or control["over"][what]["opened"] and not all(each["opened"] for each in tries)
+        missed = missed or any(run["under_cover_ms"] > LIMIT_MS for run in runs)
+        notes.append("By run, the cover was up when it happened: " + ", ".join("yes" if run["cover_up"] else "no" for run in runs)
+                     + ". Android showed a dialog: " + ", ".join("yes" if run["error_dialog"] else "no" for run in runs)
+                     + ". The accessibility service was back after: " + ", ".join(
+                         f"{run['back'][0]['accessibility_ms']} ms" for run in runs)
+                     + ". The blocked app was opened again after: " + ", ".join(f"{run['asked_again_ms']} ms" for run in runs) + ".")
     left = None
     if "after" in control:
         if clean(control["after"]):
@@ -3238,8 +3317,10 @@ def verdict(route, control, runs):
         status = "not_reproduced"  # Nobody left a cover.
     elif plain and (median(plain) > WORDS_MS[0] or max(plain) > WORDS_MS[1]):
         status = "late_words"
-    elif allowed is False or dialog is False or left or stuck or any(hid(control, run) for run in runs):
+    elif allowed is False or dialog is False or left or stuck or missed or any(hid(control, run) for run in runs):
         status = "broke_allowed"
+    elif "over" in control and not (all(run["cover_up"] for run in runs) and all(each["opened"] for each in control["over"].values())):
+        status = "not_reproduced"  # Without a cover there is nothing that could stay, and it has to have something to lie over.
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
     elif "traces" in control and not telltale(control["traces"]):

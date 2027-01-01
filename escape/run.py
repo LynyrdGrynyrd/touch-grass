@@ -764,11 +764,16 @@ def quick_reopen(rig, name):
     return rig.device.probe(name, 60_000, ["wait 500", "mark", "loop", OPEN, "seen 3000", "gone 500"])
 
 
+def until_covered(rig):
+    """The step that waits until a cover is up. With focus off none ever comes, and the steps after it would never play."""
+    return "gone 500" if rig.focused else "wait 500"
+
+
 def inside_tap(rig, name):
     """One tap on the cover, a second after it came. With focus off the app gets it. Nothing behind a cover may."""
     tap = f"sh input tap {' '.join(str(length // 2) for length in rig.device.size())}"
     timeline = rig.device.probe(name, 12_000, [
-        "taps off", "wait 500", "mark", OPEN, "seen 3000", "gone 2000", "wait 1000", tap, "wait 1500"])
+        "taps off", "wait 500", "mark", OPEN, "seen 3000", until_covered(rig), "wait 1000", tap, "wait 1500"])
     at = timeline.step(tap)
     timeline.under = {"tap": {"covered": timeline.covers_most(at), "got_through": any(t >= at for t in timeline.events(BLOCKED, "touch"))}}
     return timeline
@@ -782,7 +787,7 @@ def inside_new_surface(rig, name):
     stop, go = (f"sh su 0 kill -{signal} {process}" for signal in ("STOP", "CONT"))
     try:
         timeline = device.probe(name, 24_000, [
-            "taps off", "wait 500", OPEN, "seen 3000", "gone 500", "wait 1500", stop, HOME, "wait 3000", OPEN, "wait 1500",
+            "taps off", "wait 500", OPEN, "seen 3000", until_covered(rig), "wait 1500", stop, HOME, "wait 3000", OPEN, "wait 1500",
             "mark", go, "taps on", "wait 8000"])
     finally:
         device.sh(go[3:], check=False)
@@ -1271,7 +1276,7 @@ def recents_return(rig, name):
         "taps off", "wait 300", OPEN, "wait 2500", HOME, "wait 1000", "mark",
         "loop", "recents button", "wait 1200", "tapat 50 55", "wait 300", "taps on",
         # With focus off nothing makes it go. Then the next turn shows how long Recents takes to come into sight.
-        "seen 2000", "gone 500" if rig.focused else "wait 500", "taps off"])
+        "seen 2000", until_covered(rig), "taps off"])
 
 
 def recents_live(way):

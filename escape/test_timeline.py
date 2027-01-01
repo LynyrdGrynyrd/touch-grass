@@ -1303,6 +1303,17 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
+    def test_no_step_waits_for_a_cover_with_focus_off(self):
+        """In run 53200668045 the two routes inside the app's window waited for one in their controls, and never got to the next step."""
+        for route in "inside_tap", "inside_new_surface":
+            for focused in True, False:
+                scripts = []
+                device = SimpleNamespace(size=lambda: (720, 1520), sh=lambda command, **_: "100",
+                                         probe=lambda name, ms, script: scripts.append(script))
+                with self.assertRaises(AttributeError):  # There's no recording.
+                    ROUTES[route].play(SimpleNamespace(focused=focused, device=device), "name")
+                self.assertEqual(any(step.startswith("gone") for step in scripts[0]), focused)
+
     def test_a_touch_may_not_get_through_a_cover_out_of_which_nothing_shows(self):
         cells = f"M 1200,{'f' * 288},{'0' * 288}"
 
@@ -1310,7 +1321,7 @@ class TimelineTest(unittest.TestCase):
             def probe(name, ms, script, **more):
                 steps = ((6_000 if "input tap" in step else 1_000, step) for step in script)
                 return Timeline("\n".join(f"X {at} {step}" for at, step in steps) + f"\n{cells}\nF 9000,9000,1,0,0,0,0,0", log)
-            return ROUTES["inside_tap"].play(SimpleNamespace(device=SimpleNamespace(size=lambda: (720, 1520), probe=probe)), "n").under
+            return ROUTES["inside_tap"].play(SimpleNamespace(focused=True, device=SimpleNamespace(size=lambda: (720, 1520), probe=probe)), "n").under
 
         def judge(**tap):
             made = lambda *shares, **more: run(*shares).blocked(APP) | {
@@ -1373,7 +1384,7 @@ class TimelineTest(unittest.TestCase):
             def probe(name, ms, script, **more):
                 return Timeline("\n".join(f"X {at} {step}" for at, step in enumerate(script, 1_000)), f"{BLOCKED} stop {stopped}")
             device = SimpleNamespace(sh=lambda command, **_: said.append(command) or "77\n", probe=probe)
-            return ROUTES["inside_new_surface"].play(SimpleNamespace(device=device), "name")
+            return ROUTES["inside_new_surface"].play(SimpleNamespace(focused=True, device=device), "name")
 
         # It opens in step 2, home is step 7, and it opens again in step 9. Timing starts when Touch Grass goes on.
         self.assertEqual(play(1_008).start, 1_011)

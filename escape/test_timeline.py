@@ -1,8 +1,10 @@
 """Host tests for the timing arithmetic: python3 -B escape/test_timeline.py"""
 
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from run import ROUTES, Device, Node, button, reachable, telling, unasked, verdict
+from run import EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, unasked, verdict
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -229,6 +231,31 @@ class TimelineTest(unittest.TestCase):
         self.assertIs(button([label, call], "answer( call)?"), call)
         self.assertIs(button([label], "answer( call)?"), label)
 
+    @patch("run.time.sleep")
+    def test_a_dialer_has_to_open_empty_and_type_one_more(self, _):
+        def tries(*fives):
+            """Whether each try's touch counted. The number field holds so many fives each time it is read."""
+            reads, scripts = iter(fives), []
+            nodes = lambda count: [Node("0", (0, 0, 9, 9), True, "digits", "5" * count, ""),
+                                   Node("0", (10, 10, 20, 20), True, "five", "5", "")]
+
+            def probe(name, ms, script, after):
+                scripts.append(script)
+                return Timeline("\n".join(f"X {at} {step}" for at, step in enumerate(script, 1000)), "")
+            rig = SimpleNamespace(focused=False, spots={}, turn=1, device=SimpleNamespace(
+                sh=lambda *_: "", home=lambda: None, read=lambda: nodes(next(reads)), probe=probe,
+                screens=lambda: [], lost_to=lambda _: [], front=lambda *_: []))
+            took = [phone(EMERGENCY, "Dialer")(rig, "").under["reached"]["touched"] for _ in range(len(fives) // 2)]
+            self.assertTrue(all("sh input tap 15 15" in script for script in scripts))
+            return took
+
+        self.assertEqual(tries(0, 1, 0, 1), [True, True])
+        self.assertEqual(tries(0, 1, 0, 0), [True, False])
+        with self.assertRaises(RigError):
+            tries(0, 1, 1, 2)
+        # An earlier route may have left one. The key is found all the same.
+        self.assertEqual(tries(1, 2), [True])
+
     def test_leaving_is_judged_apart_from_the_attempt(self):
         lines = "X 1000 mark\nF 1000,1000,1,900,0,0,0,900\nX 2000 left\nX 2020 closed\n"
         lines += "F 2300,2300,1,0,-1,0,0,0\nW 2100,1000\nW 2400,0\n"
@@ -250,6 +277,9 @@ class TimelineTest(unittest.TestCase):
     def test_something_is_ready_when_the_screen_stands_still(self):
         timeline = run(0, 0, 0, extra="F 1700,1700,1,0,-1,0,0,0\nF 1900,1900,1,0,-1,0,0,0\nF 2300,2300,1,0,-1,0,0,0")
         self.assertEqual([timeline.still(at) for at in (900, 1200, 1500, 1950)], [1100, 1200, 1900, None])
+        # Nothing new is drawn before the recording ends.
+        timeline = run(0, 0, extra="T 9000,9,500,500")
+        self.assertEqual([timeline.still(at) for at in (900, 8700)], [1050, None])
 
     def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
         timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME\n"

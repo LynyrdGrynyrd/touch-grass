@@ -398,8 +398,8 @@ class Timeline:
 
     def still(self, at):
         """When the screen first stood still for a while from this moment on."""
-        return next((max(a.stamp, at) for a, b in zip(self.frames, self.frames[1:])
-                     if b.stamp - max(a.stamp, at) >= STILL_MS), None)
+        return next((max(frame.stamp, at) for index, frame in enumerate(self.frames)
+                     if self._after(index) - max(frame.stamp, at) >= STILL_MS), None)
 
     def covers(self, box, start, end, part=2):
         """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third

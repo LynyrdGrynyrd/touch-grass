@@ -77,6 +77,8 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
+          # First, because the cover takes longest to go there.
+          add(["trace-c-release"], ["emergency_after_block"], ["37.0"], 40)
           # Once for each of the 40 moments in which something else opens. The goal is no loss in 40 tries.
           after_block = ["emergency_after_block", "dialer_after_block", "after_block"]
           add([c, a2, new, old], after_block, every[1:], 40)
@@ -103,7 +105,7 @@ jobs:
           add(["all"], ["cost"], most)
           add([c], ["obscured dialogs"], every)
           add([c], ["killed busy_blocked"], some)
-          add(["trace-c-release", "trace-a2-release", "trace-new-release"], ["emergency_after_block"], ["37.0"], 40)
+          add(["trace-a2-release", "trace-new-release"], ["emergency_after_block"], ["37.0"], 40)
           # Whether Android's core also goes down there without Touch Grass.
           add(["none"], ["reopen"], ["26"])
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"

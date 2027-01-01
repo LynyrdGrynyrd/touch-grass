@@ -576,7 +576,8 @@ def session(allow=False, active=True, **more):
 OPEN = f"sh am start -n {BLOCKED}/{SCREEN}"
 OPEN_LOCKED = f"sh am start -n {BLOCKED}/org.touchgrass.escape.targets.LockScreen"
 LOCK = ["sh input keyevent SLEEP", "wait 1500", "sh input keyevent WAKEUP", "wait 1500"]
-EMERGENCY = "-a com.android.phone.EmergencyDialer.DIAL"
+# As the button on the lock screen starts it: a new one each time, which no longer has what was typed before.
+EMERGENCY = "--activity-clear-top -a com.android.phone.EmergencyDialer.DIAL"
 NUMBER = "5551234"  # Made up.
 DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action in ("DIAL", "CALL"))
 WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
@@ -1003,7 +1004,9 @@ def reached(rig, timeline, screen, since, touched_at, touched):
     return timeline
 
 
-KEYPAD = "five|5"
+def five(nodes):
+    """The key 5 of a dialer. The number field reads the same once it was touched."""
+    return button([node for node in nodes if node.name != "digits"], "five|5")
 
 
 def typed(nodes):
@@ -1015,20 +1018,23 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
     def play(rig, name):
         """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
         device, begin = rig.device, f"sh am start {start}"
-        if not rig.focused:
+        # Before each try, a dialer also has to show that it opens without what was typed in an earlier one.
+        if not ends_call or start not in rig.spots:
             device.sh(f"am start {start}")
             time.sleep(4)
             nodes = device.read()
-            rig.spots[start] = button(nodes, "end.?call|hang.?up" if ends_call else KEYPAD).box, (
-                None if ends_call else typed(nodes))
             device.hang_up() if ends_call else device.home()
             time.sleep(1)
+            if start not in rig.spots:
+                rig.spots[start] = button(nodes, "end.?call|hang.?up") if ends_call else five(nodes), typed(nodes)
+            elif typed(nodes) != rig.spots[start][1]:
+                raise RigError("The dialer still has what was typed in an earlier try")
         key, fives = rig.spots[start]
-        x, y = middle(key)
+        x, y = middle(key.box)
         touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
         timeline = device.probe(name, 12_000, [
             "taps off", "wait 500", "mark", OPEN, *at(moment), begin, "wait 3000", touch, "wait 1500"], after=[])
-        touched = device.call_state() == 0 if ends_call else typed(device.read()) > fives
+        touched = device.call_state() == 0 if ends_call else typed(device.read()) == fives + 1
         if ends_call:
             device.hang_up()
         device.home()
@@ -1184,7 +1190,7 @@ def emergency_dialer_locked(above):
                 way = dial if above else "sh input tap {} {}".format(*middle(button(device.read(), "emergency.*").box))
                 play_steps(device, [way, "wait 3000"])
                 nodes = device.read()
-                rig.spots["locked"] = way, button(nodes, KEYPAD).box, typed(nodes)
+                rig.spots["locked"] = way, five(nodes).box, typed(nodes)
                 device.sh("input keyevent BACK")
                 unlock(device)
                 device.home()
@@ -1198,7 +1204,7 @@ def emergency_dialer_locked(above):
             timeline = device.probe(name, 20_000, ["taps off", *before, way, "wait 3000", touch, "wait 1500"],
                                     after=[])
             timeline.log = opened + timeline.log
-            touched = typed(device.read()) > fives
+            touched = typed(device.read()) == fives + 1
             device.sh("input keyevent BACK")
         return reached(rig, timeline, "EmergencyDialer", timeline.step(way), timeline.step(touch), touched)
     return play

@@ -135,7 +135,8 @@ class BlockFeedbackTest {
         val fading = alphas()
         assertTrue("fading $fading", fading[0] in 50..200 && fading[1] in 1 until shadow)
         splash.show(gentle = false)
-        assertEquals(listOf(inside, shadow, edge), alphas())
+        repeat(12) { main.idleFor(Duration.ofMillis(15)) }
+        assertEquals("the same block again stops the fade", listOf(inside, shadow, edge), alphas())
         splash.dismiss()
     }
 

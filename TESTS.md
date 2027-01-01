@@ -339,6 +339,12 @@ any screen, and Android cuts it to the window. It takes no touches, and stays th
 blocked. Android 14 does not tell whether it was put there, and a stopped app gets a new surface. So it is put there again
 during the first second after the window comes into the list.
 
+Below another app's see-through window Android lists no app at all. There a blocked app goes Home as soon as usage
+events name it, but on emulators with Android 14, 16 and 17 it stayed in sight for another 0.35 to 0.7 s, until Android had closed it.
+So from Android 14 on the last eight windows that the app has reported get that cover inside them too, at every look
+while usage events name it. Android holds the event of a new window back for 0.5 s there, so the first time an app
+opens the cover can only come then.
+
 `WebPages` finds the websites of blocked apps. While a browser is in view and the
 rule could block a site, it reads the address bar on a background thread, at most
 once every 200 ms, and the page below the bar is covered. A site never leads Home,

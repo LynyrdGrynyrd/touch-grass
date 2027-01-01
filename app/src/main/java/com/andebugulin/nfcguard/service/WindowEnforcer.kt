@@ -419,10 +419,15 @@ internal class WindowEnforcer(
         // That can be see-through, and may lie over a call.
         fun isFloated(window: Int) = windows.any { it.id == window && it.kind == ScreenWindow.Kind.SYSTEM }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) cards?.show(
-            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.mapTo(HashSet()) { it.window },
+            // An app that the list leaves out can be in any of the windows it has reported.
+            blocked = plan.covers.filter { it.host == null && !isFloated(it.window) }.flatMapTo(HashSet()) { cover ->
+                if (cover.window == UNLISTED) owners.filterValues { it == cover.app }.keys.toList().takeLast(CardCovers.MAX)
+                else listOf(cover.window)
+            },
             isNew = { it !in known },
             keep = { id ->
-                owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
+                !isFloated(id) &&
+                    owners[id]?.let { pages.appBehind(it, rule, exempt) }?.let { it != visit && BlockDecider.blocks(rule, it, exempt) } == true
             }
         )
         // What an app floats over others can't be covered, and may show what is below. Where that only counts as still

@@ -12,8 +12,9 @@ import androidx.compose.ui.graphics.toArgb
 import com.andebugulin.nfcguard.ui.GrassPalette
 
 /**
- * A plain cover inside the blocked app's own window, for its live card in Recents. Android draws it wherever it draws
- * that window, also where the window list no longer has the app. So it can't lie over anything else. It takes no touches.
+ * A plain cover inside the blocked app's own window, for its live card in Recents and for when another app's see-through
+ * window lies above it. Android draws it wherever it draws that window, also where the window list does not have the app.
+ * So it can't lie over anything else. It takes no touches.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 @MainThread
@@ -59,14 +60,15 @@ internal class CardCovers(private val service: AccessibilityService) {
 
     fun clear() = cards.keys.toList().forEach(::remove)
 
-    private companion object {
+    companion object {
+        /** How many windows outside the list keep their cover. */
+        const val MAX = 8
         /**
          * Together 4096 pixels each way, more than any phone's or tablet's screen has. Android cuts it to the window, so
          * it also fits while the window opens, turns or changes its size.
          */
-        const val SIDE = 128
-        const val SCALE = 32f
-        const val MAX = 8
-        const val SETTLE_MS = 1_000L
+        private const val SIDE = 128
+        private const val SCALE = 32f
+        private const val SETTLE_MS = 1_000L
     }
 }

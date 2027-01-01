@@ -1489,6 +1489,65 @@ class WindowEnforcerTest {
         assertTrue(covers().isEmpty() && cards.attached.isEmpty())
     }
 
+    /** HOME goes out at once, but the app stays in sight until Android has closed it. Only usage events tell that it is there. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `a blocked app that opens below another app's see-through window is covered inside its own`() {
+        val window = system(93, allButAStrip, focused = true)
+        fun lookBelow(vararg inFront: String) = requireNotNull(look(window, inFront = inFront.toList()))
+        opened(93, "example.overlay")
+        opened(2, notes)
+        look(window)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertTrue(lookBelow(social).sentHome)
+        assertTrue("it has not told us its window yet", cards.attached.isEmpty())
+        opened(1, social)
+        lookBelow(social)
+        assertEquals(setOf(1), cards.inside())
+
+        lookBelow(home)
+        lookBelow(notes)
+        assertEquals("only in its own window", setOf(1), cards.inside())
+        cards.attached.clear()
+        lookBelow(social)
+        assertEquals("it can have a new surface", listOf(1), cards.attached.map { it.first })
+        lookBelow(social)
+        assertEquals("or get it a moment later", 2, cards.attached.size)
+        opened(4, social)
+        lookBelow(social)
+        assertEquals("a second screen of it", setOf(1, 4), cards.inside())
+
+        visiting = social
+        lookBelow(social)
+        assertTrue("no longer blocked", cards.inside().isEmpty())
+    }
+
+    /** Until the list has such a window, nothing tells what kind it is. */
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `a window of an app that the list leaves out loses its cover inside once it turns out to float`() {
+        val window = system(93, allButAStrip, focused = true)
+        opened(93, "example.overlay")
+        opened(1, social)
+        opened(5, social)
+        look(window)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(window, inFront = listOf(social))
+        assertEquals(setOf(1, 5), cards.inside())
+        opened(3, "com.android.phone")
+        look(system(5, top), openWindow(3, screen, focused = true))
+        assertEquals(setOf(1), cards.inside())
+        assertTrue(covers().isEmpty())
+    }
+
+    @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
+    @Test fun `of an app that the list leaves out only the last windows get a cover inside`() {
+        opened(93, "example.overlay")
+        for (id in 1..12) opened(id, social)
+        look(system(93, screen, focused = true))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        look(system(93, screen, focused = true), inFront = listOf(social))
+        assertEquals((5..12).toSet(), cards.inside())
+    }
+
     @Config(sdk = [34], shadows = [WindowsWithCards::class, HardwareBitmap::class])
     @Test fun `behind the shade a blocked app with a cover inside its window has the one below the shade too`() {
         opened(1, social)

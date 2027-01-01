@@ -111,7 +111,7 @@ fun ActivationOptionsDialog(
     mode: Mode,
     hasLinkedSchedules: Boolean,
     onDismiss: () -> Unit,
-    onActivate: (timedUntilMillis: Long?) -> Unit
+    onActivate: (forMillis: Long?) -> Unit
 ) {
     var selectedOption by remember { mutableIntStateOf(0) } // 0 = until schedule/tag, 1 = timed
     var duration by remember { mutableStateOf(DurationInput(30L)) }
@@ -224,8 +224,7 @@ fun ActivationOptionsDialog(
             TextButton(
                 onClick = {
                     if (selectedOption == 1) {
-                        val deactivateAt = System.currentTimeMillis() + (totalMinutes * 60 * 1000)
-                        onActivate(deactivateAt)
+                        onActivate(totalMinutes * 60_000L)
                     } else {
                         onActivate(null)
                     }
@@ -255,7 +254,7 @@ data class UnlockModeInfo(
 fun UnlockDurationDialog(
     modes: List<UnlockModeInfo>,
     onDismiss: () -> Unit,
-    onConfirm: (reactivateAtMillis: Long?, selectedModeIds: Set<String>) -> Unit
+    onConfirm: (forMillis: Long?, selectedModeIds: Set<String>) -> Unit
 ) {
     var selectedModeIds by remember { mutableStateOf(modes.map { it.id }.toSet()) }
 
@@ -475,8 +474,7 @@ fun UnlockDurationDialog(
             TextButton(
                 onClick = {
                     if (selectedOption == 1 && cappedMinutes > 0) {
-                        val reactivateAt = System.currentTimeMillis() + (cappedMinutes * 60 * 1000)
-                        onConfirm(reactivateAt, selectedModeIds)
+                        onConfirm(cappedMinutes * 60_000L, selectedModeIds)
                     } else if (selectedOption == 0) {
                         onConfirm(null, selectedModeIds)
                     }

@@ -217,8 +217,9 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun activateMode(modeId: String, timedUntilMillis: Long? = null): ActivationResult {
-        val result = ModeActivationLogic.applyModeActivation(repo.current, modeId, timedUntilMillis)
+    /** @param forMillis how long it stays on, or null for no timer. */
+    fun activateMode(modeId: String, forMillis: Long? = null): ActivationResult {
+        val result = ModeActivationLogic.applyModeActivation(repo.current, modeId, timedUntilMillis = null)
         return when (result) {
             is ModeActivationLogic.ActivateModeResult.ModeNotFound -> ActivationResult.MODE_NOT_FOUND
             is ModeActivationLogic.ActivateModeResult.Conflict -> {
@@ -228,11 +229,11 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
             }
             is ModeActivationLogic.ActivateModeResult.Activated -> {
                 val mode = repo.current.modes.find { it.id == modeId }
-                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${timedUntilMillis != null})")
+                AppLogger.log("MODE", "Activating: '${mode?.name}' (${mode?.blockMode}, ${mode?.blockedApps?.size} apps, linked tags=${mode?.nfcTagIds?.size}, timed=${forMillis != null})")
                 viewModelScope.launch {
-                    repo.update { current ->
-                        val latest = ModeActivationLogic.applyModeActivation(current, modeId, timedUntilMillis)
-                        if (latest is ModeActivationLogic.ActivateModeResult.Activated) latest.newState else current
+                    repo.updateAt { current, clock ->
+                        val latest = ModeActivationLogic.applyModeActivation(current, modeId, forMillis?.let { clock.wall + it })
+                        (if (latest is ModeActivationLogic.ActivateModeResult.Activated) latest.newState else current) to Unit
                     }
                 }
                 ActivationResult.SUCCESS
@@ -554,21 +555,21 @@ class GuardianViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** User confirmed unlock duration from dialog. null = permanent, otherwise epoch millis to reactivate.
+    /** User confirmed unlock duration from dialog. null = permanent, otherwise how long until it is back on.
      *  selectedModeIds = which modes to actually unlock (subset of pending.modeIds). null = all. */
-    fun confirmUnlock(reactivateAtMillis: Long? = null, selectedModeIds: Set<String>? = null) {
+    fun confirmUnlock(forMillis: Long? = null, selectedModeIds: Set<String>? = null) {
         val pending = _pendingUnlock.value ?: return
         _pendingUnlock.value = null
 
         viewModelScope.launch {
-            val result = repo.updateWith { currentState ->
-                val now = System.currentTimeMillis()
-                val moment = ScheduleClock.momentOf(now)
+            val result = repo.updateAt { currentState, clock ->
+                val now = clock.wall
+                val moment = ScheduleClock.momentOf(now, java.util.TimeZone.getTimeZone(clock.zone))
                 val decision = NfcUnlockLogic.applyUnlock(
                     state = currentState,
                     pending = pending,
                     selectedModeIds = selectedModeIds,
-                    reactivateAtMillis = reactivateAtMillis,
+                    reactivateAtMillis = forMillis?.let { now + it },
                     now = now,
                     currentDayOfWeek = moment.day,
                     currentMinuteOfDay = moment.minuteOfDay

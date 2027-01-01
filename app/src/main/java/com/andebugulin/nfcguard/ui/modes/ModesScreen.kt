@@ -396,9 +396,9 @@ fun ModesScreen(
                 }
             },
             onDismiss = { showActivationOptionsDialog = null },
-            onActivate = { timedUntilMillis ->
+            onActivate = { forMillis ->
                 showActivationOptionsDialog = null
-                val result = viewModel.activateMode(mode.id, timedUntilMillis)
+                val result = viewModel.activateMode(mode.id, forMillis)
                 if (result == ActivationResult.BLOCK_MODE_CONFLICT) {
                     scope.launch {
                         snackbarHostState.showSnackbar(

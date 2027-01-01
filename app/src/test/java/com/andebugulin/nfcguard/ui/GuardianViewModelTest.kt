@@ -309,10 +309,10 @@ class GuardianViewModelTest {
         vm.importConfig(ConfigManager.ExportData(2, listOf(
             mode("work", tagIds = listOf("t1")), mode("study", blockMode = BlockMode.ALLOW_SELECTED)
         ), emptyList(), listOf(tag("t1"))))
-        vm.activateMode("work", System.currentTimeMillis() + 3_600_000L)
+        vm.activateMode("work", 3_600_000L)
         vm.handleNfcTag("t1")
-        val deadline = System.currentTimeMillis() + 300_000L
-        vm.confirmUnlock(deadline)
+        vm.confirmUnlock(300_000L)
+        val deadline = vm.appState.value.timedModeReactivations.getValue("work")
         val remaining = vm.appState.value.pausedModeRemainingMs.getValue("work")
         assertEquals(ActivationResult.SUCCESS, vm.activateMode("study"))
         val before = vm.appState.value

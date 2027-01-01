@@ -339,8 +339,8 @@ internal fun MainNavigation(
             UnlockDurationDialog(
                 modes = unlockModes,
                 onDismiss = { viewModel.dismissUnlock() },
-                onConfirm = { reactivateAtMillis, selectedModeIds ->
-                    viewModel.confirmUnlock(reactivateAtMillis, selectedModeIds)
+                onConfirm = { forMillis, selectedModeIds ->
+                    viewModel.confirmUnlock(forMillis, selectedModeIds)
                 }
             )
         }

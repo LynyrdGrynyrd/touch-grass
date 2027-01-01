@@ -217,14 +217,15 @@ class GuardianWidget : AppWidgetProvider() {
 
         val durationIndex = wPrefs.getInt("duration_$widgetId", 0).coerceIn(0, DURATIONS.lastIndex)
         val durationMinutes = DURATIONS[durationIndex]
-        val timedUntil = if (durationMinutes > 0) System.currentTimeMillis() + durationMinutes * 60_000L else null
         runBlocking {
-            repo.update { current ->
+            repo.updateAt { current, clock ->
+                val timedUntil = if (durationMinutes > 0) clock.wall + durationMinutes * 60_000L else null
                 val result = com.andebugulin.nfcguard.ModeActivationLogic
                     .applyModeActivation(current, mode.id, timedUntil)
-                if (result is com.andebugulin.nfcguard.ModeActivationLogic.ActivateModeResult.Activated) {
+                val next = if (result is com.andebugulin.nfcguard.ModeActivationLogic.ActivateModeResult.Activated) {
                     result.newState
                 } else current
+                next to Unit
             }
         }
         // All side effects (service, schedule alarms, per-mode timer alarm,

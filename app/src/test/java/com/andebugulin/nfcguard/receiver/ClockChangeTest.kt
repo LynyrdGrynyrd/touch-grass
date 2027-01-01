@@ -3,6 +3,7 @@ package com.andebugulin.nfcguard.receiver
 import com.andebugulin.nfcguard.AppState
 import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.DayTime
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.Schedule
 import com.andebugulin.nfcguard.TimeSlot
 import com.andebugulin.nfcguard.data.AppStateRepository
@@ -15,12 +16,17 @@ import com.andebugulin.nfcguard.testing.mode
 import com.andebugulin.nfcguard.testing.resetAppStateRepository
 import com.andebugulin.nfcguard.testing.seedPersistedState
 import com.andebugulin.nfcguard.testing.setDeviceClock
+import com.andebugulin.nfcguard.testing.tag
+import com.andebugulin.nfcguard.ui.GuardianViewModel
+import com.andebugulin.nfcguard.widget.GuardianWidget
 
 import android.app.AlarmManager
 import android.app.Application
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.time.ZoneOffset
@@ -174,6 +180,35 @@ class ClockChangeTest {
                 timedModeDeactivations = mapOf("m2" to now)), change)
             assertEquals(emptySet<String>(), repo.current.activeModes)
         }
+    }
+
+    /** The three places where a person sets a time. A tap waits for other writes, and the clock can change meanwhile. */
+    @Test fun `a clock set back between the tap and the save does not lengthen a timer or a break`() {
+        val tagged = mode(id = "m1", tagIds = listOf("t1"))
+        val unlocked = AppState(modes = listOf(tagged), nfcTags = listOf(tag("t1")))
+        val locked = unlocked.copy(activeModes = setOf("m1"), manuallyActivatedModes = setOf("m1"))
+        val widget = shadowOf(AppWidgetManager.getInstance(app)).createWidget(GuardianWidget::class.java, R.layout.guardian_widget)
+        fun press(button: String) = GuardianWidget().onReceive(app, Intent("com.andebugulin.nfcguard.WIDGET_$button")
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget))
+        seed(unlocked)
+        press("DURATION")
+        fun lengthOf(state: AppState, tap: (GuardianViewModel) -> Unit): Long {
+            setDeviceClock()
+            seed(state)
+            val viewModel = GuardianViewModel(app)
+            if (state == locked) viewModel.handleNfcTag("t1")
+            shadowOf(Looper.getMainLooper()).idle()
+            setDeviceClock(ahead = -2 * hour)
+            tap(viewModel)
+            shadowOf(Looper.getMainLooper()).idle()
+            val saved = repo.current.timedModeDeactivations + repo.current.timedModeReactivations
+            return saved.getValue("m1") - DeviceClock.read(app).wall
+        }
+        for ((what, length) in mapOf(
+            "the widget" to lengthOf(unlocked) { press("ACTIVATE") },
+            "a mode" to lengthOf(unlocked) { it.activateMode("m1", 15 * minute) },
+            "an unlock" to lengthOf(locked) { it.confirmUnlock(15 * minute) }
+        )) assertTrue("$what: $length", length in 15 * minute - 5_000..15 * minute)
     }
 
     @Test fun `setting the clock back does not lengthen a break`() {

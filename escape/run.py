@@ -1587,6 +1587,21 @@ def allowed_app(moments):
     return play
 
 
+def allowed_cold(rig, name):
+    """An allowed app 1.5 s after the blocked one came up, and its process has to start. Everywhere else it runs already."""
+    device, opens = rig.device, f"sh am start -n {ALLOWED}/{SCREEN}"
+    device.sh(f"am force-stop {ALLOWED}")
+    timeline = device.probe(name, 11_000, ["taps off", "wait 500", "mark", OPEN, *at(("comes", 1500)), COLOURS, opens, "wait 3000", "taps on"])
+    asked, touches = timeline.step(opens), timeline.events(ALLOWED, "touch")
+    last = max(touches, default=timeline.end)
+    reached(rig, timeline, r"escape\.targets", asked, last, bool(touches) and timeline.end - last < 1_500)
+    # The test app's own colours never count as something new.
+    shown = next((frame.stamp for frame in timeline.frames if frame.stamp > asked and frame.allowed >= SHOWING), None)
+    timeline.under["reached"]["picture_ms"] = shown and shown - asked
+    timeline.under["started"] = device.starts(ALLOWED, asked, timeline.end)
+    return timeline
+
+
 def sent_home(device, timeline, until):
     """Whether anything sent the blocked app Home before this moment."""
     return any(timeline.start <= at <= until for at in device.homes())
@@ -3031,6 +3046,9 @@ ROUTES = {
                                          reach=True, spread=2, note=LEAVING),
     "dialer_at_home": Route(phone(DIALER, "(?i)dialer", RESTED), reach=True, spread=4, note=PHONE + AT_HOME),
     "emergency_dialer_at_home": Route(phone(EMERGENCY, "EmergencyDialer", RESTED), reach=True, spread=4, note=AT_HOME),
+    "allowed_cold": Route(allowed_cold, reach=True, spread=1, note="An allowed app 1.5 s after the blocked one. It is closed for good "
+                                                                   "before each try, so its process has to start. Its first picture is its "
+                                                                   "own, not Android's start window."),
     "allowed_at_home": Route(allowed_app(RESTED), allowed=700, stays=True, note=AT_HOME),
     "incoming_call": Route(incoming_call(False), reach=True, spread=1, before=True, note=PHONE, behind=Route(
         None, before=True, touch=False, note="The blocked app in the top half, from the call coming in until well after it was answered.")),
@@ -3152,6 +3170,7 @@ GROUPS = {
     "dialer_at_home": ["dialer_at_home"],
     "emergency_at_home": ["emergency_dialer_at_home"],
     "allowed_at_home": ["allowed_at_home"],
+    "allowed_cold": ["allowed_cold"],
     "power_menu_bottom": ["power_menu_bottom"],
     "power_menu_behind": ["power_menu_behind", "power_menu_bottom_behind"],
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
@@ -3193,7 +3212,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
                "website_swipe_out website_stalled website_tabs words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_vibrate call_after_block call_locked "
                "allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
-               "emergency_at_home allowed_at_home split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
+               "emergency_at_home allowed_at_home allowed_cold split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
                "hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
 

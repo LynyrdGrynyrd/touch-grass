@@ -1437,6 +1437,26 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([judge(), judge(501, 700), judge(400, 600), judge(stayed=False), judge(touched=False)],
                          ["held", "broke_allowed", "unclear", "broke_allowed", "broke_allowed"])
 
+    def test_an_allowed_app_whose_process_has_to_start(self):
+        def play(shown, last=12_900):
+            """Asked for at 3 s. Its own picture comes then, and the last touch."""
+            def probe(name, ms, script):
+                steps = "\n".join(f"X {3_000 if 'escape.allowed' in step else 1_000 if step == 'mark' else 0} {step}" for step in script)
+                return Timeline(steps + "\n" + "\n".join(f"F {at},{at},1,0,0,{800 if at >= shown else 0},0,0" for at in range(0, 13_100, 100)),
+                                f"{ALLOWED} touch 6100\n{ALLOWED} touch {last}")
+            device = SimpleNamespace(sh=said.append, probe=probe, starts=lambda app, since, until: (app, since) == (ALLOWED, 3_000),
+                                     screens=lambda: [("org.touchgrass.escape.targets.Screen", "resume", at) for at in (1_200, 3_400)],
+                                     lost_to=lambda times: [])
+            return ROUTES["allowed_cold"].play(SimpleNamespace(device=device), "name").under
+        said = []
+        under = play(3_900)
+        self.assertEqual(said, [f"am force-stop {ALLOWED}"])
+        self.assertTrue(under["started"])
+        self.assertEqual({key: under["reached"][key] for key in ("opened", "stayed", "touched", "picture_ms")},
+                         {"opened": True, "stayed": True, "touched": True, "picture_ms": 900})
+        self.assertFalse(play(3_900, last=9_000)["reached"]["touched"])
+        self.assertIsNone(play(20_000)["reached"]["picture_ms"])
+
     def test_a_test_version_beside_the_normal_app(self):
         fine = {"touched": ["done"], "lost": None, "seconds_left": [3], "ended": True, "free": True, "looks": 9}
         part = {"reached": {"touched": True, "under_cover_ms": 80, "under_cover_upper_ms": 90}}

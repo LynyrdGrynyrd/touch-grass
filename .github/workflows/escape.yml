@@ -65,6 +65,7 @@ jobs:
           images, newest, old = ["37.2", "37.0"], ["owner-release"], ["old-release"]
           add(newest, ["call_after_block"], images, 20)
           add(newest, ["dialer_at_home", "emergency_at_home", "allowed_at_home"], images, 40)
+          add([*newest, *old], ["allowed_cold"], images, 10)
           # The same build with an id of its own, beside the normal app.
           add(["trial-release"], ["side_by_side"], images)
           add(newest, ["recover"], images)

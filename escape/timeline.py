@@ -420,6 +420,15 @@ class Timeline:
                            max(longest(clipped(high, since, until)), faint - since)]})
         return tries
 
+    def traces(self):
+        """How much of the home screen has a trace of the blocked app's colour, each time before the app is opened, and how
+        much of the screen has one when the app shows the most. The first has to be nothing and the second as much as the
+        app, or a trace says nothing."""
+        opened = [at for at, step in self.steps if step.startswith("sh am start") and self.start <= at < self.end]
+        full = max(self.frames, key=lambda frame: frame.blocked)
+        return {"home": max((value_at([(frame.stamp, frame.faint) for frame in self.frames], at) or 0 for at in opened),
+                            default=None), "app": full.faint, "app_shows": full.blocked}
+
     def step(self, name):
         """When a step of the script started."""
         return next(t for t, step in self.steps if step == name)

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import cost
-from run import EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, unasked, verdict
+from run import EMERGENCY, ROUTES, Device, Node, RigError, button, phone, reachable, telling, telltale, unasked, verdict
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -199,6 +199,17 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(tried((1200, 0, 0), (4300, 0, 0), (4700, 0, 0)), [0, 0])
         # A cover that stops halfway leaves it there, although nothing on the screen moves any more.
         self.assertEqual(tried((1200, 0, 0), (4300, 0, 900), (9100, 0, 0)), [0, 4700])
+
+    def test_a_trace_has_to_tell_the_app_from_the_home_screen(self):
+        def told(home, app, later=0):
+            frames = ((900, 0, home), (1500, 900, app), (5000, 0, later))
+            rows = "\n".join(f"F {at},{at},1,{share},-1,0,0,{share},{faint}" for at, share, faint in frames)
+            return telltale(Timeline(f"X 1000 mark\nX 1000 sh am start -n blocked/x\nX 7000 sh am start -n blocked/x\n"
+                                     f"X 9000 left\n{rows}").traces())
+        self.assertTrue(told(home=10, app=900))
+        self.assertFalse(told(home=300, app=900))
+        self.assertFalse(told(home=0, app=900, later=300))
+        self.assertFalse(told(home=0, app=0))
 
     def test_a_dialog_has_to_stay_readable(self):
         # The cover fills the lower half, then the upper half too, then nothing.

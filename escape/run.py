@@ -18,7 +18,7 @@ import traceback
 from xml.sax.saxutils import escape as xml
 
 from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
-from timeline import COLUMNS, LIMIT_MS, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by
+from timeline import COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by
 
 TG = "org.touchgrass.nfcguard"
 CODE = "com.andebugulin.nfcguard"
@@ -625,7 +625,7 @@ def home_from_cover(way):
                 "taps off", "wait 500", "mark", "loop", OPEN, "seen 3000", "wait 3500", home, "wait 3000"])
         finally:
             navigation(device, before)
-        timeline.under = {"leaving": timeline.leaving(BLOCKED, home)}
+        timeline.under = {"leaving": timeline.leaving(BLOCKED, home), "traces": timeline.traces()}
         return timeline
     return play
 
@@ -1922,6 +1922,11 @@ def behind(tried):
     return tried["left"] and tried["cover_goes_ms"] is not None
 
 
+def telltale(traces):
+    """Whether a trace of the blocked app's colour tells of the app: none on the home screen, and all of the open app."""
+    return traces["home"] is not None and traces["home"] < SHOWING and traces["app"] >= traces["app_shows"] >= NEARLY_ALL
+
+
 def clean(after):
     """Nothing of Touch Grass stayed over the home screen or over the allowed app opened next."""
     return (after["home_ms"] <= COVER_MS and after["allowed_ms"] <= COVER_MS
@@ -1986,6 +1991,8 @@ def verdict(route, control, runs):
         status = "broke_allowed"
     elif allowed is None and route.allowed or dialog is None and "dialog" in control or left is None and "after" in control:
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
+    elif "traces" in control and not telltale(control["traces"]):
+        status = "unclear"  # The upper bound rests on the trace.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"
     else:
@@ -2005,6 +2012,8 @@ def verdict(route, control, runs):
     if "homes" in control:
         notes.append(homes(runs))
     if "leaving" in control:
+        if not telltale(control["traces"]):
+            notes.append("A faint trace of the app can't be told here, so the upper bounds mean nothing.")
         notes.append("With focus off the app showed after HOME, in ms: " + ", ".join(
             f"{low} to {high}" for low, high in (tried["app_ms"] for tried in control["leaving"] if tried["left"])) + ".")
         for n, run in enumerate(runs, 1):

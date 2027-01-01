@@ -181,6 +181,29 @@ class TimelineTest(unittest.TestCase):
                           f"K 1300,{'ff14ff' * 72}\nK 1320,{'3c2846' * 72}")
         self.assertEqual(bright.covered(whole, 0, 9000), 300)
 
+    def test_nothing_is_left_of_a_cover_on_a_black_screen(self):
+        full, nothing, black, white = "f" * 288, "0" * 288, "000000" * 72, "ffffff" * 72
+
+        def hides(*frames, more=""):
+            """A full cover from 1000 to 1600, and then these colours, one frame every 100 ms: now, and if black counted."""
+            rows = "\n".join(f"K {1600 + n * 100},{colours}" for n, colours in enumerate(frames))
+            run = Timeline(f"X 0 mark\nX 9000 left\nM 1000,{full},{nothing}\nM 1600,{nothing},{nothing}\n{more}{rows}")
+            return run.hidden(APP, {}, "own"), run.counting_black().hidden(APP, {}, "own")
+        self.assertEqual(hides(*[black] * 4, white), (600, 1000))
+        self.assertEqual(hides(*["030303" * 72] * 4, white), (600, 1000))
+        # A plain cover that stands still, 20 % of one over black, and a single point that isn't black.
+        for colours in "0d1712" * 72, "030504" * 72, "000000" * 71 + "000400":
+            self.assertEqual(hides(*[colours] * 4, white), (1000, 1000), colours[-12:])
+        # Going through 20 % to black. Before, it only ended at the white.
+        self.assertEqual(hides("030504" * 72, "030504" * 72, black, black, white), (800, 1000))
+        # It comes back after the black.
+        self.assertEqual(hides(black, black, more=f"M 1800,{full},{nothing}\nM 2500,{nothing},{nothing}\n")[0], 700)
+        # A dark app's own screen.
+        for dark in "121212" * 72, "040404" * 72:
+            for after in dark, white:
+                now, before = hides(*[dark] * 4, after)
+                self.assertEqual(now, before)
+
     def test_what_is_darkened_or_faded_counts_and_is_kept_apart(self):
         frames = [f"F {at},{at},1,{share},{at // 100 % 12 * 4},0,0,{share},{share},{clear}" for at, share, clear in (
             (1000, 0, 0), (1100, 900, 0), (1200, 900, 900), (1300, 900, 900), (1400, 900, 0), (1500, 0, 0), (1600, 0, 0))]

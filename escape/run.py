@@ -2185,7 +2185,8 @@ class Rig:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
-        run["hidden_ms"] = timeline.hidden(BLOCKED, places, TG, leaves) if places else None
+        run["hidden_ms"], run["hidden_with_black_ms"] = (
+            tried.hidden(BLOCKED, places, TG, leaves) if places else None for tried in (timeline, timeline.counting_black()))
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
                 if app == BLOCKED and (route.before or timeline.start <= at) and at < timeline.end}

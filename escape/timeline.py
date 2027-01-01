@@ -25,6 +25,7 @@ LAST = FIRST >> COLUMNS - 1
 NIGHT = 0x0D, 0x17, 0x12                    # The colour of a cover.
 LEFT = 0.15         # A cover is there until less than this share of it is left. The probe does the same for the app.
 GOING_MS = 1_000    # A cover that goes is gone by then. The probe keeps the colours for as long.
+BLACK = 3           # No channel of a black screen is above this. A cover fading to black has 2, 3.45 and 2.7 when LEFT of it is left.
 TELLING = 25        # Least difference from the cover's colour, of 255, for a cell to show how much of it is left.
 # The cells whose colours the probe keeps when a cover goes.
 KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
@@ -126,8 +127,10 @@ class Timeline:
         self.cells = [(int(at), int(cover, 16) & above, int(blocked, 16) & above)
                       for at, cover, blocked in (row.split(",") for row in rows["M"])]
         self.solid = self.cells  # Only the cover's own colour, without what is left of it while it fades.
-        self.cells = self._fading([(int(at), [bytes.fromhex(colours[i:i + 6]) for i in range(0, len(colours), 6)])
-                                   for at, colours in (row.split(",") for row in rows["K"])])
+        colours = [(int(at), [bytes.fromhex(points[i:i + 6]) for i in range(0, len(points), 6)])
+                   for at, points in (row.split(",") for row in rows["K"])]
+        self.cells = self._fading(colours)
+        self.cells_with_black = self._fading(colours, black=-1)
         self.shots = [tuple(map(int, row.split(","))) for row in rows["S"]]
         self.taps = [tuple(map(int, row.split(","))) for row in rows["T"]]
         self.steps = [(int(row.split(" ", 1)[0]), row.split(" ", 1)[1]) for row in rows["X"]]
@@ -181,8 +184,17 @@ class Timeline:
             upper.append([before, self._after(last) + STAMP_MS])
         return lower, upper
 
-    def _fading(self, colours):
-        """The cells again, with the cover still where it was until less than LEFT of it is left there."""
+    def counting_black(self):
+        """The same try with covers that don't end at a black screen, to show what that rule changes."""
+        other = copy(self)
+        other.cells = self.cells_with_black
+        return other
+
+    def _fading(self, colours, black=BLACK):
+        """The cells again, with the cover still where it was until less than LEFT of it is left there.
+
+        What comes after a black screen can't tell that, because a cover is nearly black itself. So on one that is black
+        all over nothing is left of it."""
         cells, kept = list(self.solid), []
         for (_, before, _), (at, cover, _) in zip(self.solid, self.solid[1:]):
             lost = before & ~cover
@@ -193,7 +205,8 @@ class Timeline:
             then = going[-1][1]
             tell = [i for i, cell in enumerate(KEPT) if cell & lost
                     and max(abs(a - night) for a, night in zip(then[i], NIGHT)) >= TELLING]
-            gone = next((t for t, row in going if not tell or median(remains(row[i], then[i]) for i in tell) < LEFT), at)
+            gone = next((t for t, row in going if max(map(max, row)) <= black or not tell
+                         or median(remains(row[i], then[i]) for i in tell) < LEFT), at)
             if gone > at:
                 kept.append((at, gone, lost))
         for at, gone, lost in kept:

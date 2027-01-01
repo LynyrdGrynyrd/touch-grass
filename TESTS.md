@@ -305,6 +305,9 @@ Known limits:
 - **A blocked app that HOME does not close stays open behind its cover.** Its sound can go on there.
 - **Sound that was already playing goes on behind the cover.** That includes a video in the blocked app when
   focus starts inside it. The next song of an allowed player can count as new sound and send the blocked app Home.
+  On Android 12 to 13 so can music that was already playing, when the person changes headphones.
+- **A blocked app goes on working behind its cover.** It can also keep the screen on, because the cover leaves
+  the status bar free. It stops when the person leaves the app or turns the screen off.
 - **With an allow list, nothing is covered over the lock screen.** An alarm, the
   camera or a call must never be hidden there, and an allow list cannot tell them
   from other apps. A block list does cover its apps there.

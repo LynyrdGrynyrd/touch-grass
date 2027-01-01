@@ -249,7 +249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [old-release, c-release]
+        build: [old-release, c3-release]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -264,7 +264,7 @@ jobs:
         run: bash escape/emulator.sh 34
       - name: Film the routes
         run: |
-          for group in reopen split pip floating; do
+          for group in split reopen pip floating; do
             python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
               --build "${{ matrix.build }}" --commit "${{ github.sha }}" --image 34 --group "$group" \
               --helpers apks/helpers --out clips --clips

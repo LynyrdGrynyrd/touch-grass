@@ -54,8 +54,17 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
      */
     private val untilQuiet = MessageQueue.IdleHandler {
         removeCallbacks(showMeadow)
-        meadow.visibility != VISIBLE && postDelayed(showMeadow, QUIET_MS)
+        meadow.visibility != VISIBLE && (!calm || postDelayed(showMeadow, QUIET_MS))
     }
+
+    /** False while another app may be opening. The picture then neither comes nor moves. */
+    var calm = true
+        set(value) {
+            if (field == value) return
+            field = value
+            meadow.calm = value
+            if (!value) removeCallbacks(showMeadow)
+        }
 
     init {
         setBackgroundColor(GrassPalette.Night.toArgb())

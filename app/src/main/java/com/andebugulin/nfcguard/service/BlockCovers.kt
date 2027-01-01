@@ -54,13 +54,14 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
      * @param sentHome our HOME is sending this app away. Its cover then waits while Android slides the app down.
      *   Any other app can leave because a call or an allowed app comes, and the wait would hide that. It has to be
      *   known by now: Android picks the animation when it is told to remove the window, whatever we change later.
+     * @param calmIn how long until what they say may be built and drawn. Another app is opening, or a call.
      * @param waiting put them up out of sight and out of reach, because showing them later takes far less time than
      *   a new window. They are never hidden again: that waits for the main thread, which can be busy for seconds.
      * @return false when Android refused one of the windows.
      */
     fun show(
         covers: List<WindowPlan.Cover>, belowSystem: List<WindowPlan.Cover> = emptyList(),
-        explain: Boolean = false, sentHome: String? = null, waiting: Boolean = false,
+        explain: Boolean = false, sentHome: String? = null, calmIn: Long = 0L, waiting: Boolean = false,
         reason: (app: String) -> BlockReason?
     ): Boolean {
         var complete = true
@@ -82,7 +83,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
                     group.all { it.pip } -> CoverView.Says.LOCK
                     else -> CoverView.Says.WORDS
                 }
-                cover?.view?.say(says) { it.showReason(reason(key.app), site = key.host) }
+                cover?.view?.say(says, calmIn) { it.showReason(reason(key.app), site = key.host) }
                 cover
             }
         }
@@ -209,9 +210,14 @@ internal class CoverView(
     private var fill: (BlockerPanel) -> Unit = {}
     private var marked = false
     private var ready = false
+    private var calm = true
 
     private val getReady = Runnable {
         ready = true
+        update()
+    }
+    private val calmDown = Runnable {
+        calm = true
         update()
     }
 
@@ -246,19 +252,27 @@ internal class CoverView(
         waitForFirstFrame()
     }
 
-    /** Words need room. Without it they turn into the lock. */
-    fun say(says: Says, fill: (BlockerPanel) -> Unit) {
+    /**
+     * Words need room. Without it they turn into the lock. They also take the main thread and the display longer than
+     * an app needs to open, so new ones wait for [calmIn].
+     */
+    fun say(says: Says, calmIn: Long = 0L, fill: (BlockerPanel) -> Unit) {
         this.says = says
         this.fill = fill
+        calm = calmIn == 0L
+        removeCallbacks(calmDown)
+        if (!calm) postDelayed(calmDown, calmIn)
         if (ready) update()
     }
 
     private fun update() {
         val roomy = minOf(layoutParams.width, layoutParams.height) >= PANEL_DP * resources.displayMetrics.density
-        val words = says == Says.WORDS && roomy
+        val fits = says == Says.WORDS && roomy
+        val words = fits && (calm || panel?.isVisible == true)
         if (words) fill(panel ?: addPanel())
         panel?.isVisible = words
-        val mark = says != Says.NOTHING && !words
+        panel?.calm = calm
+        val mark = says != Says.NOTHING && !fits
         if (mark != marked) invalidate()
         marked = mark
     }

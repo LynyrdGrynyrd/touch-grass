@@ -151,15 +151,16 @@ class WebPagesTest {
 
     @Test fun `the cover names the app, or the site when the app is not installed`() {
         shows("m.instagram.com")
-        look()
+        val page = openWindow(1, screen, focused = true)
+        look(page)
         settle()
-        look()
+        look(page)
         settle()
         assertTrue(words().toString(), "m.instagram.com is blocked" in words())
 
         installApp(instagram)
         shadowOf(app.packageManager).getInternalMutablePackageInfo(instagram).applicationInfo!!.nonLocalizedLabel = "Instagram"
-        look()
+        look(page)
         assertTrue(words().toString(), "Instagram is blocked" in words())
     }
 

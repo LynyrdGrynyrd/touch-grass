@@ -163,6 +163,41 @@ internal class WindowEnforcer(
     private var quiet: Quiet? = null
 
     /**
+     * Another app may be opening, or a call. Until that is over, no cover gets its words or moves its picture: on a
+     * slow phone that takes so long that both the app and the end of our cover come later.
+     */
+    private class Moves {
+        private var windows = emptyList<ScreenWindow>()
+        private var since = 0L
+        private var over = 0L
+        private var ringsUntil = 0L
+
+        fun look(seen: List<ScreenWindow>, now: Long) {
+            val windows = withoutOurs(seen)
+            if (windows == this.windows) return
+            if (windows.any { new -> new.kind == ScreenWindow.Kind.SYSTEM && this.windows.none { it.id == new.id } }) ringsUntil = 0L
+            this.windows = windows
+            // Some windows never rest, such as one that the person drags.
+            if (now >= over) since = now
+            // While one app makes way for another, none has the focus.
+            over = now + if (windows.any { it.focused }) SETTLE_MS else NO_FOCUS_MS
+        }
+
+        /** The list will have it in a moment. */
+        fun opens(now: Long) {
+            if (now >= over) since = now
+            over = now + NO_FOCUS_MS
+        }
+
+        fun rings(now: Long) {
+            ringsUntil = now + POP_UP_MS
+        }
+
+        fun untilOver(now: Long) = (maxOf(minOf(over, since + MAX_MOVES_MS), ringsUntil) - now).coerceAtLeast(0L)
+    }
+    private val moves = Moves()
+
+    /**
      * What plays, and since when. Android gives every player a number and does not say which app it belongs to.
      * Null while we don't listen.
      */
@@ -218,6 +253,7 @@ internal class WindowEnforcer(
         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
             val now = SystemClock.elapsedRealtime()
+            moves.opens(now)
             // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
             // listed, but the next window is, sometimes before it reports itself. Later versions hold an event back
             // until they list its window.
@@ -254,6 +290,7 @@ internal class WindowEnforcer(
             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
         }
         covers.uncover()
+        moves.rings(now)
         home.overtakenBy(null)
         quiet = null
         lastApps?.moved = true
@@ -292,6 +329,7 @@ internal class WindowEnforcer(
         // We close a blocked picture-in-picture window ourselves, so it does not stay where it was.
         fun AccessibilityWindowInfo.isBlocked() = named().app?.let { BlockDecider.blocks(rule, it, exempt) } == true
         val inList = shown.map { it.named() }
+        moves.look(inList, now)
         val noApp = inList.none { it.kind == ScreenWindow.Kind.APP && !it.pip && it.display == ScreenWindow.MAIN_DISPLAY }
         val hidden = noApp && WindowPlanner.isHidden(inList, screen, exempt)
         val couldBeSeen = noApp && !locked && !hidden
@@ -411,7 +449,7 @@ internal class WindowEnforcer(
         val next = if (callFirst && Build.VERSION.SDK_INT > Build.VERSION_CODES.O) fullPlan().covers.filterNot { it.leaving }
             else plan.covers
         fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
-            sentHome = plan.home?.app?.takeIf(home::sentFor), waiting = callFirst, reason)
+            sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
         val complete = cover() || callFirst
         if (next.isNotEmpty()) warm = true
         // Not in this look: whoever started focus waits for it.
@@ -555,8 +593,7 @@ internal class WindowEnforcer(
             quiet = null
             return null
         }
-        // Our own windows come and go above them, which moves their layers.
-        val windows = seen.filter { it.kind != ScreenWindow.Kind.OWN }.sortedBy { it.layer }.map { it.copy(layer = 0) }
+        val windows = withoutOurs(seen)
         val system = windows.filter { it.kind == ScreenWindow.Kind.SYSTEM }.mapTo(HashSet()) { it.id }
         val quiet = quiet?.takeIf { it.app == app } ?: Quiet(app, now, system).also { quiet = it }
         // Such as a notification that the person is about to tap.
@@ -748,6 +785,16 @@ internal class WindowEnforcer(
          * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.
          */
         private const val NO_APP_WAIT_MS = 200L
+        /** Between two changes of the list while an app opens. */
+        private const val SETTLE_MS = 300L
+        /** An app that starts slowly takes this long to get the focus. Measured on Android 14 to 17. */
+        private const val NO_FOCUS_MS = 1_500L
+        private const val MAX_MOVES_MS = 3_000L
+        /** From the first ring to the pop-up of the call. Measured on Android 16 and 17. */
+        private const val POP_UP_MS = 2_000L
+        /** Our own windows come and go above the others, which moves their layers. */
+        private fun withoutOurs(seen: List<ScreenWindow>) =
+            seen.filter { it.kind != ScreenWindow.Kind.OWN }.sortedBy { it.layer }.map { it.copy(layer = 0) }
         private val ERROR_DIALOGS =
             setOf("com.android.server.am.AppErrorDialog", "com.android.server.am.AppNotRespondingDialog")
         /** Stands for the window of an app that Android left out of the list. */

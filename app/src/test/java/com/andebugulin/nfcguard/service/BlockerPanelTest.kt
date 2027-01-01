@@ -179,7 +179,16 @@ class BlockerPanelTest {
                 main.idleFor(Duration.ofMillis(200))
                 assertFalse("it never gets quiet", panel.meadow().isShown)
             }
-            main.idleFor(Duration.ofMillis(100))
+            panel.calm = false
+            assertFalse("nor does it move", panel.meadow().calm)
+            somethingComes()
+            main.idleFor(Duration.ofSeconds(1))
+            assertFalse("another app is opening", panel.meadow().isShown)
+            panel.calm = true
+            somethingComes()
+            main.idleFor(Duration.ofMillis(299))
+            assertFalse(panel.meadow().isShown)
+            main.idleFor(Duration.ofMillis(1))
             assertTrue(panel.meadow().isShown)
             main.idleFor(Duration.ofMillis(20))
             assertEquals("its place was free all along", words, panel.words())

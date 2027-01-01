@@ -34,6 +34,13 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
     private val corners = Path()
     private val scroll = ViewTreeObserver.OnScrollChangedListener { updateMotion() }
     private var stopObserving: (() -> Unit)? = null
+    /** False while another app may be opening. What is left of the movement is skipped then. */
+    var calm = true
+        set(value) {
+            if (field == value) return
+            field = value
+            updateMotion()
+        }
     var motionEnabled = false
         private set
     /** Drawn on the main thread, which the next cover needs too. So a slow phone gets fewer frames, or only the last. */
@@ -100,9 +107,14 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
     }
 
     private fun updateMotion() {
-        if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+        if (!calm) {
+            // Without a last frame, which would take as long as the others.
+            closing.cancel()
+            frameBegan = 0L
+        } else if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
             getLocalVisibleRect(viewport)) {
             if (frame == 0 && !closing.isStarted) closing.start()
+            else if (!closing.isStarted) finish()
         } else if (still || closing.isStarted) finish()
     }
 

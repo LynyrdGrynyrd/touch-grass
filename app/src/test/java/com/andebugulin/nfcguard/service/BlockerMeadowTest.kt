@@ -78,6 +78,18 @@ class BlockerMeadowTest {
             assertTrue(locked.sameAs(seal(85)))
             meadow.newBlock()
             assertFalse(locked.sameAs(seal(8)))
+
+            val stopped = seal(12)
+            assertFalse(locked.sameAs(stopped))
+            meadow.calm = false
+            assertFalse("not even a last frame", meadow.isDirty)
+            assertTrue("another app is opening and needs the time", stopped.sameAs(seal(85)))
+            assertFalse(meadow.isDirty)
+            meadow.calm = true
+            assertTrue("it has closed meanwhile", locked.sameAs(seal(1)))
+
+            meadow.newBlock()
+            seal(8)
             MeadowPreferences(controller.get()).setMotionEnabled(false)
             assertTrue(locked.sameAs(seal(4)))
         }

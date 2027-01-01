@@ -45,6 +45,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -696,9 +697,9 @@ class WindowEnforcerTest {
         look(openWindow(1, screen, focused = true))
         val cover = covers().single()
         repeat(60) { round ->
-            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+            ShadowSystemClock.advanceBy(Duration.ofMillis(300))
             look(openWindow(1, if (round % 2 == 0) bottom else screen, focused = true))
-            main.idleFor(Duration.ofMillis(100))
+            main.idleFor(Duration.ofMillis(300))
             assertSame(cover, covers().single())
             assertEquals(screen, cover.bounds())
             assertEquals("round $round", round >= 2, cover.panels().isNotEmpty())
@@ -2083,7 +2084,7 @@ class WindowEnforcerTest {
     @Test fun `split screen covers one half with words and follows the divider`() {
         opened(1, social)
         opened(2, notes)
-        val look = requireNotNull(look(openWindow(1, top), openWindow(2, bottom)))
+        val look = requireNotNull(look(openWindow(1, top), openWindow(2, bottom, focused = true)))
         assertTrue(look.applied && look.otherApp && !look.sentHome)
         assertEquals(0, homes())
         val cover = covers().single()
@@ -2100,7 +2101,8 @@ class WindowEnforcerTest {
 
         look(openWindow(1, Rect(0, 0, 400, 100)), openWindow(2, Rect(0, 110, 400, 800)))
         assertFalse("no room for words", panel.isVisible)
-        look(openWindow(1, top), openWindow(2, bottom))
+        look(openWindow(1, top), openWindow(2, bottom, focused = true))
+        main.idleFor(Duration.ofMillis(300))
         assertTrue(panel.isVisible)
     }
 
@@ -2125,7 +2127,7 @@ class WindowEnforcerTest {
         opened(2, notes)
         look(openWindow(1, screen))
         val cover = covers().single()
-        look(openWindow(1, top), openWindow(2, bottom))
+        look(openWindow(1, top), openWindow(2, bottom, focused = true))
         assertSame(cover, covers().single())
         assertEquals(top, cover.bounds())
         main.idleFor(Duration.ofSeconds(1))
@@ -2147,6 +2149,124 @@ class WindowEnforcerTest {
         assertFalse("the divider must stay movable", edge.takesTouches())
         main.idleFor(Duration.ofSeconds(1))
         assertTrue(edge.panels().isEmpty())
+    }
+
+    /** On the Android 17 emulator, words that came at the same moment kept a cover over the emergency dialer for 0.76 seconds. */
+    @Test fun `a cover says nothing new while another app is opening`() {
+        opened(1, social)
+        opened(2, notes)
+        fun View.says() = panels().any { it.isVisible }
+        fun words(after: Long, vararg windows: AccessibilityWindowInfo): Boolean {
+            look(*windows)
+            main.idleFor(Duration.ofMillis(after - 50))
+            assertFalse("not yet", covers().single().says())
+            main.idleFor(Duration.ofMillis(50))
+            return covers().single().says()
+        }
+        val split = arrayOf(openWindow(1, top), openWindow(2, bottom, focused = true))
+        assertTrue("once nothing has changed for a moment", words(after = 300, *split))
+        val moved = arrayOf(openWindow(1, Rect(0, 0, 400, 380)), openWindow(2, bottom, focused = true))
+        look(*moved)
+        assertTrue("words that are there stay", covers().single().says())
+        val panel = covers().single().panels().single()
+        assertFalse("but the picture waits", panel.calm)
+        main.idleFor(Duration.ofMillis(300))
+        assertTrue(panel.calm)
+
+        enforcer.clear()
+        look(openWindow(1, screen, focused = true))
+        main.idleFor(Duration.ofMillis(1_400))
+        look(openWindow(1, screen))
+        main.idleFor(Duration.ofMillis(100))
+        look(openWindow(1, screen))
+        main.idleFor(Duration.ofMillis(1_300))
+        assertFalse("they are due, but something has taken the focus and is not there yet", covers().single().says())
+        main.idleFor(Duration.ofMillis(100))
+        assertTrue("it never came", covers().single().says())
+
+        enforcer.clear()
+        repeat(16) { round ->
+            look(openWindow(1, Rect(0, 0, 400, 380 - round % 2)), openWindow(2, bottom, focused = true))
+            assertFalse("round $round", round < 14 && covers().single().says())
+            main.idleFor(Duration.ofMillis(200))
+        }
+        look(openWindow(1, Rect(0, 0, 400, 380)), openWindow(2, bottom, focused = true))
+        assertTrue("some windows never rest", covers().single().says())
+    }
+
+    /** The pop-up lies below our covers until one of them has made room, and that waits for the same thread as the words. */
+    @Test fun `after a ring a cover says nothing until the pop-up of the call is there`() {
+        opened(1, social)
+        opened(2, notes)
+        opened(91, "com.android.systemui")
+        fun saying() = covers().flatMap { it.panels() }.count { it.isVisible }
+        val split = arrayOf(openWindow(1, top), openWindow(2, bottom, focused = true))
+        fun rings() {
+            look(*split)
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals(1, saying())
+            enforcer.callStarts()
+            look(*split)
+            main.idleFor(Duration.ofMillis(300))
+            look(*split)
+            assertEquals("covered again", 1, covers().size)
+        }
+        rings()
+        look(openWindow(1, Rect(0, 0, 400, 380)), openWindow(2, bottom, focused = true))
+        main.idleFor(Duration.ofMillis(900))
+        assertEquals("something has changed, but the call has no pop-up yet", 0, saying())
+        val call = system(91, Rect(0, 0, 400, 80))
+        look(*split, call)
+        main.idleFor(Duration.ofMillis(250))
+        assertEquals(0, saying())
+        main.idleFor(Duration.ofMillis(50))
+        assertEquals(1, saying())
+
+        rings()
+        main.idleFor(Duration.ofMillis(1_600))
+        assertEquals(0, saying())
+        main.idleFor(Duration.ofMillis(100))
+        assertEquals("it never came", 1, saying())
+    }
+
+    @Test fun `from the first event of a phone app on a cover says nothing until that has come`() {
+        opened(1, social)
+        opened(2, notes)
+        fun panel() = covers().single().panels().singleOrNull { it.isVisible }
+        val split = arrayOf(openWindow(1, bottom), openWindow(2, top, focused = true))
+        look(*split)
+        main.idleFor(Duration.ofSeconds(1))
+        assertNotNull(panel())
+
+        opened(20, "com.android.phone")
+        look(*split)
+        main.idleFor(Duration.ofMillis(500))
+        look(*split)
+        main.idleFor(Duration.ofMillis(900))
+        assertNull("covered again, but the list may still be behind", panel())
+        main.idleFor(Duration.ofMillis(100))
+        assertNotNull("it never came", panel())
+
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10))
+        opened(21, "com.android.phone")
+        look(openWindow(21, screen, focused = true))
+        assertTrue(covers().isEmpty())
+        look(*split)
+        main.idleFor(Duration.ofMillis(250))
+        assertNull(panel())
+        main.idleFor(Duration.ofMillis(100))
+        assertNotNull("it has gone again", panel())
+
+        // One more dialog of a phone app in the other half leaves the cover up.
+        val besidePhone = arrayOf(openWindow(1, bottom), openWindow(21, top, focused = true))
+        look(*besidePhone)
+        main.idleFor(Duration.ofSeconds(1))
+        assertTrue(requireNotNull(panel()).calm)
+        opened(22, "com.android.phone")
+        look(*besidePhone)
+        assertFalse("its picture stops, because this may be a call", requireNotNull(panel()).calm)
+        main.idleFor(Duration.ofMillis(1_500))
+        assertTrue(requireNotNull(panel()).calm)
     }
 
     private fun View.panels() = (this as ViewGroup).children.filterIsInstance<BlockerPanel>().toList()
@@ -2367,8 +2487,9 @@ class WindowEnforcerTest {
         assertSame("a new window takes longer than showing one", prepared, covers().single { it.bounds().top == 0 })
         assertEquals(Rect(0, 0, 400, 385), prepared.bounds())
         assertTrue(waiting().isEmpty())
-        assertEquals("what it says comes after its first frame", 0, prepared.childCount)
-        main.idleFor(Duration.ofMillis(100))
+        main.idleFor(Duration.ofMillis(250))
+        assertEquals("the phone app is still opening, and the words would hold it up", 0, prepared.childCount)
+        main.idleFor(Duration.ofMillis(50))
         assertEquals(1, prepared.childCount)
         assertEquals(1, announce(prepared))
 
@@ -2422,7 +2543,7 @@ class WindowEnforcerTest {
         look(openWindow(70, bottom, focused = true), openWindow(1, top))
         assertSame(prepared, covers().single())
         assertEquals(0, prepared.animations())
-        main.idleFor(Duration.ofMillis(100))
+        main.idleFor(Duration.ofMillis(300))
         assertTrue(prepared.panels().isNotEmpty())
         assertEquals(1, homes())
     }

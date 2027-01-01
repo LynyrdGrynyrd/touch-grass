@@ -266,6 +266,14 @@ frames of more than 50 ms, less one for each quicker frame, it shows the finishe
 On any phone the picture moves only while the lock closes, for 1.2 seconds. A cover that stays up is not drawn again.
 It comes after the words, once the main thread has had nothing to do for 0.3 seconds. Until then its place is empty.
 
+Both wait while another app may be opening. In traces from Android 14, 16 and 17 the moving picture kept the main
+thread busy for 0.4 to 0.9 of its 1.2 seconds, and events of something that opened meanwhile came up to 0.28 seconds
+late. So a cover gets its words once the window list has not changed for 0.3 seconds. If no window has the focus, it is
+1.5 seconds: that is how the list looks while an app starts. The first event of a phone app counts like that too.
+After a ring it takes until the list has the pop-up of the call, 2 seconds at most, because the pop-up is below the
+cover until that has made room. A picture that already moves stops where it is, and is the finished one afterwards.
+Words that are there stay. Changes that go on and on hold nothing up for longer than 3 seconds.
+
 The first window of a process is the slow one. On the Android 17 emulator it took up to 0.9 seconds, and
 later ones about 0.05. So the first look at something allowed after focus or our process has started puts up
 a window of one pixel, which can't be seen or touched, takes it down after one frame and lays out the words

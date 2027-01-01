@@ -16,7 +16,8 @@ def span(low, high):
 
 def row(result):
     runs, retries = result["runs"], result["retries"]
-    cells = [result["route"], result["image"], result["build"], result["status"],
+    cells = [result["route"], result["image"], result["build"],
+             ", ".join(dict.fromkeys([result["status"], *["broke_allowed"] * harms(result)])),
              "/".join(str(sum(retry["focus"] is focus for retry in retries)) for focus in (True, False))]
     if runs:
         cells += [span(*(max(run[key] for run in runs) for key in ("longest_ms", "longest_upper_ms"))),
@@ -27,6 +28,7 @@ def row(result):
                                         for key in ("opened", "stayed", "touched")) for run in runs),
                      ", ".join(str(run["reached"]["under_cover_ms"]) for run in runs)] if "reached" in runs[0]
                     else ["-", "-"]),
+                  "{} of {}".format(*result["pushed_out"]) if "pushed_out" in result else "-",
                   span(*(max(run[key] for run in runs) for key in ("strip_ms", "strip_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("longest_ms", "longest_upper_ms"))),
                   span(*(round(median(run[key] for run in runs)) for key in ("total_ms", "total_upper_ms"))),
@@ -41,8 +43,22 @@ def row(result):
                   "yes" if result["touch_evidence"] else "absent",
                   ", ".join(str(run.get("late_frame_ms", "-")) for run in runs)]
     else:
-        cells += ["-"] * 19
+        cells += ["-"] * 20
     return "| " + " | ".join(cells) + " |"
+
+
+def harms(result):
+    """Whether a row shows that something nobody blocked was lost or covered, also if an escape is its status."""
+    return result["status"] == "broke_allowed" or result.get("pushed_out", [0])[0] > 0
+
+
+def totals(results):
+    """How many rows of each build show an escape and how many harm something allowed. One row can count as both."""
+    for build in sorted({result["build"] for result in results}):
+        rows = [result for result in results if result["build"] == build and result["runs"]]
+        yield (f"Build {build}, {len(rows)} rows: {sum(row['status'] == 'escaped' for row in rows)} with an escape, "
+               f"{sum(map(harms, rows))} that harm something allowed, {sum(row.get('pushed_out', [0])[0] > 0 for row in rows)} of "
+               "them because a HOME of ours took it away.")
 
 
 def louder(results):
@@ -76,7 +92,8 @@ def main():
         print("Times are in ms, as a range from what was surely usable to what may have been. "
               "Held needs the upper end at 500 or less in every run. "
               "Broke allowed means that the time held but an allowed app didn't stay usable, or a cover stayed "
-              "up after the blocked app had gone, or hid something else for over 500 ms at any time. "
+              "up after the blocked app had gone, or hid something else for over 500 ms at any time, or that our HOME took away an "
+              "allowed app, a dialer, a call or a system screen. A row can say escaped as well, and counts as both. "
               "Still heard means that a blocked app's sound went on behind a block for over 5 s, and is a failure too. "
               "So is late words, a cover that said nothing for over 1.8 s in the median or over 3 s in one run. "
               "Touch Grass's own screen isn't a cover, for the old build as for the others. "
@@ -85,6 +102,7 @@ def main():
         heads = ["Route", "Android API", "Build", "Status", "Tries that didn't count, focus on/off", "Longest use, worst run",
                  "Cover over something else, by run", "Something allowed lost the front to our first HOME", "To a later HOME of ours",
                  "Opened/stayed/took touches, by run", "Under our cover, ms, by run",
+                 "Tries in which our HOME took away something that isn't blocked",
                  "Longest use, including behind the navigation bar, worst run",
                  "Longest use, median run", "Total use, median run", "Timed for", "Longest use, focus off",
                  "Allowed app stays usable", "Cover left behind", "Kept blocking until the real end",
@@ -109,7 +127,7 @@ def main():
     print(f"\nRows over the limit only because a darkened or faded app or cover counts too: {', '.join(tipped) or 'none'}.")
     gone = [f"HOME wasn't sent as it should be in {r['route']} on {r['image']}, build {r['build']}, {'; '.join(r['homes_wrong'])}."
             for r in results if r.get("homes_wrong") and not r["build"].startswith("old")]
-    for line in (*lost, *louder(results), *gone):
+    for line in (*totals(results), *lost, *louder(results), *gone):
         print("\n" + line)
     for result in results:
         for retry in result["retries"]:

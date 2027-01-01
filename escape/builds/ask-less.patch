@@ -1,0 +1,24 @@
+Commit 2ebb0a6d922b2eb777e52bd20511140ccd4e9fc4
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index a57a202..db30f9b 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -61,7 +61,7 @@ internal class WindowEnforcer(
+         val applied: Boolean,
+         /** HOME was sent for an app that has only just come into view, so nobody has read the cover yet. */
+         val sentHome: Boolean,
+-        /** An allowed app is in view, not counting home screens, or a call is opening, rings or is on. */
++        /** An allowed app is in view, not counting home screens, or a call is opening. Or one rings or is on while nothing is blocked. */
+         val otherApp: Boolean,
+         /** Look again after this long, even if no window changes. */
+         val nextLook: Long,
+@@ -539,7 +539,8 @@ internal class WindowEnforcer(
+             blocked = plan.blocked,
+             applied = complete || sent != null && sent != ForceCloseEnforcer.HomeResult.FAILED,
+             sentHome = sent == ForceCloseEnforcer.HomeResult.SENT && home.tries == 1 && !rested,
+-            otherApp = otherApp || opening != null || service.isCallOn(),
++            // Android can take long to answer while the phone begins to ring, and a cover has to make room for the call then.
++            otherApp = otherApp || opening != null || plan.blocked.isEmpty() && service.isCallOn(),
+             nextLook = waits.min(),
+             noApp = noApp && unlisted == null,
+             askUsage = askUsage || ask || callMissing

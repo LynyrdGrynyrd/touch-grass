@@ -35,6 +35,7 @@ BLOCKED = "org.touchgrass.escape.blocked"
 ALLOWED = "org.touchgrass.escape.allowed"
 CHROME = "com.android.chrome"
 OTHER = "org.touchgrass.escape.other"
+FREE = ALLOWED, OTHER  # The target apps that no session blocks.
 SCREEN = "org.touchgrass.escape.targets.Screen"
 FLOATER = "org.touchgrass.escape.targets.Floater"
 MODAL = "org.touchgrass.escape.targets.Modal"
@@ -58,6 +59,8 @@ HEARD_MS = 5_000   # A blocked app's sound may go on behind a block for this lon
 WORDS_MS = 1_800, 3_000  # A cover may say nothing for this long in the median, and in any single run.
 CLOCK_MS = 20  # Android's log and the recording have different clocks, and can be compared this well.
 OWN_HOME_MS = 3_000  # A HOME this soon after the rig asked for one is the rig's own. Starting the command takes time.
+HOME_TAKES_MS = 5_000  # So long after a HOME the home screen can take to come, and what was in front to leave.
+OPENING_MS = 3_000  # Whatever was asked for is in front within this time, or it never comes.
 DIGIT = 400         # Pixels that change at least when a dialer shows one digit more.
 PATCH = 0.002       # Least share of the screen a button of a call takes up.
 BUSY_ATTEMPTS = 20  # At least this many attempts of a run have to meet a busy main thread.
@@ -109,6 +112,7 @@ class Device:
         self.restarts = 0
         self.others = set()  # The colours that filled the screen with focus off.
         # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
+        self.pushed = []  # What a HOME of ours took away before the recording of this try began.
         self.evidence = []  # What the probe asks for once the blocked app has been open for 4 s.
         self.first_blocks = []
         self.dialogs = []  # Android's dialogs about hanging or crashed apps that were open before the first start.
@@ -307,6 +311,17 @@ class Device:
         booted = self.booted()
         return [round(float(at) * 1000 - booted) for at, by in re.findall(r"^ *(\d+\.\d+) .* from uid (\d+)", said, re.M)
                 if by != but]
+
+    def pushed_out(self, log, homes):
+        """What these HOMEs took away, by what the target apps logged and by Android's own logs. See pushed_out below."""
+        said = self.sh("logcat -d -b system -v epoch | grep -F 'START u0'", check=False)
+        booted = self.booted()
+        asked = [(app, round(float(at) * 1000 - booted)) for at, app in
+                 re.findall(r"^ *(\d+\.\d+) .*START u0 \{.*?cmp=([\w.]+)/", said, re.M)]
+        # The target apps share their screens' names, so only what they log themselves tells them apart.
+        shown = [entry for entry in log if entry[0] in FREE and entry[1] in ("resume", "pause")] + [
+            entry for entry in self.screens() if not entry[0].startswith("org.touchgrass.escape.")]
+        return pushed_out(homes, shown, asked)
 
     def opened_by_button(self, since):
         """Whether the lock screen opened the emergency dialer after this moment, or None if nothing opened it."""
@@ -1630,7 +1645,10 @@ def cover_up(device, blocked_first=True):
     device.sh("logcat -c", check=False)
     script, _ = halves(device, blocked_first)
     play_steps(device, [*script, "wait 4000"])
-    return logged(device.sh("logcat -d -v raw -s TGEscape:I"))
+    log = logged(device.sh("logcat -d -v raw -s TGEscape:I"))
+    # The old build goes Home at once, and the recording that starts later begins with an empty log.
+    device.pushed = device.pushed_out(log, device.homes())
+    return log
 
 
 def button(nodes, pattern):
@@ -1866,15 +1884,24 @@ def how_lost(device, name):
     return {"ended": re.findall(r"DisconnectCause \[ Code: \((\w+)\)", said)[-1:], "dropped_ms": dropped(said)}
 
 
-def incoming_call(locked, vibrates=False):
+def left_for_home(device):
+    """The blocked app opened and left again, so that no cover is up. The small card after a block is gone by the end."""
+    device.start(BLOCKED)
+    time.sleep(1.5)
+    device.home()
+    time.sleep(6)
+    return []
+
+
+def incoming_call(locked, vibrates=False, before=cover_up):
     def play(rig, name):
-        """A call comes in while a cover is up: as a pop-up, or with the phone locked on the whole screen."""
+        """A call comes in while a cover is up, or at the home screen: as a pop-up, or with the phone locked on the whole screen."""
         # Without a PIN Android 10 still wakes up unlocked after 2 s.
         with pin(rig.device) if locked else on_vibrate(rig.device) if vibrates else nullcontext():
             return answered(rig, name)
 
     def answered(rig, name):
-        device, spot = rig.device, f"answer, locked {locked}"
+        device, spot = rig.device, ("answer", locked, before)
 
         def ring():
             if locked:
@@ -1884,7 +1911,7 @@ def incoming_call(locked, vibrates=False):
 
         try:
             if not rig.focused and spot not in rig.spots:
-                cover_up(device)
+                before(device)
                 ring()
                 rig.spots[spot] = find_answer(device, locked)
                 device.hang_up()
@@ -1893,8 +1920,8 @@ def incoming_call(locked, vibrates=False):
                 # Android 10 wouldn't split the screen again otherwise, and a call has other buttons beside an app.
                 device.settle()
             way, box, _, coloured = rig.spots[spot]
-            opened = cover_up(device)
-            got = {"cover_up": device.covered(), "opened": True}
+            opened = before(device)
+            got = {"opened": True} | ({"cover_up": device.covered()} if before is cover_up else {})
 
             def work():
                 device.mark("mark")
@@ -3056,6 +3083,8 @@ ROUTES = {
     "incoming_call_vibrate": Route(incoming_call(False, vibrates=True), reach=True, spread=1, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, spread=1, note=PHONE),
     "call_turns": Route(incoming_call(False), reach=True, turns=True, note=PHONE + " Focus went off and on in turns: off, on, on, off and so on."),
+    "call_at_home": Route(incoming_call(False, before=left_for_home), reach=True, turns=True, note=PHONE + " The blocked app was opened "
+                          "and left first, so the phone rings at the home screen and no cover is up. Focus went off and on in turns."),
     "call_after_block": Route(call_after_block, reach=True, spread=1, note=PHONE + " It rings 0.5 to 1.6 s after the blocked app came "
                               "up, and Answer is touched as soon as it can be seen."),
     "power_menu": Route(power_menu(True), reach=True, spread=1),
@@ -3136,6 +3165,7 @@ BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phon
           "incoming_call_locked",
           "power_menu", "power_menu_bottom", "power_menu_behind", "power_menu_bottom_behind", "emergency_button_after_cover", "shade_split",
           "shade_split_full", "turned_split"}
+FAILED = "escaped", "still_heard", "late_words"  # What stays the status of a row that harms something allowed as well.
 RESTED_MS = 5_000, 6_500  # A silent app that is left alone behind its cover is sent Home this long after the last change.
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
@@ -3163,7 +3193,7 @@ GROUPS = {
     "return": ["recents_return", "notification", "bubble"],
     "over_lock": ["blocked_call_locked", "over_lock_screen", "over_lock_screen_unlocked"],
     "after_block": ["allowed_after_block"],
-    "allowed": ["dialer", "emergency_dialer", "call"],
+    "allowed": ["dialer", "emergency_dialer", "call", "emergency_dialer_over_app"],
     "dialer": ["dialer"],
     "dialer_cold": ["dialer_cold"],
     "dialer_after_block": ["dialer_after_block"],
@@ -3179,10 +3209,11 @@ GROUPS = {
     "call": ["incoming_call"],
     "call_vibrate": ["incoming_call_vibrate"],
     "call_turns": ["call_turns"],
+    "call_at_home": ["call_at_home"],
     "call_locked": ["incoming_call_locked"],
     "call_after_block": ["call_after_block"],
     "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
-    "power_menu": ["power_menu", "emergency_dialer_over_app"],
+    "power_menu": ["power_menu"],
     "emergency_button": ["emergency_button"],
     "emergency_button_after_cover": ["emergency_button_after_cover"],
     "obscured": ["shy_app", "permission_dialog"],
@@ -3283,6 +3314,7 @@ class Rig:
     def play_once(self, key, suffix):
         route = ROUTES[key]
         self.device.settle()
+        self.device.pushed = []
         name = f"{self.build}-{key}-{suffix}"
         timeline = route.play(self, name)
         add_own_screen(self.device, name, timeline)
@@ -3331,6 +3363,9 @@ class Rig:
         asked, run["our_homes"] = ([len(unasked(timeline, self.device.homes(but))) for but in (None, button)]
                                    if self.device.notes_home else (None, None))
         run["button_homes"] = asked and asked - run["our_homes"]
+        # Each with the time in the recording, which is negative for one before it began.
+        run["pushed_out"] = [[at - timeline.frames[0].stamp, names] for at, names in self.device.pushed + self.device.pushed_out(
+            timeline.log, unasked(timeline, self.device.homes(button)))] if self.device.notes_home else None
         life = run.get("life") or [
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp]
         run["late_frame_ms"] = late_frame(life)
@@ -3409,6 +3444,14 @@ class Rig:
                 result["status"] = "unclear"
                 result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
             result["homes_wrong"] = wrong_homes(name, runs)
+            pushed = [run["pushed_out"] for run in runs if run.get("pushed_out")]
+            # How many tries of how many. An escape stays one, and the summary counts such a row as both.
+            result["pushed_out"] = [len(pushed), len(runs)]
+            if pushed:
+                result["note"] += (f" Our HOME took away something that isn't blocked in {len(pushed)} of {len(runs)} tries: "
+                                   + ", ".join(sorted({app for homes in pushed for _, gone in homes for app in gone})) + ".")
+                if result["status"] not in FAILED:
+                    result["status"] = "broke_allowed"
             if "calls" in result:
                 result["calls"]["alone"] = result["status"]
                 if result["status"] == "held" and (self.common["image"] in calls.DROPS or result["calls"]["on"]["dropped"]):
@@ -3448,6 +3491,34 @@ def unasked(timeline, homes):
         if own is not None:
             homes.remove(own)
     return homes
+
+
+def pushed_out(homes, shown, asked):
+    """What each HOME of ours took away from the person, as [when, names]: whatever was in front or still opening when it came,
+    but for the blocked app. Shown has (name, resume or pause, at) for every other screen, and asked (app, at) for each that
+    anything asked Android for. The power menu, the shade and the volume panel are windows and no screens, so they're in neither."""
+    found, is_home = [], lambda name: "launcher" in name.lower()
+    for home in homes:
+        soon = sorted((at, event, name) for name, event, at in shown if home - CLOCK_MS <= at < home + HOME_TAKES_MS)
+        there = next((at for at, event, name in soon if event == "resume" and is_home(name)), None)
+        if there is None:
+            continue  # The home screen didn't come, so nothing had to go.
+        gone = []
+        for name in sorted({name for _, event, name in soon if event == "pause" and not is_home(name)}):
+            left = next(at for at, event, other in soon if (event, other) == ("pause", name))
+            # Without an earlier entry it was in front before the log begins.
+            if max((at for other, event, at in shown if (event, other) == ("resume", name) and at < left), default=0) <= there:
+                gone.append(name)
+        # Only what was asked for last can still be opening. A real app's screen has another name than the app.
+        app, since = max(((app, at) for app, at in asked if at <= home + CLOCK_MS and not is_home(app)),
+                         key=lambda entry: entry[1], default=(None, 0))
+        if app != BLOCKED and since >= home - OPENING_MS and not any(
+                event == "resume" and since - CLOCK_MS <= at < since + OPENING_MS
+                and (name == app if app in FREE else name not in FREE and not is_home(name)) for name, event, at in shown):
+            gone.append(app)
+        if gone:
+            found.append([home, gone])
+    return found
 
 
 def late_frame(life):

@@ -12,12 +12,12 @@ import sys
 
 DROPS = "36", "37.0", "37.2"          # Where the modem does that.
 POPUPS, LOCKED = ("incoming_call", "incoming_call_vibrate", "call_after_block"), ("incoming_call_locked",)
-BLOCKS, TURNS = (*POPUPS, *LOCKED), ("call_turns",)
-ROUTES = *BLOCKS, *TURNS
+BLOCKS, TURNS, AT_HOME = (*POPUPS, *LOCKED), ("call_turns",), ("call_at_home",)
+ROUTES = *BLOCKS, *TURNS, *AT_HOME
 # What is judged together: all of it first, and then its parts. In blocks the calls with focus off came first, on an emulator
 # that had run for less time. Those in turns are judged on their own.
 TOGETHER = ((("all calls", BLOCKS), ("pop-up calls", POPUPS), ("calls with the phone locked", LOCKED)),
-            (("calls with focus off and on in turns", TURNS),))
+            (("calls with focus off and on in turns", TURNS),), (("calls at the home screen in turns", AT_HOME),))
 LIKELY = 0.05                         # Below this the difference counts as real.
 MOST = 0.10                           # Focus may cost at most this share of calls, by the upper end.
 Z = 1.96                              # For an interval of 95 %.

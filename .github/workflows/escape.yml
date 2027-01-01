@@ -68,12 +68,17 @@ jobs:
           for copy in "", " again":
               add(newest, ["call_turns"], images, 20, copy)
           add(old, ["call_turns"], images, 20)
-          # Only for measuring: the same build, but it does nothing when the phone rings, or never asks Android for the audio mode.
-          add(["measure-release", "measure-heard-release"], ["call_turns"], ["37.0"], 20)
+          # The same calls at the home screen, without a cover.
+          add([*newest, *old], ["call_at_home"], ["37.0"], 20)
+          # Two builds like it. One does nothing when the phone rings and is only for measuring. The other never asks Android for the
+          # audio mode while something blocked is in view.
+          add(["measure-release", "ask-less-release"], ["call_turns"], ["37.0"], 20)
           # Covers only inside the blocked app's window: do they still lie over a call, a dialer or an allowed app?
           add(inside, ["call"], ["37.0"], 20)
           # In one of ten tries the emergency dialer never opened from the power menu, because a HOME of ours came first.
           add(["trace-owner-release", "cold-start-release", *inside], ["power_menu"], ["37.2"], 20)
+          # The same HOME threw out the allowed app beside it.
+          add(["trace-owner-release", *inside], ["power_menu_behind"], ["37.2"], 10)
           add([*newest, *old], ["call_after_block"], images, 20)
           add(newest, ["website_stalled website_tabs"], images, 5)
           add(inside, ["dialer_after_block", "after_block"], ["37.0"], 40)
@@ -127,7 +132,7 @@ jobs:
     name: Build the trials
     strategy:
       matrix:
-        builds: [trial inside-3, measure measure-heard, cold-start]
+        builds: [trial inside-3, measure ask-less, cold-start]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

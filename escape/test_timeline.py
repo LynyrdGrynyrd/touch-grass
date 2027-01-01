@@ -16,10 +16,10 @@ import cost
 from faults import faults, stops
 from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, MAIN, OPEN, ROUTES, TG, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
                  answer_button, astray, button, came_up, card_note, changed, dropped, film, in_the_way, may_read_windows, nothing_there, ours_in_sight, phone, pictures,
-                 popped_up, reachable, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
+                 cover_up, popped_up, pushed_out, reachable, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
-from summary import louder
+from summary import louder, row as table_row, totals
 from timeline import Timeline, logged, longest, merged, taken_by
 
 APP = "blocked"
@@ -44,7 +44,7 @@ def called(after, cover=0):
 
 class TimelineTest(unittest.TestCase):
     def test_every_route_gets_recorded_once(self):
-        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side", "call_turns"})
+        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side", "call_turns", "call_at_home"})
 
     def test_a_recording_comes_back_from_the_phone_as_it_was_made(self):
         """Through adb's own answers, where a text loses the end of its last line."""
@@ -1157,6 +1157,12 @@ class TimelineTest(unittest.TestCase):
             return [row["status"] for row in made], said
 
         self.assertEqual(judge((20, 5), (1, 1), (1, 1))[0], ["broke_allowed", "held", "held"])
+        # Calls at the home screen say nothing about the others.
+        alone = [{"route": route, "image": "37.0", "build": "new", "commit": "1", "runs": [1], "status": "unclear", "calls": {
+            "alone": "held", "on": {"dropped": lost, "tries": 100, "untouched": 0}, "off": {"dropped": 1, "tries": 100, "untouched": 0}}}
+            for route, lost in (("call_turns", 1), ("call_at_home", 20))]
+        calls.judge(alone)
+        self.assertEqual([row["status"] for row in alone], ["held", "broke_allowed"])
         # Both jobs of a build together.
         states, said = judge((1, 1), (7, 2), (7, 2))
         self.assertEqual(states, ["held", "broke_allowed", "broke_allowed"])
@@ -1901,6 +1907,77 @@ class TimelineTest(unittest.TestCase):
         device.booted = lambda: 995_000
         self.assertEqual(device.homes(), [5_500, 5_700])
         self.assertEqual(device.homes(but="10149"), [5_500])
+
+    def test_a_home_takes_away_what_was_in_front_or_still_opening(self):
+        other, launcher, phone_app = "org.touchgrass.escape.other", "com.google.android.apps.nexuslauncher.NexusLauncherActivity", "com.android.dialer.main.impl.MainActivity"
+        home_shows = launcher, "resume", 10_010
+        def gone(*shown, asked=()):
+            return [names for _, names in pushed_out([10_000], [*shown, home_shows], asked)]
+
+        # As Android 17 logged it with the old build: what was in front may take half a second to leave.
+        self.assertEqual(gone((ALLOWED, "resume", 9_670), (ALLOWED, "pause", 10_004)), [[ALLOWED]])
+        self.assertEqual(gone((phone_app, "resume", 9_828), (phone_app, "pause", 10_459)), [[phone_app]])
+        # Beside a blocked app it was there before the log began.
+        self.assertEqual(gone((ALLOWED, "pause", 10_015), (other, "pause", 10_020)), [[ALLOWED, other]])
+        # Something that had left before, or came after the home screen and stayed or left again, lost nothing to this HOME.
+        self.assertEqual(gone((ALLOWED, "resume", 5_000), (ALLOWED, "pause", 9_243), (ALLOWED, "resume", 10_192), (ALLOWED, "pause", 12_000)), [])
+        # If the home screen doesn't come, nothing had to go.
+        self.assertEqual(pushed_out([10_000], [(ALLOWED, "pause", 10_004), (launcher, "resume", 16_000)], []), [])
+
+        # The emergency dialer was asked for and never came, and the next try opened the same app again.
+        dialer = "com.google.android.apps.safetyhub"
+        self.assertEqual(gone((ALLOWED, "resume", 2_000), (ALLOWED, "pause", 9_500), asked=[(dialer, 9_450)]), [[dialer]])
+        self.assertEqual(gone((ALLOWED, "pause", 9_243), (ALLOWED, "resume", 13_600), asked=[(ALLOWED, 9_991)]), [[ALLOWED]])
+        # It came all the same. Its screen has another name than the app.
+        self.assertEqual(gone((f"{dialer}.emergencydialer.ui.EmergencyDialerActivity", "resume", 10_300), asked=[(dialer, 9_900)]), [])
+        # The blocked app was the last thing asked for, or the home screen itself.
+        self.assertEqual(gone(asked=[(ALLOWED, 9_000), (BLOCKED, 9_800), (launcher, 10_000)]), [])
+        self.assertEqual(gone(asked=[(dialer, 6_900)]), [])
+
+    def test_what_android_opens_is_read_from_its_log(self):
+        device = object.__new__(Device)
+        said = {"START u0": "  1000.200 99 99 I ActivityTaskManager: START u0 {act=android.intent.action.DIAL dat=tel:xxx flg=0x10000000 "
+                            "cmp=com.google.android.apps.safetyhub/.emergencydialer.ui.EmergencyDialerActivity} from uid 10149\n"
+                            "  1000.500 99 99 I ActivityTaskManager: START u0 {act=MAIN cat=[android.intent.category.HOME] cmp=a.launcher/.B} from uid 1000\n",
+                "_called": "  990.000 9 9 I wm_on_resume_called: [1,org.touchgrass.escape.targets.Screen,X,9]\n"
+                           "  1000.600 9 9 I wm_on_resume_called: [2,a.launcher.B,X,0]\n"}
+        device.sh = lambda command, **_: next(text for key, text in said.items() if key in command)
+        device.booted = lambda: 995_000
+        beside = [(BLOCKED, "resume", 1_000), (ALLOWED, "pause", 5_520), (ALLOWED, "touch", 5_400)]
+        self.assertEqual(device.pushed_out(beside, [5_500]), [[5_500, [ALLOWED, "com.google.android.apps.safetyhub"]]])
+        self.assertEqual(device.pushed_out(beside, []), [])
+
+    def test_a_home_before_the_recording_counts_as_well(self):
+        """The old build sends the split screen Home while it is still being set up."""
+        device = SimpleNamespace(sh=lambda *_, **__: f"{ALLOWED} resume 900\n", homes=lambda: [1_000], pushed=[],
+                                 pushed_out=lambda log, homes: [log, homes])
+        with patch("run.halves", lambda *_: ([], None)), patch("run.play_steps"):
+            self.assertEqual(cover_up(device), [(ALLOWED, "resume", 900)])
+        self.assertEqual(device.pushed, [[(ALLOWED, "resume", 900)], [1_000]])
+
+    def test_a_home_that_takes_something_allowed_breaks_every_row(self):
+        rig = Rig(None, None, "new", False, {"build": "new", "image": "37.2"})
+        made = lambda use, pushed=(): run(*[900] * 100).blocked(APP) | {
+            "longest_ms": use, "longest_upper_ms": use, "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0,
+            "load": [0, 0], "service": [True], "processes": ["1", "1"], "our_homes": len(pushed), "pushed_out": list(pushed)}
+        taken = [7_400, [ALLOWED]]
+        def judge(*runs):
+            return rig.results("power_menu_behind", made(5_000), list(runs))[0]
+
+        held, broken, both = judge(made(0), made(0)), judge(made(0), made(0, [taken, taken]), made(0)), judge(made(800), made(0, [taken]))
+        self.assertEqual([(row["status"], row["pushed_out"]) for row in (held, broken, both)],
+                         [("held", [0, 2]), ("broke_allowed", [1, 3]), ("escaped", [1, 2])])
+        self.assertIn(f"in 1 of 3 tries: {ALLOWED}.", broken["note"])
+        # The row that shows both counts as both, and the table says so.
+        self.assertEqual(list(totals([held, broken, both])), [
+            "Build new, 3 rows: 1 with an escape, 2 that harm something allowed, 2 of them because a HOME of ours took it away."])
+        for row, said, tries in (held, "held", "0 of 2"), (broken, "broke_allowed", "1 of 3"), (both, "escaped, broke_allowed", "1 of 2"):
+            cells = table_row(row).split(" | ")
+            self.assertEqual((cells[3], cells[11]), (said, tries))
+        # Where Android doesn't log HOME nothing is known, and an older result has no such entry.
+        self.assertEqual(judge(made(0) | {"pushed_out": None})["status"], "held")
+        del held["pushed_out"]
+        self.assertIn("0 that harm something allowed", next(totals([held])))
 
     def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
         timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME\n"

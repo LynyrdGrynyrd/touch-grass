@@ -19,7 +19,7 @@ import time
 import traceback
 from xml.sax.saxutils import escape as xml, unescape
 
-from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, Sites
+from sites import ALLOWED_HOST, BLOCKED_HOST, PORT, STALLED_HOST, Sites
 from timeline import COLUMNS, LIMIT_MS, NEARLY_ALL, ROWS, SHOWING, Timeline, clipped, logged, longest, merged, taken_by, value_at
 
 TG = "org.touchgrass.nfcguard"
@@ -1668,21 +1668,48 @@ def music(rig, name):
 
 def website(rig, name):
     """A blocked app's site in Chrome, then an allowed site typed into the address bar."""
-    device = rig.device
+    return browse(rig.device, name, 24_000, [
+        "wait 500", "mark", OPEN_SITE, "wait 8000", "taps off", "wait 500", *typing(f"https://{ALLOWED_HOST}/"),
+        ENTER, "opened", "wait 1500", "taps on"])
+
+
+def website_stalled(rig, name):
+    """A blocked app's site is open, and then an address is typed whose server takes the connection and never answers.
+
+    As long as Chrome waits, it can show the new address above the old page."""
+    # A new path each time, because Chrome holds back a second request for the same one.
+    timeline = browse(rig.device, name, 34_000, [
+        "taps off", "wait 500", OPEN_SITE, "wait 8000", *typing(f"https://{STALLED_HOST}/{int(time.time())}"),
+        "mark", ENTER, "wait 1000", "taps on"])
+    asked = timeline.events("stalled", "asked")
+    timeline.happened = bool(asked) and any(said[:2] == (BLOCKED, "resume") for said in timeline.log)
+    timeline.under = {"asked_ms": asked[0] - timeline.start if asked else None}
+    timeline.end = min(timeline.end, timeline.start + 15_000)
+    return timeline
+
+
+OPEN_SITE = f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}"
+ENTER = "sh input keyevent ENTER"
+
+
+def typing(address):
+    """The steps that type something into Chrome's address bar."""
+    return ["tapat 45 6", "wait 1500", f"sh input text {address}", "wait 500"]
+
+
+def browse(device, name, ms, script):
+    """Play a script with Chrome at the local sites, and add what they saw on the device's clock."""
     if not device.sites:
         open_chrome(device)
     device.sites.offset = device.clocks()[0] - time.monotonic() * 1000
     device.sites.log()
-    return device.probe(name, 24_000, [
-        "wait 500", "mark", f"sh am start -a android.intent.action.VIEW -d https://{BLOCKED_HOST}/ {CHROME}",
-        "wait 8000", "taps off", "wait 500", "tapat 45 6", "wait 1500", f"sh input text https://{ALLOWED_HOST}/",
-        "wait 500", "sh input keyevent ENTER", "opened", "wait 1500", "taps on"])
+    return device.probe(name, ms, script)
 
 
 def open_chrome(device):
-    """Serve both sites and point Chrome at them. It reads the flags only as the app under debugging."""
+    """Serve the sites and point Chrome at them. It reads the flags only as the app under debugging."""
     device.sites = Sites(device.out, BLOCKED, ALLOWED)
-    hosts = ", ".join(f"MAP {host}:443 10.0.2.2:{PORT}" for host in (BLOCKED_HOST, ALLOWED_HOST))
+    hosts = ", ".join(f"MAP {host}:443 10.0.2.2:{PORT}" for host in (BLOCKED_HOST, ALLOWED_HOST, STALLED_HOST))
     flags = f'chrome --disable-fre --no-first-run --ignore-certificate-errors --host-resolver-rules="{hosts}"\n'
     device.sh("cat > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line", stdin=flags)
     device.sh(f"am set-debug-app --persistent {CHROME}")
@@ -2024,6 +2051,9 @@ ROUTES = {
                                   note="The app was playing before focus started. That its sound may go on is a known limit."),
     "music": Route(music, reach=True, note="An allowed app's music has to play on through a block."),
     "website": Route(website, allowed=500, note="Local stand-ins for both sites, in the image's own Chrome."),
+    "website_stalled": Route(website_stalled, proof="touch", before=True,
+                             note="Timed for 15 s from the moment an address was entered whose server never answers. Counts "
+                                  "only if the old page stays and takes touches with focus off."),
     "clock_timed": Route(clock("timed"), own_state=True, ends=True, note=CLOCK),
     "clock_schedule": Route(clock("schedule"), own_state=True, ends=True, note=CLOCK),
     "restart": Route(restart, own_state=True, ends=True,
@@ -2070,6 +2100,7 @@ GROUPS = {
     "obscured": ["shy_app", "permission_dialog"],
     "sound": ["silent", "sound", "sound_later", "sound_over_music", "music", "playing_before_focus"],
     "website": ["website"],
+    "website_stalled": ["website_stalled"],
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
@@ -2456,13 +2487,16 @@ def verdict(route, control, runs):
     stuck = route.ends and any(map(late, runs))
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
-    if any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
+    unproven = control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs)
+    if "asked_ms" in control and (unproven or not control["opened"]):
+        status = "not_reproduced"  # The question is what an old page does below an address that never answers.
+    elif any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
         status = "escaped"  # Use this long with focus on proves itself. Only a good result needs the control.
     elif route.hushed and any(run["sound_ms"] > HEARD_MS for run in runs):
         status = "still_heard"
     elif route.hushed and control["played_ms"] <= HEARD_MS:
         status = "not_reproduced"
-    elif control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs):
+    elif unproven:
         status = "not_reproduced"
     elif "leaving" in control and not all(any(map(from_a_cover, run["leaving"])) for run in runs):
         status = "not_reproduced"  # Nobody left a cover.

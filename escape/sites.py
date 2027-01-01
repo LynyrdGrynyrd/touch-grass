@@ -1,5 +1,5 @@
-"""Stands in for a blocked and an allowed website. Chrome on the emulator is told to find both names
-here, so no real site is ever opened and nobody signs in anywhere."""
+"""Stands in for a blocked and an allowed website, and for one that never answers. Chrome on the emulator is told to
+find all three names here, so no real site is ever opened and nobody signs in anywhere."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ssl
@@ -9,6 +9,7 @@ import time
 
 BLOCKED_HOST = "www.instagram.com"
 ALLOWED_HOST = "www.example.org"
+STALLED_HOST = "www.example.com"
 PORT = 8443
 # The same moving fills as the target apps draw, so the probe tells the sites apart the same way.
 PAGE = """<!doctype html><meta name="viewport" content="width=device-width"><title>Escape</title>
@@ -42,6 +43,10 @@ class Sites:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if self.headers["Host"].split(":")[0] == STALLED_HOST:
+                    log.append(("stalled", "asked", time.monotonic()))
+                    time.sleep(120)  # Longer than any try. Then the connection closes without an answer.
+                    return
                 self.answer(200, PAGE.encode()) if self.path == "/" else self.answer(404)
 
             def do_POST(self):

@@ -617,6 +617,32 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
+    def test_the_old_page_under_an_address_that_never_answers_is_timed_for_15_s(self):
+        def play(*log):
+            """Entered at 20 s, and the page moves until 50 s."""
+            def probe(name, ms, script):
+                steps = "\n".join(f"X {20_000 if step == 'mark' else 0} {step}" for step in script)
+                return Timeline(steps + "\n" + "\n".join(
+                    f"F {at},{at},1,800,{at // 100 % 12 * 4},0,0,800" for at in range(0, 50_000, 100)), "\n".join(log))
+            sites = SimpleNamespace(log=lambda: "", offset=0)
+            device = SimpleNamespace(sites=sites, clocks=lambda: (0, 0), probe=probe)
+            timeline = ROUTES["website_stalled"].play(SimpleNamespace(device=device), "name")
+            return timeline.happened, timeline.under["asked_ms"], timeline.blocked(BLOCKED)["longest_ms"]
+        page = f"{BLOCKED} resume 12000"
+        self.assertEqual(play(page, "stalled asked 20300"), (True, 300, 15_000))
+        # An earlier request isn't this one, and without the page there is nothing to stay.
+        self.assertEqual(play(page, "stalled asked 19000")[:2], (False, None))
+        self.assertFalse(play("stalled asked 20300")[0])
+
+        def judge(shown, opened=True, **control):
+            made = lambda shown, **more: run(*[900] * shown).blocked(APP) | {
+                "hidden_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "asked_ms": 300} | more
+            return verdict(ROUTES["website_stalled"], made(100, **control), [made(shown, opened=opened)])["status"]
+        self.assertEqual([judge(100), judge(3)], ["escaped", "held"])
+        # Nothing counts unless the old page stays and takes touches with focus off, and the address was entered.
+        self.assertEqual([judge(100, longest_ms=900), judge(100, proof=False), judge(100, opened=False)], ["not_reproduced"] * 3)
+
     def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
         def popup(blocked, allowed):
             def probe(name, ms, script, taps):

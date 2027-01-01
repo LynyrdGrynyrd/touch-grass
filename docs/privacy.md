@@ -6,6 +6,8 @@ A personal reminder is part of a mode on this phone. Anyone who can see the bloc
 
 Accessibility is optional consent, and some phones need it for reliable blocking. With it on, Touch Grass sees which app windows are open. In a browser it also reads the address bar to spot blocked sites. It never stores or sends this. It reads the site's name from the browser's own toolbar, never the page, and skips the bar while you type in it. A web app added to the Home screen has no address bar, so Touch Grass reads its start address from the installed package. The list of sites that belong to each app ships with Touch Grass. Stats still count blocked attempts by app.
 
+With Accessibility on, Touch Grass also checks whether sound started after a blocked app opened. Android gives it a number and the kind of sound for each player, not the app or what is playing. This stays in memory until focus ends.
+
 When Accessibility sends you Home, a temporary card shows your meadow and whether an app was blocked or paused. It omits app, mode and sticker names and personal reminders. The card receives no touches. Touch Grass recognizes Android Home apps so it can dismiss the card when you switch away from the launcher.
 
 Tap check uses the NFC reader position Android provides when available. When it is missing, Tap check compares the manufacturer and model against a short, bundled list of approximate Galaxy search areas on the phone. The lookup saves nothing and contacts no server. Practice compares sticker IDs in memory. The optional 10-tap check compares both placements against the first readable sticker and counts misses you report. Leaving the test clears its comparison. Practice adds no saved tag, focus session or scan history.

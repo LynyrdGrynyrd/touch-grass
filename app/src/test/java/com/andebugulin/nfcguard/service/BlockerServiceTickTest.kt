@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Looper
 import android.os.PowerManager
@@ -99,7 +100,6 @@ class BlockerServiceTickTest {
 
     @Before fun setUp() {
         ShadowToast.reset()
-        shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
         // Otherwise every frame of the breeze moves the clock, however short the wait.
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(Duration.ofMillis(15))
@@ -113,6 +113,21 @@ class BlockerServiceTickTest {
             addIntentFilterForActivity(home, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) })
         }
         screen(interactive = true, locked = false)
+        soundStarts()
+    }
+
+    /** Behind its cover, only an app whose sound was not there before is sent Home. */
+    private fun soundStarts() {
+        windowsOf(launcher)
+        requireNotNull(ForegroundDetectorService.windows).enforce(BlockDecider.Rule(BlockMode.BLOCK_SELECTED, emptySet()),
+            PhonePackages.Found(setOf(launcher), emptySet(), emptySet(), emptySet()), locked = false, inFront = null,
+            visiting = { null }, reason = { null })
+        windowsOf()
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        shadowOf(app.getSystemService(AudioManager::class.java)).run {
+            setIsMusicActive(true)
+            setActivePlaybackConfigurationsFor(listOf(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()))
+        }
     }
 
     @After fun tearDown() {
@@ -136,7 +151,7 @@ class BlockerServiceTickTest {
     /** Accessibility bound, with these apps filling the screen from top to bottom. */
     private fun windowsOf(vararg apps: String) {
         val service = requireNotNull(accessibility).get()
-        val height = 480 / apps.size
+        val height = 480 / apps.size.coerceAtLeast(1)
         shadowOf(service).setWindows(apps.mapIndexed { i, pkg ->
             service.onAccessibilityEvent(windowEvent(pkg.hashCode(), pkg))
             openWindow(pkg.hashCode(), Rect(0, i * height, 320, (i + 1) * height), layer = i, focused = i == 0)

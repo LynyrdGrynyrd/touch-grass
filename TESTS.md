@@ -204,7 +204,7 @@ self-chaining, boot restore, service-restart re-sync.
 | Suite | Tests | Covers |
 |---|---|---|
 | `PhonePackagesTest` | 3 | this phone's home screens, phone app and keyboard, and which apps a person installed |
-| `WindowEnforcerTest` | 57 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
+| `WindowEnforcerTest` | 58 | live windows from accessibility: covers, Home, retries, calls, picture-in-picture, the lock screen and unnamed windows |
 | `ForegroundAppDetectorTest` | 10 | which apps are in front from usage events, read only since the last check |
 | `ForceCloseEnforcerTest` | 9 | when HOME is sent, the second it gets to take effect, and the proof that a second one needs |
 | `BlockerServiceTickTest` | 45 | one check: how it looks, which enforcer acts, the allow path, gentle visits, and the gates before it |
@@ -240,8 +240,11 @@ HOME takes effect a moment after it is sent and closes whatever is in front by t
 be an allowed app opened just after the blocked one. So it waits under the cover for a quiet second:
 the blocked app is alone, no window but ours came, went or changed, no other app reported one,
 and no system window is there that was not there when the cover went up. Then usage events have to name
-the blocked app as the last one in front, and no phone may ring or be in a call. Some sound has to be
-playing too, because behind a cover only that still reaches the person. After a check that
+the blocked app as the last one in front, and no phone may ring or be in a call. And music, a video
+or a game has to be playing that was not there before the blocked app, because behind a cover only its
+sound still reaches the person. Android numbers the players without saying which app they belong to.
+What was there before comes from a look with nothing blocked in view, at least a second before the app
+came and a second after the last one left. If there was no such look, nothing counts as new. After a check that
 fails, only a change or 5 seconds lead to the next one. Without that second the cover stays. After
 1.5 seconds it says why. Two cases can't wait for lack of a cover: Android refused it, or an app
 floats a window over the whole screen. Without usage access nothing is sent Home.
@@ -299,6 +302,8 @@ window list, usage events must have been quiet for a second before HOME.
 Known limits:
 
 - **A blocked app that HOME does not close stays open behind its cover.** Its sound can go on there.
+- **Sound that was already playing goes on behind the cover.** That includes a video in the blocked app when
+  focus starts inside it. The next song of an allowed player can count as new sound and send the blocked app Home.
 - **With an allow list, nothing is covered over the lock screen.** An alarm, the
   camera or a call must never be hidden there, and an allow list cannot tell them
   from other apps. A block list does cover its apps there.

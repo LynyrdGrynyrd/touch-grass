@@ -7,7 +7,9 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.RegionIterator
 import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -126,6 +128,15 @@ internal class WindowEnforcer(
         var windows = emptyList<ScreenWindow>()
     }
     private var quiet: Quiet? = null
+
+    /**
+     * What was playing when nothing blocked was in view. Android gives every player a number and does not say
+     * which app it belongs to. Null while we don't know.
+     */
+    private class Heard(val at: Long, val players: List<AudioPlaybackConfiguration>)
+    private var heard: Heard? = null
+    private var heardBefore: Heard? = null
+    private var blockedAt: Long? = null
 
     /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
     private class Call(val window: Int?, val until: Long) {
@@ -281,9 +292,11 @@ internal class WindowEnforcer(
             }
         }
 
+        val nothingBlocked = plan.blocked.isEmpty() && visit == null && !callFirst && nameless.isEmpty() && (locked || !noApp)
         val complete = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true, reason)
         // What an app floats over everything can't be covered.
         val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
+        listen(nothingBlocked, now)
         val untilQuiet = untilQuiet(plan.home?.app, seen, now)
         // With the focus elsewhere, HOME has done its work, whatever the list says.
         val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
@@ -291,7 +304,9 @@ internal class WindowEnforcer(
             leaving = it.window
             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
         }
-        val ask = leavable != null && untilQuiet == 0L && inFront == null
+        // Usage events have the last word, so they are only worth asking if HOME waits for nothing else.
+        val ask = inFront == null && sent == null &&
+            leavable?.let { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront = listOf(it.app)) } == true
         // After a check without HOME, only a change is worth another one soon.
         val again = if (sent != null) QUIET_MS else SAFETY_CHECK_MS
         if (untilQuiet == 0L && !ask) quiet?.since = now + again - QUIET_MS
@@ -329,8 +344,26 @@ internal class WindowEnforcer(
         // Without a cover the first one can't wait.
         if (!covered && home.tries == 0) return !service.isCallOn()
         // Behind a cover only its sound still reaches the person.
-        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() &&
-            (!covered || service.getSystemService(AudioManager::class.java).isMusicActive)
+        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() && (!covered || newSound())
+    }
+
+    /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
+    private fun newSound(): Boolean {
+        val before = heard?.players ?: return false
+        val audio = service.getSystemService(AudioManager::class.java)
+        return audio.isMusicActive && audio.activePlaybackConfigurations.any { it.audioAttributes.usage in MEDIA && it !in before }
+    }
+
+    /** An app can be heard a moment before the list has its window, and for a moment after it has left. */
+    private fun listen(nothingBlocked: Boolean, now: Long) {
+        fun Long?.isRecent() = this != null && now - this < SOUND_LAG_MS
+        if (!nothingBlocked) {
+            blockedAt = now
+            if (heard?.at.isRecent()) heard = heardBefore
+        } else if (!blockedAt.isRecent() && !heard?.at.isRecent()) {
+            heardBefore = heard
+            heard = Heard(now, service.getSystemService(AudioManager::class.java).activePlaybackConfigurations)
+        }
     }
 
     /**
@@ -358,7 +391,11 @@ internal class WindowEnforcer(
         covers.clear()
         quiet = null
         pages.clear()
-        if (forgetHome) home.forget()
+        if (forgetHome) {
+            home.forget()
+            heard = null
+            heardBefore = null
+        }
         leaving = null
         stuck.clear()
         outOfFocus.clear()
@@ -504,6 +541,8 @@ internal class WindowEnforcer(
         private const val PHONE_APP_REST_MS = 10_000L
         /** By then HOME has usually gone out, and the card explains it. */
         private const val EXPLAIN_MS = 1_500L
+        private const val SOUND_LAG_MS = 1_000L
+        private val MEDIA = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
         private const val MAX_HOME_TRIES = 2
         /**
          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Looper
 import android.os.Build
@@ -50,6 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowWindowManagerImpl
+import org.robolectric.util.ReflectionHelpers
 
 /** Real accessibility service and view classes over a made-up window list. The plan itself is tested in `:domain`. */
 @RunWith(RobolectricTestRunner::class)
@@ -74,11 +76,11 @@ class WindowEnforcerTest {
     private var checks = 0
 
     @Before fun setUp() {
-        playing(true)
         resetAppStateRepository()
         grantOverlayPermission()
         shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         service.get()
+        startOver()
         ForegroundDetectorService.onWindowsChanged = { checks++ }
     }
 
@@ -117,7 +119,27 @@ class WindowEnforcerTest {
 
     private fun View.bounds() = (layoutParams as WindowManager.LayoutParams).let { Rect(it.x, it.y, it.x + it.width, it.y + it.height) }
 
-    private fun playing(sound: Boolean) = shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(sound)
+    /** The players that make sound, by the numbers Android gives them. */
+    private fun playing(vararg players: Int, usage: Int = AudioAttributes.USAGE_MEDIA) {
+        val audio = app.getSystemService(AudioManager::class.java)
+        val attributes = AudioAttributes.Builder().setUsage(usage).build()
+        shadowOf(audio).setIsMusicActive(players.isNotEmpty())
+        shadowOf(audio).setActivePlaybackConfigurationsFor(players.map { attributes })
+        audio.activePlaybackConfigurations.zip(players.toList()).forEach { (player, number) ->
+            ReflectionHelpers.setField(player, "mPlayerIId", number)
+        }
+    }
+
+    /** Focus starts on the home screen with [music], and [next] is what a second later makes sound. */
+    private fun startOver(music: IntArray = intArrayOf(), next: () -> Unit = { playing(1) }) {
+        enforcer.clear()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
+        playing(*music)
+        opened(99, home)
+        look(openWindow(99, screen))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_000))
+        next()
+    }
 
     private fun homes() = shadowOf(service.get()).globalActionsPerformed
         .count { it == AccessibilityService.GLOBAL_ACTION_HOME }
@@ -234,14 +256,14 @@ class WindowEnforcerTest {
             assertEquals(what, 1_000L, after(0, blocked).nextLook)
             assertFalse(what, after(999, blocked).askUsage)
             assertTrue(what, after(1, blocked).askUsage)
-            enforcer.clear()
+            startOver()
         }
         for (nothing in listOf({ opened(1, social) }, { opened(70, app.packageName) })) {
             after(0, blocked)
             after(900, blocked)
             nothing()
             assertTrue(after(100, blocked).askUsage)
-            enforcer.clear()
+            startOver()
         }
 
         after(0, blocked)
@@ -293,7 +315,7 @@ class WindowEnforcerTest {
     @Test fun `behind a cover only an app that plays sound is sent Home`() {
         opened(1, social)
         val blocked = openWindow(1, screen, focused = true)
-        playing(false)
+        playing()
         val seen = quiet(blocked)
         assertFalse(seen.sentHome)
         assertTrue(seen.applied)
@@ -303,10 +325,70 @@ class WindowEnforcerTest {
         }
         assertEquals(0, homes())
         assertEquals(1, covers().size)
-        playing(true)
+        playing(1)
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
         assertTrue(requireNotNull(look(blocked)).askUsage)
         assertTrue(requireNotNull(look(blocked, inFront = listOf(social))).sentHome)
+    }
+
+    /** HOME would not stop music, and it could close the app that is opened next. */
+    @Test fun `sound from before the blocked app does not send it Home`() {
+        opened(1, social)
+        opened(2, home)
+        val blocked = openWindow(1, screen, focused = true)
+        val homeScreen = openWindow(2, screen, focused = true)
+        fun pass(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        fun homeAfter(vararg music: Int, next: () -> Unit): Boolean {
+            startOver(music, next)
+            val sent = quiet(blocked).sentHome
+            assertEquals(screen, covers().single().bounds())
+            return sent
+        }
+        assertFalse("music", homeAfter(1) {})
+        assertTrue("a video takes over from it", homeAfter(1) { playing(2) })
+        assertTrue("a video plays as well", homeAfter(1) { playing(1, 2) })
+        assertFalse("a voice tells the way", homeAfter { playing(2, usage = AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE) })
+        assertTrue("the list is 450 ms behind", homeAfter {
+            playing(2)
+            look(homeScreen)
+            pass(450)
+        })
+        assertTrue("the app is opened again while its sound fades", homeAfter {
+            playing(2)
+            look(blocked)
+            pass(300)
+            look(homeScreen)
+            pass(700)
+            playing()
+            look(homeScreen)
+            playing(2)
+        })
+        assertFalse("music is started between two visits", homeAfter {
+            look(blocked)
+            playing(2)
+            pass(1_000)
+            look(homeScreen)
+            pass(1_000)
+        })
+        assertTrue("a visit ends", homeAfter {
+            visiting = social
+            playing(2)
+            repeat(3) {
+                look(blocked)
+                pass(1_000)
+            }
+            visiting = null
+        })
+        enforcer.clear()
+        playing(1)
+        assertFalse("focus starts inside the app", quiet(blocked).sentHome)
+        enforcer.clear()
+        opened(3, "com.android.systemui")
+        val shade = openWindow(3, screen, AccessibilityWindowInfo.TYPE_SYSTEM, focused = true)
+        playing(1)
+        look(shade)
+        pass(1_000)
+        assertFalse("nobody knows what the notification shade hides", quiet(blocked).sentHome)
     }
 
     @Test fun `a call screen, a ring or the emergency dialer cancels a HOME that is waiting`() {
@@ -388,7 +470,7 @@ class WindowEnforcerTest {
     @Test fun `without proof that the first Home did not work there is no second one, and the cover stays`() {
         val stale = openWindow(1, screen, focused = true)
         fun homesAfter(inFront: List<String> = listOf(social), window: AccessibilityWindowInfo = stale, meanwhile: () -> Unit = {}): Int {
-            enforcer.clear()
+            startOver()
             opened(1, social)
             assertTrue(quiet(stale).sentHome)
             val before = homes()
@@ -1271,6 +1353,7 @@ class WindowEnforcerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(500))
         }
         assertEquals(1, homes())
+        playing(2)
         look(openWindow(2, screen), openWindow(3, screen, focused = true))
         assertEquals(screen, covers().single().bounds())
         assertTrue(quiet(openWindow(2, screen), openWindow(3, screen, focused = true)).sentHome)

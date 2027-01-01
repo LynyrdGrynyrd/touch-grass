@@ -15,6 +15,7 @@ NEARLY_ALL = 800    # Share of the screen from which an app counts as filling it
 FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
 STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
 QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
+STILL_MS = 400      # Without a new frame for this long, whatever was opening is there.
 REST_MS = 300       # Picture-in-picture that stays put this long has arrived.
 TOUCH_GAP_MS = 150  # Touches closer together than this are one stretch.
 COLUMNS, ROWS = 24, 48                      # The grid of cells the probe looks at.
@@ -390,15 +391,23 @@ class Timeline:
         return joined([at, after] for (at, usages), (after, _) in zip(self.sounds, [*self.sounds[1:], (self.last, None)])
                       if usage in usages)
 
-    def covered(self, box, start, end, part=2):
-        """The longest stretch in which the cover hid at least this part of a box, given in thousandths: a half, or
-        a third for 3 and so on."""
+    def still(self, at):
+        """When the screen first stood still for a while from this moment on."""
+        return next((max(a.stamp, at) for a, b in zip(self.frames, self.frames[1:])
+                     if b.stamp - max(a.stamp, at) >= STILL_MS), None)
+
+    def covers(self, box, start, end, part=2):
+        """Each stretch in which the cover hid at least this part of a box, given in thousandths: a half, or a third
+        for 3 and so on."""
         left, top, right, bottom = box
         inside = sum(1 << COLUMNS * (ROWS - row) - 1 - column for row in range(ROWS) for column in range(COLUMNS)
                      if left <= (2 * column + 1) * 500 / COLUMNS < right and top <= (2 * row + 1) * 500 / ROWS < bottom)
         spans = [[at, after] for (at, cover, _), (after, *_) in zip(self.cells, [*self.cells[1:], (self.last,)])
                  if (cover & inside).bit_count() * part >= inside.bit_count()]
-        return longest(joined(clipped(spans, start, end)))
+        return joined(clipped(spans, start, end))
+
+    def covered(self, *stretch):
+        return longest(self.covers(*stretch))
 
     def left_behind(self, app):
         """What Touch Grass still covers once the blocked app is closed, on the home screen and then

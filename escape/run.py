@@ -987,9 +987,13 @@ def reached(rig, timeline, screen, since, touched_at, touched):
     shown = [(event, at) for name, event, at in rig.device.screens() if re.search(screen, name) and since <= at]
     came = [at for event, at in shown if event == "resume" and at < touched_at]
     left = next((at for event, at in shown if event == "pause" and came[-1] < at < touched_at), None) if came else 0
+    gone = max((end for _, end in timeline.covers(WHOLE, since, touched_at, 10)), default=None)
+    ready = came and timeline.still(max(came[0], gone or 0))
     timeline.under = {"reached": {
         "opened": bool(came), "touched": touched, "stayed": left is None,
-        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10)},
+        "under_cover_ms": timeline.covered(WHOLE, came[0] if came else since, touched_at, 10),
+        # It resumes before anyone can see it. Both of these count from when it was asked for.
+        "cover_gone_ms": gone and gone - since, "ready_ms": ready - since if ready else None},
         "lost_to": rig.device.lost_to((timeline.start, since, left, touched_at))}
     return timeline
 
@@ -1457,7 +1461,7 @@ class Bare:
 
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
-                 touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False):
+                 touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False, spread=False):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -1469,6 +1473,7 @@ class Route:
         self.ends = ends            # The session ends during the run, and the app has to be usable again.
         self.steady = steady        # The accessibility service has to stay on for the run to count.
         self.reach = reach          # Something nobody may lose has to open, stay, take touches and stay uncovered.
+        self.spread = spread        # Each run tries another moment, so there are a few more controls at others too.
 
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
@@ -1516,8 +1521,8 @@ ROUTES = {
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, note=PHONE),
     "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True),
     "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),
-    "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, note=PHONE),
-    "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True),
+    "dialer_after_block": Route(phone(DIALER, "(?i)dialer", SOON), reach=True, spread=True, note=PHONE),
+    "emergency_dialer_after_block": Route(phone(EMERGENCY, "EmergencyDialer", SOON), reach=True, spread=True),
     "incoming_call": Route(incoming_call(False), reach=True, note=PHONE),
     "incoming_call_locked": Route(incoming_call(True), reach=True, note=PHONE),
     "power_menu": Route(power_menu, reach=True),
@@ -1583,6 +1588,7 @@ class Rig:
         self.turn = 1
         self.spots = {}  # Where a route found the buttons it needs, with focus off.
         self.places = {}  # Where the blocked app sat in each route's control.
+        self.controls = {}  # More controls of a route, at other moments.
         self.retries = {}  # Each try of a route that didn't count, and why.
 
     def load(self):
@@ -1677,9 +1683,9 @@ class Rig:
             self.load()
         return run
 
-    def repeat(self, key, turn):
+    def repeat(self, key, turn, kind=""):
         self.turn = turn
-        return self.play(key, str(turn))
+        return self.play(key, f"{kind}{turn}")
 
     def control(self, key):
         """Focus off. One more try, because a slow emulator can miss a step."""
@@ -1691,9 +1697,14 @@ class Rig:
                 self.retry(key, suffix, "the control didn't show what it has to", run)
         return run
 
+    def spread(self, key, first):
+        """A few more controls, evenly over the moments. Jobs that begin at another one fill the gaps."""
+        self.controls[key] = [self.repeat(key, turn, "control-at-") for turn in range(first % 8 + 1, len(SOON) + 1, 8)]
+
     def result(self, key, control, runs):
         judge = stayed if ROUTES[key].stays else reachable if ROUTES[key].reach else verdict
-        result = self.common | judge(ROUTES[key], control, runs) | {"route": key}
+        result = self.common | judge(ROUTES[key], control, runs) | {
+            "route": key, "controls": self.controls.get(key, [])}
         if result["status"] == "held" and any(map(telling, self.retries.get(key, []))):
             result["status"] = "unclear"
             result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
@@ -1709,7 +1720,7 @@ def telling(retry):
 
 def unasked(timeline, homes):
     """Each HOME in the recording that the rig didn't send itself."""
-    homes = [at for at in homes if at >= timeline.frames[0].stamp]
+    homes = [at for at in homes if timeline.frames[0].stamp <= at <= timeline.last]
     for sent in (at for at, step in timeline.steps if step.endswith("keyevent HOME")):
         own = next((at for at in homes if sent <= at < sent + OWN_HOME_MS), None)
         if own is not None:
@@ -1935,6 +1946,7 @@ def main():
     parser.add_argument("--helpers", type=Path, required=True, help="Folder with the target and probe APKs")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--controls-from", type=int, default=0, help="Which of the moments the controls begin with")
     parser.add_argument("--clips", action="store_true", help="Film each route once with focus on, and time nothing")
     args = parser.parse_args()
     if not re.fullmatch(r"emulator-\d+", args.serial):
@@ -1975,6 +1987,9 @@ def main():
                 continue
             outcomes[key] = attempt(lambda: rig.control(key) if not focused else (
                 outcomes[key], [rig.repeat(key, n + 1) for n in range(args.repeats)]))
+            if not focused and ROUTES[key].spread and not isinstance(outcomes[key], RigError):
+                attempt(lambda: rig.spread(key, args.controls_from))
+                rig.turn = 1
         if focused and args.apk:
             print("Memory with focus on and no blocked app open:", attempt(lambda: app.memory(args.build)), flush=True)
         print(f"Focus {'on' if focused else 'off'} done after {time.monotonic() - began:.0f} s", flush=True)

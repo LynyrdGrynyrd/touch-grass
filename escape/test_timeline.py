@@ -242,9 +242,14 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(judge(*[900] * 20, opened=False), "escaped")
         self.assertEqual(judge(0, 0), "not_reproduced")
 
+    def test_something_is_ready_when_the_screen_stands_still(self):
+        timeline = run(0, 0, 0, extra="F 1700,1700,1,0,-1,0,0,0\nF 1900,1900,1,0,-1,0,0,0\nF 2300,2300,1,0,-1,0,0,0")
+        self.assertEqual([timeline.still(at) for at in (900, 1200, 1500, 1950)], [1100, 1200, 1900, None])
+
     def test_a_home_soon_after_the_rigs_own_key_is_not_ours(self):
-        timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME")
-        self.assertEqual(unasked(timeline, [500, 2400, 2600, 9300]), [2600])
+        timeline = run(0, 0, extra="X 2000 sh input keyevent HOME\nX 9000 sh input keyevent HOME\n"
+                       "F 9500,9500,1,0,-1,0,0,0")
+        self.assertEqual(unasked(timeline, [500, 2400, 2600, 9300, 9900]), [2600])
 
     def test_a_dropped_try_only_clears_touch_grass_with_a_recording_that_shows_nothing(self):
         clear = {"focus": True, "recorded": True, "cover_seen_ms": 0, "our_homes": 0, "longest_upper_ms": 500}

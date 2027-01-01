@@ -218,7 +218,8 @@ jobs:
             ${{ matrix.build != 'none' && format('--apk apks/{0}.apk', matrix.build) || '' }} \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
             --before apks/old-release.apk \
-            --group ${{ matrix.group }} --repeats ${{ matrix.repeats }} --helpers apks/helpers --out results
+            --group ${{ matrix.group }} --repeats ${{ matrix.repeats }} --controls-from ${{ strategy.job-index }} \
+            --helpers apks/helpers --out results
       - name: Mark the trace
         if: startsWith(matrix.build, 'trace')
         run: |

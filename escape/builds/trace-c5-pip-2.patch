@@ -145,7 +145,7 @@ index 26eabdc..501f5e2 100644
                      mostRecent = null
                  }
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
-index 685cd0d..138f30c 100644
+index 685cd0d..df0d201 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 @@ -33,6 +33,9 @@ class ForegroundDetectorService : AccessibilityService() {
@@ -179,7 +179,7 @@ index 685cd0d..138f30c 100644
          }
 +        if (Trace.woken == 0L) Trace.woken = SystemClock.elapsedRealtime()
 +        Trace.log("event ${AccessibilityEvent.eventTypeToString(event.eventType)} window=${event.windowId} " +
-+            "app=${event.packageName}${if (event.packageName == "android") " class=${event.className}" else if (browserInView) " view=${event.className}" else ""} late=${SystemClock.uptimeMillis() - event.eventTime}" +
++            "app=${event.packageName} class=${event.className} late=${SystemClock.uptimeMillis() - event.eventTime}" +
 +            if (android.os.Build.VERSION.SDK_INT >= 28) " changes=${event.windowChanges}" else "")
          if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
              event.packageName?.let {
@@ -195,10 +195,10 @@ index 685cd0d..138f30c 100644
                  false
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
 new file mode 100644
-index 0000000..587c627
+index 0000000..7738283
 --- /dev/null
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,120 @@
 +package com.andebugulin.nfcguard.service
 +
 +import android.os.Looper
@@ -213,7 +213,7 @@ index 0000000..587c627
 +
 +/** For the emulator rig only. Never merge this: it logs app names. */
 +internal object Trace {
-+    private var last = ""
++    private val last = HashMap<String, Pair<String, Long>>()
 +    var woken = 0L
 +
 +    /** The message the main thread is on, and since when. */
@@ -230,9 +230,13 @@ index 0000000..587c627
 +        if (firsts.add(what)) log("first $what since-process-start=${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} $more")
 +    }
 +
-+    fun changed(what: String) {
-+        if (what != last) log(what)
-+        last = what
++    /** Each kind of line, told by its first word. Again after a second, because the rig empties the log before each try. */
++    @Synchronized fun changed(what: String) {
++        val kind = what.substringBefore(' ')
++        val now = SystemClock.elapsedRealtime()
++        if (last[kind]?.let { (before, at) -> before == what && now - at <= 1_000 } == true) return
++        log(what)
++        last[kind] = what to now
 +    }
 +
 +    /** Logs each main-thread message over 30 ms, and what it was doing every 25 ms from then on. */
@@ -349,7 +353,7 @@ index 474ef62..fb677fc 100644
                  // Without an address on the screen, or while one is typed, the page is still the last one.
                  if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index bdbceef..eb80408 100644
+index bdbceef..1b2ace9 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 @@ -211,6 +211,7 @@ internal class WindowEnforcer(
@@ -399,7 +403,7 @@ index bdbceef..eb80408 100644
          val now = SystemClock.elapsedRealtime()
          val screen = screen()
          val exempt = phone.launchers + phone.essential
-@@ -463,7 +472,23 @@ internal class WindowEnforcer(
+@@ -463,7 +472,30 @@ internal class WindowEnforcer(
              else plan.covers
          fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
              sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
@@ -411,6 +415,9 @@ index bdbceef..eb80408 100644
 +        Trace.changed("windows " + listed.zip(seen).joinToString("; ") { (raw, window) ->
 +            "${raw.id} type=${raw.type} layer=${raw.layer} app=${window.app} focus=${raw.isFocused} " +
 +                "active=${raw.isActive} pip=${window.pip} " +
++                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "display=${raw.displayId} " else "") +
++                (if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) "listed-at=" +
++                    raw.area().joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" } + " " else "") +
 +                window.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
 +        } + " plan covers=" + next.joinToString { cover ->
 +            "${cover.window}:${cover.app}:leaving=${cover.leaving}:" +
@@ -419,11 +426,15 @@ index bdbceef..eb80408 100644
 +        } + " below=${below.map { it.id }} below-system=" + belowSystem.joinToString { cover ->
 +            "${cover.window}:${cover.app}:" + cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
 +        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
-+            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left")
++            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left call=${service.isCallOn()} " +
++            "screen=${screen.right}x${screen.bottom} visit=$visit sites=" + sites.map { (id, site) ->
++                "$id:${site.app}:bar=${site.bar.top}-${site.bar.bottom} of ${site.bar.width}x${site.bar.height}"
++            })
++        Trace.changed("rule $rule $phone")
          if (next.isNotEmpty()) warm = true
          // Not in this look: whoever started focus waits for it.
          if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
-@@ -490,6 +515,8 @@ internal class WindowEnforcer(
+@@ -490,6 +522,8 @@ internal class WindowEnforcer(
          val untilQuiet = untilQuiet(plan.home?.app, seen, now)
          // With the focus elsewhere, HOME has done its work, whatever the list says.
          val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
@@ -432,7 +443,7 @@ index bdbceef..eb80408 100644
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
-@@ -579,7 +606,11 @@ internal class WindowEnforcer(
+@@ -579,7 +613,11 @@ internal class WindowEnforcer(
      }
  
      /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
@@ -445,7 +456,7 @@ index bdbceef..eb80408 100644
  
      /** Since when each of them plays. */
      private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
-@@ -593,10 +624,14 @@ internal class WindowEnforcer(
+@@ -593,10 +631,14 @@ internal class WindowEnforcer(
              playing = activePlaybackConfigurations.associateWith { 0L }
          }
          if (nothingBlocked) {
@@ -461,7 +472,7 @@ index bdbceef..eb80408 100644
          clearSince = null
      }
  
-@@ -623,6 +658,7 @@ internal class WindowEnforcer(
+@@ -623,6 +665,7 @@ internal class WindowEnforcer(
      /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
      private fun warmUp() {
          val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
@@ -469,7 +480,7 @@ index bdbceef..eb80408 100644
          if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
          warm = true
          covers.warmUp()
-@@ -745,9 +781,11 @@ internal class WindowEnforcer(
+@@ -745,9 +788,11 @@ internal class WindowEnforcer(
              owner.askedAt = now
              owner.tries++
              val window = listed.first { it.id == id }
@@ -481,7 +492,7 @@ index bdbceef..eb80408 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -764,7 +802,10 @@ internal class WindowEnforcer(
+@@ -764,7 +809,10 @@ internal class WindowEnforcer(
          if (waits) return
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {
@@ -493,7 +504,7 @@ index bdbceef..eb80408 100644
              stopNodeEvents()
          }
      }
-@@ -826,5 +867,5 @@ internal class WindowEnforcer(
+@@ -826,5 +874,5 @@ internal class WindowEnforcer(
  }
  
  /** The top of a window's content, without the rest of it that Android would otherwise send along. */

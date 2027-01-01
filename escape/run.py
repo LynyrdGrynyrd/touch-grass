@@ -843,8 +843,9 @@ def system_dialog(rig, name):
         device.wait("the crash dialog", device.crash_dialog, timeout=15)
         box = device.crash_dialog()
         timeline = device.probe(name, 24_000, [
-            "taps off", "wait 500", "mark", under, "wait 5000", OPEN, "wait 8000", "close Application Error",
-            "wait 4000"])
+            # Since Android 14 the dialog goes by itself after some 12 s.
+            "taps off", "wait 500", "mark", under, "wait 3000", OPEN, "wait 4000", "close Application Error",
+            "wait 8000"])
     finally:
         device.sh("settings put global hide_error_dialogs 1; settings put global show_first_crash_dialog 0; "
                   "settings put system font_scale 1.0; settings delete global activity_manager_constants")
@@ -852,9 +853,12 @@ def system_dialog(rig, name):
         device.sh(f"am force-stop {OTHER}")
         if device.crash_dialog():
             device.close_dialogs()
+    begun, opened = timeline.step(under), timeline.step(OPEN)
     timeline.under = {
-        "allowed": {"lost_ms": timeline.lost(lambda f: f.allowed, 300, timeline.step(under) + 2_500,
-                                             timeline.step(OPEN)), "touched_at_end": True},
+        # The dialog darkens the app too much to tell it by its colour.
+        "allowed": {"lost_ms": max([timeline.covered(WHOLE, begun, opened),
+                                    *(opened - at for at in timeline.events(ALLOWED, "pause") if begun < at < opened)]),
+                    "touched_at_end": bool(timeline.events(ALLOWED, "resume"))},
         "dialog": {"hidden_ms": timeline.covered(box, timeline.start, timeline.step("close Application Error")),
                    "taken": timeline.dialog == [True, False]}}
     return timeline

@@ -465,6 +465,52 @@ class WindowEnforcerTest {
         assertEquals(listOf(top), covers().map { it.bounds() })
     }
 
+    /** Our covers lie above all of these, so a cover that stays up has to leave them their place. */
+    @Test fun `a cover that stays up keeps off a call pop-up, the power menu and the three-button bar`() {
+        opened(1, social)
+        for (id in 90..92) opened(id, "com.android.systemui")
+        val buttons = Rect(0, 752, 400, 800)
+        val call = Rect(8, 24, 392, 160)
+        fun shown(vararg above: AccessibilityWindowInfo): List<Rect> {
+            look(openWindow(1, screen, focused = above.none { it.isFocused }), system(90, buttons), *above)
+            return covers().map { it.bounds() }
+        }
+        repeat(3) {
+            shown()
+            ShadowSystemClock.advanceBy(Duration.ofMillis(500))
+        }
+        val free = Rect(0, 0, 400, 752)
+        assertEquals("HOME did not help, so this one stays", listOf(free), shown())
+        assertEquals(3, homes())
+
+        val around = shown(system(91, call))
+        assertTrue("$around", around.none { Rect.intersects(it, call) || Rect.intersects(it, buttons) })
+        assertEquals("all of the rest is still covered", 400 * 752 - 384 * 136, around.sumOf { it.width() * it.height() })
+        assertEquals(listOf(free), shown())
+        assertEquals(emptyList<Rect>(), shown(system(92, screen, focused = true)))
+        assertEquals(listOf(free), shown())
+        assertEquals("HOME would close what was opened meanwhile", 3, homes())
+    }
+
+    @Test fun `a covered half of a split screen keeps off a call pop-up, the power menu and the three-button bar`() {
+        opened(1, social)
+        opened(2, notes)
+        for (id in 90..92) opened(id, "com.android.systemui")
+        val buttons = Rect(0, 752, 400, 800)
+        val call = Rect(8, 24, 392, 160)
+        fun shown(upper: Int, vararg above: AccessibilityWindowInfo): List<Rect> {
+            look(openWindow(upper, top), openWindow(3 - upper, bottom), system(90, buttons), *above)
+            return covers().map { it.bounds() }
+        }
+        assertEquals(listOf(top), shown(upper = 1))
+        assertTrue(shown(upper = 1, system(91, call)).none { Rect.intersects(it, call) })
+        assertEquals(emptyList<Rect>(), shown(upper = 1, system(92, screen, focused = true)))
+        val lower = Rect(0, 405, 400, 752)
+        assertEquals(listOf(lower), shown(upper = 2))
+        assertEquals("nowhere near it", listOf(lower), shown(upper = 2, system(91, call)))
+        assertEquals(0, homes())
+    }
+
     @Test fun `over the lock screen a listed app is covered and Home is left alone`() {
         opened(1, social)
         val look = requireNotNull(look(openWindow(1, screen), locked = true))

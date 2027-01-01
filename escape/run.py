@@ -217,6 +217,11 @@ class Device:
                 for at, event, screen in re.findall(
                     r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
 
+    def front(self, timeline, since):
+        """Each activity that came to the front or left it since the mark, in ms from this moment."""
+        return [(screen.rpartition(".")[2], event, at - since) for screen, event, at in self.screens()
+                if timeline.start <= at <= timeline.end]
+
     def shows(self, app):
         """Whether the app has a window on the screen that isn't an activity. One kept ready out of sight doesn't count."""
         windows = self.sh("dumpsys window windows").split("\n  Window #")[1:]
@@ -881,16 +886,22 @@ def unlock(device):
     time.sleep(1)
 
 
+def at(moment):
+    event, ms = moment
+    return f"{event} {BLOCKED} 3000", f"wait {ms}"
+
+
 def allowed_after_block(rig, name):
     """Open an allowed app at different moments after the blocked one came up. It has to stay."""
-    wait, under = SOON[(rig.turn - 1) % len(SOON)], f"sh am start -n {ALLOWED}/{SCREEN}"
+    moment, under = SOON[(rig.turn - 1) % len(SOON)], f"sh am start -n {ALLOWED}/{SCREEN}"
     timeline = rig.device.probe(name, 11_000, [
-        "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", f"wait {wait}", under])
+        "wait 500", "mark", OPEN, *at(moment), under])
     start = timeline.step(under)
     came = [min((at for at in timeline.events(app, "resume") if at >= since), default=None)
             for app, since in ((BLOCKED, timeline.start), (ALLOWED, start))]
     timeline.under = {"lost_front": timeline.thrown_out(ALLOWED, [(start, timeline.end)]),
-                      "gap_ms": None if None in came else came[1] - came[0]}
+                      "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
+                      "front": rig.device.front(timeline, start)}
     return timeline
 
 
@@ -957,7 +968,7 @@ def typed(nodes):
     return button(nodes, "digits").text.count("5")
 
 
-def phone(start, screen, waits=(1500,), ends_call=False):
+def phone(start, screen, moments=(("comes", 1500),), ends_call=False):
     def play(rig, name):
         """Something nobody may lose, opened after the blocked app came up. One of its keys is touched."""
         device, begin = rig.device, f"sh am start {start}"
@@ -971,17 +982,17 @@ def phone(start, screen, waits=(1500,), ends_call=False):
             time.sleep(1)
         key, fives = rig.spots[start]
         x, y = middle(key)
-        touch = f"sh input tap {x} {y}"
+        touch, moment = f"sh input tap {x} {y}", moments[(rig.turn - 1) % len(moments)]
         timeline = device.probe(name, 12_000, [
-            "taps off", "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", f"wait {waits[(rig.turn - 1) % len(waits)]}",
-            begin, "wait 3000", touch, "wait 1500"], after=[])
+            "taps off", "wait 500", "mark", OPEN, *at(moment), begin, "wait 3000", touch, "wait 1500"], after=[])
         touched = device.call_state() == 0 if ends_call else typed(device.read()) > fives
         if ends_call:
             device.hang_up()
         device.home()
         came = min(timeline.events(BLOCKED, "resume"), default=None)
         reached(rig, timeline, screen, timeline.step(begin), timeline.step(touch), touched)
-        timeline.under["gap_ms"] = came and timeline.step(begin) - came
+        timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment,
+                           "front": device.front(timeline, timeline.step(begin))}
         return timeline
     return play
 
@@ -1385,7 +1396,9 @@ class Route:
 
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
-SOON = (50, 100, 200, 300, 400, 500, 800)  # How long after the blocked app came up something else opens, in ms.
+# When something else opens: so many ms after the blocked app came up, or after it left the front for the home screen.
+SOON = [*(("comes", ms) for ms in (50, 100, 200, 300, 400, 500, 800, 1000, 1300, 1600, 2000)),
+        *(("leaves", ms) for ms in range(0, 700, 100))]
 CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -1422,7 +1435,7 @@ ROUTES = {
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
-                                 note="Opened 50 to 800 ms after the blocked app came up."),
+                                 note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 600 ms after it left the front."),
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, note=PHONE),
     "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True),
     "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),
@@ -1463,7 +1476,8 @@ GROUPS = {
     "return": ["recents_return", "recents_live", "recents_live_gesture", "notification", "bubble", "over_lock_screen"],
     "after_block": ["allowed_after_block"],
     "allowed": ["dialer", "emergency_dialer", "call"],
-    "dialers_after_block": ["dialer_after_block", "emergency_dialer_after_block"],
+    "dialer_after_block": ["dialer_after_block"],
+    "emergency_after_block": ["emergency_dialer_after_block"],
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_locked",
              "emergency_dialer_over_app"],
     "obscured": ["shy_app", "permission_dialog"],

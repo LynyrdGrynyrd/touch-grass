@@ -585,7 +585,8 @@ public final class Probe extends Instrumentation {
                     until(Long.parseLong(app[1]), () -> resumed(app[0], open));
                     break;
                 }
-                case "comes": comes(rest.split(" ")); break;
+                case "comes": logged(rest.split(" "), "resume"); break;
+                case "leaves": logged(rest.split(" "), "pause"); break;
                 case "close": close(rest); break;
                 case "sounds": {
                     AudioManager audio = getContext().getSystemService(AudioManager.class);
@@ -642,8 +643,8 @@ public final class Probe extends Instrumentation {
         return open;
     }
 
-    /** Wait for the app to come up, by its own log as it's written. Asking for the whole log takes 0.1 s each time. */
-    private void comes(String[] app) throws Exception {
+    /** Wait for the app to log this, as it's written. Asking for the whole log takes 0.1 s each time. */
+    private void logged(String[] app, String what) throws Exception {
         CountDownLatch came = new CountDownLatch(1);
         ParcelFileDescriptor log = ui.executeShellCommand("logcat -v raw -T 20 -s TGEscape:I");
         started("log", () -> {
@@ -651,7 +652,7 @@ public final class Probe extends Instrumentation {
                     new ParcelFileDescriptor.AutoCloseInputStream(log)))) {
                 for (String line; came.getCount() > 0 && (line = lines.readLine()) != null; ) {
                     String[] event = line.split(" ");
-                    if (event.length == 3 && event[0].equals(app[0]) && event[1].equals("resume")
+                    if (event.length == 3 && event[0].equals(app[0]) && event[1].equals(what)
                             && Long.parseLong(event[2]) >= marked) came.countDown();
                 }
             }

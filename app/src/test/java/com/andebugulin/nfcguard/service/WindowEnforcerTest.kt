@@ -951,11 +951,14 @@ class WindowEnforcerTest {
     }
 
     @Test @Config(sdk = [26, 28, 34]) fun `a split screen that is not listed before such a window opens leaves the allowed half free`() {
-        for ((company, free) in listOf(notes to true, home to false)) {
-            opened(1, social)
+        // The app that was there keeps its window. Android 8 and 9 name only the one in use.
+        for ((before, comes, free) in listOf(
+            Triple(social, listOf(notes, social), true), Triple(notes, listOf(social), true),
+            Triple(social, listOf(home, social), false), Triple(home, listOf(social), false)
+        )) {
+            opened(1, before)
             look(openWindow(1, screen, focused = true))
-            opened(20, company)
-            opened(21, social)
+            comes.forEachIndexed { i, app -> opened(20 + i, app) }
             look(*takesAllTouches)
             repeat(5) {
                 ShadowSystemClock.advanceBy(Duration.ofMillis(200))

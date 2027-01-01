@@ -105,8 +105,8 @@ internal class WindowEnforcer(
     private class LastApps(val windows: List<AccessibilityWindowInfo>, val screen: Box, private val listed: List<ScreenWindow>) {
         val apps = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && !it.isInPictureInPictureMode }
         var moved = false
-        /** An allowed app was just opening when they went out of the list, maybe beside them. */
-        var joined = false
+        /** Apps that were just opening when these went out of the list, maybe beside them. */
+        val joining = HashSet<String>()
 
         /** Android can list an app for a moment after another one has come over it. */
         fun inView() = apps.filter { app -> listed.first { it.id == app.id }.run { isInView(listed) } }.map { it.id }
@@ -268,13 +268,12 @@ internal class WindowEnforcer(
         opened.keys.removeAll(shown.mapTo(HashSet()) { it.id })
         if (!noApp) lastApps = LastApps(shown.filter { it.staysBelow() }, screen, inList.filter { it.display == ScreenWindow.MAIN_DISPLAY })
         else lastApps?.let { last ->
-            fun isBlocked(app: String?) = app != null && app != visiting(null) &&
+            fun isBlocked(app: String) = app != visiting(null) &&
                 BlockDecider.blocks(rule, pages.appBehind(app, rule, exempt), exempt)
-            val others = opened.keys.filter { window -> last.windows.none { it.id == window } }
-                .map { owners[it] }.filterNot(::isBlocked)
-            if ((others - phone.launchers).isNotEmpty() && last.apps.any { it.id in known }) last.joined = true
+            val newcomers = opened.keys.filter { window -> last.windows.none { it.id == window } }.mapNotNull { owners[it] }
+            if (last.apps.any { it.id in known }) last.joining += newcomers
             // If a blocked app opens instead, what is covered may stay covered until usage events know more.
-            if (locked || last.screen != screen || others.isNotEmpty() ||
+            if (locked || last.screen != screen || !newcomers.all(::isBlocked) ||
                 inFront != null && !last.agreesWith(inFront, phone.launchers)) last.moved = true
         }
         val onTop = inList.find {
@@ -424,8 +423,8 @@ internal class WindowEnforcer(
     private fun mayHaveCompany(app: String, launchers: Set<String>): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return false
         val last = lastApps ?: return false
-        val apps = last.apps.mapNotNull { owners[it.id] }
-        return last.joined || app in apps && apps.any { it != app && it !in launchers }
+        val apps = last.apps.mapNotNull { owners[it.id] } + last.joining
+        return app in apps && apps.any { it != app && it !in launchers }
     }
 
     /**

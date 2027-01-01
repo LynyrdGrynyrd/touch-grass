@@ -166,7 +166,7 @@ jobs:
       fail-fast: false
       matrix:
         api: ['26', '29', '31', '34', '36', '37.0']
-        group: [emergency_button, emergency_after_block, dialogs popup website_stalled]
+        group: [emergency_button, emergency_after_block put_back, dialogs popup website_stalled]
         # On 31 a pop-up fills the screen with focus off too, and has no title bar.
         exclude: [{api: '31', group: dialogs popup website_stalled}]
         include: [{api: '31', group: dialogs website_stalled}]

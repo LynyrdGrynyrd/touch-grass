@@ -1004,6 +1004,19 @@ class TimelineTest(unittest.TestCase):
                           stops([failed("website_stalled"), failed("overlay_modal")]), stops([])],
                          [False, False, False, True, True, True, True, True])
 
+    def test_a_try_fails_if_the_phone_stays_changed(self):
+        good = {"longest_ms": 9_000, "proof": True}
+        changes = ["ahead", "phone", "side", "turns", "way", "zone"]
+        older = [change for change in changes if change not in ("phone", "way")]
+
+        def found(changed=changes, back=changes, image="34"):
+            return stops([{"route": route, "image": image, "status": "held", "note": "", "control": good | did, "runs": [good | did]}
+                          for route, did in (("phone_changed", {"changed": changed, "put_back": []}), ("cold_open", {"put_back": back}))])
+        self.assertEqual([found(), found(back=older), found(changed=older), found(older, older), found(older, older, "26")],
+                         [False, True, True, True, False])
+        self.assertTrue(stops([{"route": route, "image": "34", "status": "not_measured", "note": UNBLOCKED, "control": None, "runs": []}
+                               for route in ("phone_changed", "cold_open")]))
+
     def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
         def popup(blocked, allowed):
             def probe(name, ms, script, taps):

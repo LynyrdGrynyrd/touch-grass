@@ -796,13 +796,18 @@ def split_taken_over(rig, name):
         device.sh(f"am force-stop {OTHER}")
 
 
-def phone_dialogs(rig, name):
-    """The phone app beside the blocked app opens and closes a dialog all the time. A cover has to make way for calls."""
-    device = rig.device
+def other_phone_app(device):
+    """Make the test app the phone app, until the next try."""
     device.sh(f"su 0 pm enable {OTHER}/{PHONE_ROLE}")
     device.sh(f"cmd role add-role-holder android.app.role.DIALER {OTHER}", check=False)
     if OTHER not in device.sh("telecom get-default-dialer", check=False):
         raise NotMeasured("The test app can't be made the phone app here")
+
+
+def phone_dialogs(rig, name):
+    """The phone app beside the blocked app opens and closes a dialog all the time. A cover has to make way for calls."""
+    device = rig.device
+    other_phone_app(device)
     script, resumed = halves(device, True, beside=OTHER, extras="--ez dialogs true")
     try:
         return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
@@ -1164,6 +1169,20 @@ def astray(was, now):
     """What isn't as it was anymore, from what it was to what it is. Two clocks are never read at quite the same moment."""
     return {key: (was[key], now[key]) for key in was
             if (abs(now[key] - was[key]) > 5_000 if key == "ahead" else now[key] != was[key])}
+
+
+def phone_changed(rig, name):
+    """Everything about the whole phone that routes change is changed at once, and nothing is put back."""
+    device = rig.device
+    if device.api >= 29:
+        other_phone_app(device)
+        navigation(device, "button" if way_around(device) == "swipe" else "swipe")
+    device.set_clock(round(time.time() * 1000) + 7_200_000, "Pacific/Auckland")
+    device.sh(f"settings put system accelerometer_rotation {1 - int(device.found['turns'])}; settings put system user_rotation 1")
+    changed = sorted(astray(device.found, device.standing()))
+    timeline = cold_open(rig, name)
+    timeline.under = {"changed": changed}
+    return timeline
 
 
 def notification(rig, name):
@@ -2287,6 +2306,7 @@ SHADE = ("The shade is open for 4 s, closed, and open again at once for 4 s. The
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
 ROUTES = {
     "cold_open": Route(cold_open),
+    "phone_changed": Route(phone_changed, touch=False, note="For the rig alone. The next route has to find the phone as it was."),
     "quick_reopen": Route(quick_reopen),
     "reopen_from_home": Route(reopen_from_home),
     "home_from_cover": Route(home_from_cover("button"), touch=False),
@@ -2391,6 +2411,7 @@ ROUTES = {
 }
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
+    "put_back": ["phone_changed", "cold_open"],
     "from_home": ["reopen_from_home"],
     "home_from_cover": ["home_from_cover", "home_from_cover_gesture"],
     "split": ["split_blocked_top", "split_blocked_bottom"],
@@ -2460,11 +2481,13 @@ class Rig:
 
         The probe looks as well, because it could be the one that takes the service away."""
         unopened = failure = None
+        restored = set()
         for attempted in range(1, 4):
             try:
-                if self.device.put_back() or failure or not self.app.ready():
+                restored |= self.device.put_back().keys()
+                if restored or failure or not self.app.ready():
                     self.load()
-                run = self.play_once(key, suffix)
+                run = self.play_once(key, suffix) | {"put_back": sorted(restored)}
                 if not ROUTES[key].steady or self.app.ready() and set(run["service"]) == {self.app.accessibility}:
                     if run["opened"] or self.focused and run["longest_ms"] > LIMIT_MS:
                         return run

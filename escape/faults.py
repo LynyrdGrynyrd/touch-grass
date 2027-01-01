@@ -35,14 +35,31 @@ def faults(result):
     return found
 
 
+def left_changed(results):
+    """Where phone_changed didn't change everything, or the next route didn't find all of it put back, with focus off and on."""
+    rows = {result["route"]: result for result in results}
+    if "phone_changed" not in rows:
+        return []
+    changed, after = rows["phone_changed"], rows["cold_open"]
+    if not changed["runs"] or not after["runs"]:
+        return ["phone_changed or the route after it has no result."]
+    # Android 8 only has buttons, and no command that changes the phone app.
+    wanted = ["ahead", "side", "turns", "zone"] if after["image"] == "26" else ["ahead", "phone", "side", "turns", "way", "zone"]
+    return [f"phone_changed only changed {run['changed']}." for run in (changed["control"], *changed["runs"])
+            if run["changed"] != wanted] + [
+            f"The route after phone_changed only put back {run['put_back']}." for run in (after["control"], after["runs"][0])
+            if run["put_back"] != wanted]
+
+
 def stops(results):
     """Whether the other jobs shouldn't run: a fault in a route they can count on, or no results at all."""
     unproven = lambda result: result["image"] in UNPROVEN.get(result["route"], ())
-    return not results or any(faults(result) for result in results if not unproven(result))
+    return not results or bool(left_changed(results)) or any(faults(result) for result in results if not unproven(result))
 
 
 if __name__ == "__main__":
     results = [result for path in Path(sys.argv[1]).glob("*.json") for result in json.loads(path.read_text())]
     for result in results:
         print(result["route"], result["status"], *faults(result), sep=" | ")
+    print(*left_changed(results), sep="\n")
     sys.exit(stops(results))

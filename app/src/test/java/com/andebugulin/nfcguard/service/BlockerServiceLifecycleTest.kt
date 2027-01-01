@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Process
+import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import com.andebugulin.nfcguard.BlockMode
 import com.andebugulin.nfcguard.data.AppStateRepository
@@ -34,6 +36,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowProcess
 import org.robolectric.shadows.ShadowSystemClock
 
 /**
@@ -294,6 +297,19 @@ class BlockerServiceLifecycleTest {
         worker.scheduler.advanceTimeBy(10_000)
         assertTrue(guarding.isCompleted && guards().isEmpty())
         assertEquals("the 15-minute check may have been dropped", 1, scheduledAlarmCount())
+    }
+
+    /** With the service's own threads and the real clock. `BlockerServiceTickTest` has the cases. */
+    @Test fun `the service ends the process when its main thread hangs below a cover`() {
+        seedActiveMode()
+        start()
+        ShadowProcess.clearKilledProcesses()
+        CoversUp.onViewAttachedToWindow(View(app))
+        val deadline = System.nanoTime() + 30_000_000_000
+        while (!ShadowProcess.wasKilled(Process.myPid())) {
+            check(System.nanoTime() < deadline) { "still running" }
+            Thread.sleep(50)
+        }
     }
 
     @Test fun `after a kill the alarm brings blocking back`() {

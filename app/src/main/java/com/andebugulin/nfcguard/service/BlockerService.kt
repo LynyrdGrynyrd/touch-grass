@@ -88,13 +88,7 @@ class BlockerService : Service() {
         super.onCreate()
         // Android's handler first waits up to 5 minutes for an answer to its dialog. Our cover would stay over that and
         // over every app, calls included. When our process ends, its windows go and Android restarts the service.
-        Thread.setDefaultUncaughtExceptionHandler { _, e ->
-            try {
-                android.util.Log.e("BLOCKER_SERVICE", "Crashed", e)
-            } finally {
-                android.os.Process.killProcess(android.os.Process.myPid())
-            }
-        }
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> endProcess("Crashed", e) }
         AppLogger.init(this)
         mutableIdle.value = false
         mutableRunning.value = true
@@ -138,6 +132,7 @@ class BlockerService : Service() {
             }
         }
         serviceScope.launch { guardStart() }
+        serviceScope.launch { endWhenStuck() }
         serviceScope.launch {
             monitor.run {
                 try {
@@ -170,6 +165,21 @@ class BlockerService : Service() {
         }
         alarms.cancel(guard())
         ScheduleAlarmReceiver.scheduleWatchdog(this)
+    }
+
+    /** When the main thread hangs, nothing else can take a cover down. */
+    internal suspend fun endWhenStuck() = CoversUp.watch {
+        endProcess("The main thread hangs here", Throwable().apply {
+            stackTrace = android.os.Looper.getMainLooper().thread.stackTrace
+        })
+    }
+
+    private fun endProcess(why: String, e: Throwable) {
+        try {
+            android.util.Log.e("BLOCKER_SERVICE", why, e)
+        } finally {
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
     }
 
     private fun guard() = PendingIntent.getForegroundService(

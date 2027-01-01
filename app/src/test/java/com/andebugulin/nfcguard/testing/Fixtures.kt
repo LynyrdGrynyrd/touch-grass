@@ -4,6 +4,7 @@ import com.andebugulin.nfcguard.ClockReading
 import com.andebugulin.nfcguard.data.AppStateRepository
 import com.andebugulin.nfcguard.data.DeviceClock
 import com.andebugulin.nfcguard.data.StatsRepository
+import com.andebugulin.nfcguard.service.CoversUp
 import com.andebugulin.nfcguard.service.ForegroundDetectorService
 
 import android.content.ComponentName
@@ -23,6 +24,7 @@ import android.view.accessibility.AccessibilityRecord
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.core.app.ApplicationProvider
 import java.util.TimeZone
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
@@ -50,6 +52,8 @@ fun resetAppStateRepository() {
         field.isAccessible = true
         field.set(null, null)
     }
+    // Covers that an earlier test left up.
+    ReflectionHelpers.getStaticField<MutableStateFlow<Int>>(CoversUp::class.java, "count").value = 0
 }
 
 /**

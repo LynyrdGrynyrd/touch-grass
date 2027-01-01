@@ -14,6 +14,8 @@ import android.content.IntentFilter
 import android.graphics.Rect
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
@@ -39,9 +41,11 @@ import com.andebugulin.nfcguard.testing.windowEvent
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
@@ -65,6 +69,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAccessibilityService
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowProcess
 import org.robolectric.shadows.ShadowSystemClock
@@ -141,6 +146,7 @@ class BlockerServiceTickTest {
     }
 
     @After fun tearDown() {
+        watcher?.quit()
         controller?.destroy()
         disconnectAccessibility()
     }
@@ -331,6 +337,130 @@ class BlockerServiceTickTest {
         } finally {
             Thread.setDefaultUncaughtExceptionHandler(own)
         }
+    }
+
+    // ---------------- a main thread that hangs ----------------
+
+    /** The thread that asks. After a jump of the clock each of its timers is due once, as on a phone. */
+    private var watcher: HandlerThread? = null
+    private fun watcherLooper() = shadowOf(requireNotNull(watcher).looper)
+
+    private fun watchMain(service: BlockerService) {
+        ShadowProcess.clearKilledProcesses()
+        val thread = HandlerThread("watcher").apply { start() }.also { watcher = it }
+        watcherLooper().pause()
+        CoroutineScope(Handler(thread.looper).asCoroutineDispatcher()).launch { service.endWhenStuck() }
+        watcherLooper().idle()
+    }
+
+    private fun pass(ms: Long, mainRuns: Boolean) = repeat((ms / 100).toInt()) {
+        ShadowSystemClock.advanceBy(Duration.ofMillis(100))
+        if (mainRuns) ShadowLooper.idleMainLooper()
+        watcherLooper().idle()
+    }
+
+    /** The main thread hangs for [ms]. Returns when our process ended, if it did. */
+    private fun hang(ms: Long): Long? {
+        ShadowProcess.clearKilledProcesses()
+        return (100L..ms step 100).firstOrNull {
+            pass(100, mainRuns = false)
+            ShadowProcess.wasKilled(Process.myPid())
+        }
+    }
+
+    private fun coverUp() = service().also {
+        windowsOf(blocked)
+        tick(it)
+        assertTrue(covered())
+        watchMain(it)
+        pass(1_000, mainRuns = true)
+    }
+
+    @Config(sdk = [26, 29, 34])
+    @Test fun `a main thread that hangs below a cover ends the process within 8 seconds`() {
+        coverUp()
+        // It can hang at any moment between two questions.
+        for (later in 0L..3_000L step 300) {
+            pass(3_000 + later, mainRuns = true)
+            val end = requireNotNull(hang(8_000)) { "after $later ms" }
+            assertTrue("$end ms after $later ms", end > 4_500)
+        }
+        val logged = ShadowLog.getLogsForTag("BLOCKER_SERVICE").last().throwable
+        assertTrue("where it hangs", logged.stackTrace.any { it.className == javaClass.name })
+    }
+
+    @Test fun `a main thread that is busy for four and a half seconds is left alone`() {
+        coverUp()
+        for (later in 0L..3_000L step 300) {
+            pass(3_000 + later, mainRuns = true)
+            assertNull("after $later ms", hang(4_500))
+        }
+        pass(3_000, mainRuns = true)
+        assertFalse(ShadowProcess.wasKilled(Process.myPid()))
+    }
+
+    @Test fun `without a cover nobody asks whether the main thread hangs`() {
+        windowsOf(launcher)
+        val service = service()
+        tick(service)
+        watchMain(service)
+        pass(1_000, mainRuns = true)
+        assertNull(hang(30_000))
+        assertEquals("nothing wakes the phone", Duration.ZERO, watcherLooper().nextScheduledTaskTime)
+    }
+
+    @Test fun `nobody asks any more once the cover has gone`() {
+        val service = coverUp()
+        pass(4_000, mainRuns = true)
+        windowsOf(launcher)
+        tick(service)
+        assertFalse(covered())
+        pass(100, mainRuns = true)
+        assertNull(hang(30_000))
+        assertEquals("nothing wakes the phone", Duration.ZERO, watcherLooper().nextScheduledTaskTime)
+    }
+
+    @Test fun `a cover still counts while the main thread hangs in taking it down`() {
+        coverUp()
+        requireNotNull(ForegroundDetectorService.windows).clear()
+        assertNotNull(hang(8_000))
+    }
+
+    /** The clock goes on meanwhile. Afterwards the thread that asks can run first, and Android can freeze us again at once. */
+    @Test fun `a process that Android froze is not taken for one that hangs`() {
+        coverUp()
+        for (later in 100L..2_600L step 100) {
+            pass(later, mainRuns = true)
+            repeat(3) {
+                ShadowSystemClock.advanceBy(Duration.ofMinutes(10))
+                watcherLooper().idle()
+            }
+        }
+        pass(3_000, mainRuns = true)
+        assertFalse(ShadowProcess.wasKilled(Process.myPid()))
+    }
+
+    @Test fun `the overlay without accessibility counts as a cover`() {
+        val service = service()
+        usageEventsReport(blocked)
+        tick(service)
+        assertTrue(overlayShowing(service))
+        watchMain(service)
+        pass(1_000, mainRuns = true)
+        assertNotNull(hang(8_000))
+    }
+
+    @Test fun `the card after HOME counts as a cover`() {
+        val service = service()
+        val card = requireNotNull(ForegroundDetectorService.blockSplash)
+        assertTrue(card.show(gentle = false))
+        watchMain(service)
+        pass(1_000, mainRuns = true)
+        assertNotNull(hang(8_000))
+
+        card.dismiss()
+        pass(1_000, mainRuns = true)
+        assertNull(hang(30_000))
     }
 
     @Test fun `without accessibility a blocked app gets the overlay instead`() {

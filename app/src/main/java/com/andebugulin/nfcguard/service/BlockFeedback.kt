@@ -94,7 +94,7 @@ internal class BlockSplash(
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             }
-            val view = BlockSplashCard(context, gentle)
+            val view = BlockSplashCard(context, gentle).apply { addOnAttachStateChangeListener(CoversUp) }
             windows().addView(view, params)
             card = view
             true

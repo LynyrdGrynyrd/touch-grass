@@ -155,7 +155,7 @@ class OverlayEnforcer(
         android.util.Log.d(TAG, "SHOWING OVERLAY")
         return try {
             // Cover the app immediately. Never fade in over its contents.
-            val panel = BlockerPanel(context, onTouch)
+            val panel = BlockerPanel(context, onTouch).apply { addOnAttachStateChangeListener(CoversUp) }
             windowManager.addView(panel, windowParams())
             view = panel
 

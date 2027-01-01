@@ -149,7 +149,10 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
                 }
                 current
             } else {
-                val view = CoverView(display, onTouch, silent = key.belowSystem).apply { this.waiting = waiting }
+                val view = CoverView(display, onTouch, silent = key.belowSystem).apply {
+                    this.waiting = waiting
+                    addOnAttachStateChangeListener(CoversUp)
+                }
                 val windows = display.getSystemService(WindowManager::class.java)
                 windows.addView(view, params)
                 Shown(view, windows, box, fades)

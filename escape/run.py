@@ -129,9 +129,13 @@ class Device:
         raise RigError(f"Timed out waiting for {what}")
 
     def clocks(self):
-        """The time since boot and the wall clock, both in ms."""
-        up, wall = self.sh("cat /proc/uptime; echo $EPOCHREALTIME").split("\n")
-        return round(float(up.split()[0]) * 1000), round(float(wall) * 1000)
+        """The time since boot and the wall clock, both in ms, read at the same moment. Android's log has the wall clock."""
+        for _ in range(20):
+            up, wall, later = map(float, self.sh(
+                "read up idle < /proc/uptime; wall=$EPOCHREALTIME; read later idle < /proc/uptime; echo $up $wall $later").split())
+            if later - up <= 0.02:
+                return round(up * 1000), round(wall * 1000)
+        raise RigError("The phone's two clocks can't be read at the same moment")
 
     def set_clock(self, wall, zone="Etc/UTC"):
         self.sh("settings put global auto_time 0; settings put global auto_time_zone 0")

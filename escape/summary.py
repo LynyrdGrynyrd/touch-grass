@@ -26,7 +26,7 @@ def row(result):
                   {True: "yes", False: "no", None: "-"}[result["allowed_usable"]],
                   {True: "yes", False: "no", None: "-"}[result["cover_left"]],
                   {True: "yes", False: "no", None: "-"}[result.get("focus_lasted")],
-                  ", ".join("yes" if first != last else "no" for first, last in (run["processes"] for run in runs)),
+                  ", ".join("yes" if first not in ("", last) else "no" for first, last in (run["processes"] for run in runs)),
                   ", ".join(result["evidence"]),
                   "yes" if result["touch_evidence"] else "absent"]
     else:

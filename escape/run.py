@@ -179,7 +179,7 @@ class Device:
         self.sh(f"appops set {PROBE} PROJECT_MEDIA allow")
         for app in (BLOCKED, OTHER):
             self.sh(f"appops set {app} SYSTEM_ALERT_WINDOW allow")
-        self.sh("logcat -G 16M")
+        self.sh("logcat -b main -b system -b crash -b events -G 16M")
         self.sh("wm dismiss-keyguard")
         # Work left over from booting slows everything, the blocker included.
         end = time.monotonic() + 150
@@ -248,7 +248,7 @@ class Device:
             self.sh("svc power reboot", check=False)
         self.wait("the reboot", lambda: self.sh("cat /proc/sys/kernel/random/boot_id", check=False)
                   not in ("", before), timeout=240, every=2)
-        self.sh("logcat -G 16M", check=False)  # Early, so that nothing of the start gets lost.
+        self.sh("logcat -b main -b system -b crash -b events -G 16M", check=False)  # Early, so that nothing of the start gets lost.
         self.up()
 
     def up(self):

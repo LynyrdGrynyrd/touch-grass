@@ -92,6 +92,7 @@ object WindowPlanner {
      * @param stuck windows HOME has proved unable to remove. They stay covered where they are.
      * @param sites browser windows showing a blocked site, by window ID.
      * @param left windows that are listed but no longer on the screen. See [outOfFocus].
+     * @param animated Android lists a window where its animation has it right now, and not where it will rest.
      */
     fun plan(
         windows: List<ScreenWindow>,
@@ -105,7 +106,8 @@ object WindowPlanner {
         locked: Boolean = false,
         stuck: Set<Int> = emptySet(),
         sites: Map<Int, BlockedSite> = emptyMap(),
-        left: Set<Int> = emptySet()
+        left: Set<Int> = emptySet(),
+        animated: Boolean = false
     ): WindowPlan {
         if (locked && rule.blockMode == BlockMode.ALLOW_SELECTED) return WindowPlan()
         val exempt = launchers + essential
@@ -147,7 +149,8 @@ object WindowPlanner {
                     .filter { it.layer > window.layer && it.kind != ScreenWindow.Kind.OWN && !blocked(it) }
                     .partition { it.kind == ScreenWindow.Kind.DIVIDER }
                 val (floated, hiding) = inTheWay.partition { it.isFloatedByApp(exempt) }
-                val behindFloated = hiding.fold(window.area) { left, above -> left.uncoveredBy(above) }
+                val place = if (animated) window.atRest(stack, screen) else window.area
+                val behindFloated = hiding.fold(place) { left, above -> left.uncoveredBy(above) }
                 if (behindFloated.isEmpty()) continue
                 val visible = floated.fold(behindFloated) { left, above -> left.uncoveredBy(above) }
 
@@ -226,6 +229,28 @@ object WindowPlanner {
                 }
             }
         }.mapTo(HashSet()) { it.id }
+    }
+
+    /**
+     * Where an app that slides in will rest. It comes from below the screen, and a cover that followed it would
+     * always arrive late. In split screen the top or left half has a higher layer than the other one. If that
+     * one is not listed, this stays where Android lists it. A cover on the wrong half would leave the app open.
+     * Pop-ups and what the magnifier enlarges can stay past the edge, and both have another size.
+     */
+    private fun ScreenWindow.atRest(stack: List<ScreenWindow>, screen: Box): List<Box> {
+        val divider = stack.find { it.kind == ScreenWindow.Kind.DIVIDER }?.area?.single()
+        val wholeOrHalf = stack.filter { it.kind == ScreenWindow.Kind.APP && it.area.single().let { box ->
+            box.right - box.left == screen.right || box.bottom - box.top == screen.bottom
+        } }
+        val box = area.single()
+        if (!focused || this !in wholeOrHalf || box.bottom == screen.bottom) return area
+        val up = when {
+            divider == null || wholeOrHalf.any { it.layer > layer } -> maxOf(0, box.bottom - screen.bottom)
+            box.bottom > divider.bottom &&
+                wholeOrHalf.any { it.layer < layer && it.area.single().top >= divider.top } -> box.top
+            else -> 0
+        }
+        return listOf(Box(box.left, box.top - up, box.right, box.bottom - up))
     }
 
     /**

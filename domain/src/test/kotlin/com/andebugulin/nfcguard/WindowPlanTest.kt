@@ -36,9 +36,10 @@ class WindowPlanTest {
         visiting: String? = null,
         locked: Boolean = false,
         stuck: Set<Int> = emptySet(),
-        sites: Map<Int, BlockedSite> = emptyMap()
+        sites: Map<Int, BlockedSite> = emptyMap(),
+        animated: Boolean = false
     ) = WindowPlanner.plan(windows.toList(), rule, screen, setOf("home"), essential, dialers, chosen,
-        visiting, locked, stuck, sites)
+        visiting, locked, stuck, sites, animated = animated)
 
     private fun WindowPlan.covers(x: Int, y: Int, display: Int = 0) = covers.any { cover ->
         cover.display == display && cover.area.any { x >= it.left && x < it.right && y >= it.top && y < it.bottom }
@@ -122,6 +123,93 @@ class WindowPlanTest {
         assertNull(plan.home)
         assertEquals(listOf(Cover(1, "social", 0, listOf(Box(0, 80, 1000, 990)))), plan.covers)
         assertFalse(plan.covers(500, 1000))
+    }
+
+    private fun Box.lower(by: Int) = Box(left, top + by, right, bottom + by)
+
+    @Test fun `an app that slides into the bottom half is covered where it will rest`() {
+        val other = window(2, "notes", top, 4)
+        fun cover(by: Int, app: String = "social", focused: Boolean = true, animated: Boolean = true) =
+            plan(window(1, app, bottom.lower(by), 1, focused = focused), other, divider, navigation, animated = animated)
+        val rest = cover(0)
+        assertEquals(listOf(Box(0, 1010, 1000, 1950)), rest.covers.single().area)
+        for (by in listOf(1_100, 400, 30)) assertEquals(rest, cover(by))
+
+        val listed = listOf(Box(0, 1410, 1000, 1950), Box(0, 2000, 1000, 2400))
+        assertEquals("on its way out", listed, cover(400, focused = false).covers.single().area)
+        assertEquals("where Android lists where it will rest", listed, cover(400, animated = false).covers.single().area)
+        assertUntouched(cover(400, app = "maps"))
+    }
+
+    @Test fun `an app that slides into the top half never has its cover over the other one`() {
+        fun plan(by: Int) = plan(window(1, "social", top.lower(by), 4, focused = true),
+            window(2, "notes", bottom, 1), divider, statusBar, animated = true)
+        val rest = plan(0)
+        assertEquals(listOf(Box(0, 80, 1000, 990)), rest.covers.single().area)
+        for (by in listOf(1_050, 400, 30)) assertEquals(rest, plan(by))
+
+        val older = Box(0, 60, 1000, 990)
+        assertEquals("one that stops at the status bar is at rest", listOf(older),
+            plan(window(1, "social", older, 4, focused = true), window(2, "notes", bottom, 1), divider, animated = true)
+                .covers.single().area)
+    }
+
+    @Test fun `a blocked half keeps its cover when Android leaves the other half out`() {
+        val rest = listOf(Box(0, 1010, 1000, 1950))
+        fun area(by: Int, vararg others: ScreenWindow) =
+            plan(window(1, "social", bottom.lower(by), 3, focused = true), divider, navigation, *others, animated = true)
+                .covers.single().area
+        val home = window(4, "home", screen, 1)
+        assertEquals(rest, area(0))
+        assertEquals(rest, area(0, home))
+        assertEquals("the app it replaced is still listed", rest, area(0, window(4, "maps", bottom, 1)))
+        val listed = listOf(Box(0, 1110, 1000, 1950), Box(0, 2000, 1000, 2100))
+        assertEquals("nothing says which half it slides into", listed, area(100))
+        assertEquals("nor does the home screen behind it", listed, area(100, home))
+    }
+
+    @Test fun `the halves of a screen on its side are covered where they will rest too`() {
+        val left = Box(0, 0, 990, 1000)
+        val right = Box(1010, 0, 2000, 1000)
+        val divider = window(3, null, Box(990, 0, 1010, 1000), 5, Kind.DIVIDER)
+        fun area(half: Box, layer: Int, other: ScreenWindow) = WindowPlanner.plan(
+            listOf(window(1, "social", half.lower(700), layer, focused = true), other, divider),
+            blockList, Box(0, 0, 2000, 1000), animated = true).covers.single().area
+        assertEquals(listOf(left), area(left, 4, window(2, "notes", right, 1)))
+        assertEquals(listOf(right), area(right, 1, window(2, "notes", left, 4)))
+    }
+
+    @Test fun `an app that slides in over the lock screen is covered where it will rest`() {
+        val plan = plan(window(1, "social", screen.lower(900), 1, focused = true), statusBar, locked = true, animated = true)
+        assertEquals(listOf(Box(0, 80, 1000, 2000)), plan.covers.single().area)
+    }
+
+    @Test fun `a browser that slides in with a blocked site keeps its address bar free`() {
+        val site = BlockedSite("video", "video.example", Box(0, 1010, 1000, 1110))
+        val plan = plan(window(1, "browser", bottom.lower(400), 1, focused = true), window(2, "notes", top, 4), divider,
+            sites = mapOf(1 to site), animated = true)
+        assertEquals(listOf(Box(0, 1110, 1000, 2000)), plan.covers.single().area)
+    }
+
+    @Test fun `a pop-up over a split screen is covered where it is`() {
+        val popUp = Box(300, 1500, 700, 2200)
+        val plan = plan(window(1, "social", popUp, 4, focused = true), window(2, "notes", bottom, 1),
+            window(5, "maps", top, 2), divider, animated = true)
+        assertEquals(listOf(popUp), plan.covers.single().area)
+    }
+
+    @Test fun `a half that the magnifier enlarges is covered where it is`() {
+        // Android 8 lists windows enlarged then. This is the upper part of the screen at twice its size.
+        val enlarged = Box(0, 2020, 2000, 4000)
+        val plan = plan(window(1, "social", enlarged, 1, focused = true),
+            window(2, "notes", Box(0, 0, 2000, 1980), 4), divider, animated = true)
+        assertEquals(listOf(enlarged), plan.covers.single().area)
+    }
+
+    @Test fun `a blocked half stays covered until the app that replaces it has arrived`() {
+        val plan = plan(window(1, "social", bottom, 1), window(4, "maps", bottom.lower(500), 2, focused = true),
+            window(2, "notes", top, 4), divider, animated = true)
+        assertEquals(listOf(Box(0, 1010, 1000, 1510)), plan.covers.single().area)
     }
 
     @Test fun `split screen with two blocked apps covers both and leaves the divider free`() {

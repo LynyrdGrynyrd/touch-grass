@@ -261,7 +261,8 @@ internal class WindowEnforcer(
         val visit = visiting(if (unclear) null
             else inView.mapNotNullTo(HashSet()) { it.app } + (sites - left).values.map { it.app })
         fun plan(stay: Set<Int> = stuck) = if (callFirst) WindowPlan() else WindowPlanner.plan(windows, rule, screen(),
-            phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left)
+            phone.launchers, phone.essential, phone.dialers, phone.chosen, visit, locked, stay, sites, left,
+            animated = Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
         var plan = plan()
         val otherApp = inView.any { !it.pip && it.app != null && it.app !in phone.launchers && it.app !in plan.blocked }
         shared.values.forEach { it.until = minOf(it.until, now + SHARED_WAIT_MS) }

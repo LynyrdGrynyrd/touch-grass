@@ -791,6 +791,21 @@ class WindowEnforcerTest {
         assertTrue(panel.isVisible)
     }
 
+    @Test @Config(sdk = [26, 27]) fun `on Android 8 the cover is there before the app has slid into split screen`() {
+        opened(1, social)
+        opened(2, notes)
+        val divider = openWindow(6, Rect(0, 395, 400, 405), AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER, layer = 3)
+        fun sliding(by: Int) = openWindow(1, Rect(bottom).apply { offset(0, by) }, focused = true, layer = 1)
+        look(sliding(450), openWindow(2, top, layer = 2), divider)
+        val cover = covers().single()
+        assertEquals(bottom, cover.bounds())
+        for (by in listOf(200, 0)) {
+            look(sliding(by), openWindow(2, top, layer = 2), divider)
+            assertSame(cover, covers().single())
+            assertEquals(bottom, cover.bounds())
+        }
+    }
+
     /** Two windows would leave a gap: the first is gone before the second has drawn. */
     @Test fun `one window covers a blocked app from full screen into split screen`() {
         opened(1, social)

@@ -42,10 +42,13 @@ jobs:
           init="$PWD/.github/android-ci.init.gradle.kts"
           ./gradlew --init-script "$init" :app:assembleDebug :escape:targets:assembleDebug :escape:probe:assembleDebug
           (cd "$RUNNER_TEMP/old" && ./gradlew --init-script "$init" :app:assembleDebug)
-          # Only ever shows the plain cover, which is the least that these emulators need. Temporary.
-          mkdir "$RUNNER_TEMP/bare"
-          git archive HEAD | tar -x -C "$RUNNER_TEMP/bare"
-          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/bare" < escape/bare.patch
+          # Temporary variants of this build. waiting keeps a cover ready out of sight. bare only ever shows the
+          # plain cover, the least that these emulators need. trace logs window positions, for these emulators only.
+          for build in waiting bare trace; do
+            mkdir "$RUNNER_TEMP/$build"
+            git archive HEAD | tar -x -C "$RUNNER_TEMP/$build"
+            patch -p1 --fuzz=0 -d "$RUNNER_TEMP/$build" < "escape/$build.patch"
+          done
           cp app/build/outputs/apk/debug/app-debug.apk apks/new.apk
           cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" apks/old.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
@@ -59,13 +62,15 @@ jobs:
             -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old bare; do
+          for build in new old waiting bare trace; do
             tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
             (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
             "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
               --out "apks/$build-release.apk" "$tree/app/build/outputs/apk/release/app-release-unsigned.apk"
           done
           rm -f apks/*.idsig
+          # Turns the short names in the trace back into ours.
+          cp "$RUNNER_TEMP/trace/app/build/outputs/mapping/release/mapping.txt" apks/trace-release-mapping.txt
           ls -lR apks
       - name: Order the timing jobs
         id: order
@@ -77,34 +82,35 @@ jobs:
 
           def add(builds, groups, images=("26", "29", "31", "34", "36", "37.0"), copy=""):
               jobs.extend({"api": api, "build": build, "group": group, "copy": copy,
-                           # An allowed app that gets sent home there doesn't show every time.
-                           "repeats": {"after_block": 14, "dialers_after_block": 7, "popup": 6}.get(group, 3)}
+                           "repeats": {"dialers_after_block": 7, "popup": 6}.get(group, 3)}
                           for build in builds for group in groups for api in images
                           if (api, build, group, copy) not in {
                               tuple(job[key] for key in ("api", "build", "group", "copy")) for job in jobs})
 
-          escapes = ["reopen", "split", "pip", "floating"]
-          others = ["dialogs", "chat_head --allow", "return", "website", "clock", "update"]
-          some, most = ["29", "34", "37.0"], ["29", "34", "36", "37.0"]
+          escapes = ["reopen", "split", "pip", "website", "popup"]
+          others = ["return", "clock", "chat_head", "chat_head --allow", "dialogs", "update"]
           help = ["help", "allowed", "dialers_after_block"]
+          some = ["29", "34", "37.0"]
           # Each job has 3 runs, and restart and own_screen need 6.
           for copy in ("", "-2"):
-              add(["new", "new-release", "bare-release"], ["restart"], some, copy)
+              add(["new", "new-release", "waiting-release", "bare-release"], ["restart"], some, copy)
           add(["old-release"], ["restart"], some)
           add(["new-release"], help)
-          add(["new-release"], ["after_block"], most)
-          add(["new-release", "old-release"], ["popup"], ["34"])
-          add(["new-release", "old-release"], ["reopen", "own_screen", "split", "pip"], some)
-          add(["new-release", "old-release"], ["own_screen"], some, "-2")
           add(["new-release"], ["phone_dialogs"], some)
+          for group in escapes:
+              add(["new-release", "old-release", "waiting-release"], [group], some)
+          for copy in ("", "-2"):
+              add(["new-release", "old-release", "waiting-release"], ["own_screen"], some, copy)
+          add(["old-release", "new-release"], ["return", "clock"], some)
+          add(["waiting-release"], ["obscured"], ["26", "27", *some, "31"])
           add(["new-release"], ["sound"])
           add(["all"], ["cost"])
-          add(["new-release"], ["killed", "busy_allowed", "busy_blocked"], most)
+          add(["new-release"], ["killed", "busy_blocked"], [*some, "36"])
           # Whether Android's core also goes down there without Touch Grass.
           add(["none"], ["reopen"], ["26"])
           add(["new-release"], [*escapes, *others, "restart"])
           add(["old-release"], [*help, "sound", *escapes, *others, "restart"])
-          add(["old-release"], ["after_block", "killed", "busy_allowed", "busy_blocked"], most)
+          add(["old-release"], ["killed", "busy_blocked"], [*some, "36"])
           print("jobs=" + json.dumps({"include": jobs}))
           END
       - uses: actions/upload-artifact@v4
@@ -113,6 +119,36 @@ jobs:
           path: apks
           retention-days: 3
 
+  trace:
+    name: Trace a restart
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: escape-apks
+          path: apks
+      - name: Boot
+        run: bash escape/emulator.sh 34
+      - name: Trace the route
+        run: |
+          mkdir trace
+          cp apks/trace-release-mapping.txt trace/mapping.txt
+          python3 -B escape/run.py --serial emulator-5554 --apk apks/trace-release.apk --build trace-release \
+            --commit "${{ github.sha }}" --image 34 --group restart --repeats 3 --helpers apks/helpers --out trace
+          # Tracing slows the app down, so its times are no results.
+          sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' trace/*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace-release-34-restart
+          path: trace
+          retention-days: 14
+
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
     needs: build
@@ -120,7 +156,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'cost' && 70 || 55 }}
+    timeout-minutes: ${{ matrix.group == 'cost' && 90 || 55 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,7 +180,8 @@ jobs:
         if: matrix.group == 'cost'
         run: |
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
-            --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}"
+            --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}" \
+            --build waiting-release "${{ github.sha }}"
       - name: Time the routes
         if: matrix.group != 'cost' && steps.earlier.outputs.cache-hit != 'true'
         run: |

@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Touch Grass で防げないこと</string>
+    <string name="limits_force_stop">Touch Grass を強制停止すると、ブロックは終了します。</string>
+    <string name="limits_uninstall">Touch Grass をアンインストールすると、ブロックは終了します。</string>
+    <string name="limits_safe_mode">セーフモードではダウンロードしたアプリが動作しないため、何もブロックされません。</string>
+    <string name="limits_accessibility">ユーザー補助がオフの場合、ウェブサイトはブロックされず、一部のアプリが開いたままになることがあります。</string>
+    <string name="limits_advanced_protection">Android 17 では、高度な保護機能により Touch Grass のユーザー補助がオフになります。</string>
+</resources>

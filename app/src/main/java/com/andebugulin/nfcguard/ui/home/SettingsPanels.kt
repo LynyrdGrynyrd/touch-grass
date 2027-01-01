@@ -115,7 +115,8 @@ internal fun ProtectionPanel(
     duration: Int,
     onToggle: (Boolean) -> Unit,
     onEditDuration: () -> Unit,
-    onPractice: () -> Unit
+    onPractice: () -> Unit,
+    onLimits: () -> Unit
 ) {
     val label = actionLabel(R.string.home_anti_bypass_protection)
     SettingsGroup {
@@ -146,6 +147,8 @@ internal fun ProtectionPanel(
         DividerLine()
         SettingsAction(Icons.Default.PlayCircle, actionLabel(R.string.home_test_challenge),
             "settings:practice", onClick = onPractice)
+        DividerLine()
+        SettingsAction(Icons.Default.Info, stringResource(R.string.limits_title), "settings:limits", onClick = onLimits)
     }
 }
 

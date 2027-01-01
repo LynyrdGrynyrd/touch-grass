@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Was Touch Grass nicht verhindern kann</string>
+    <string name="limits_force_stop">Wird das Beenden von Touch Grass erzwungen, endet die Sperre.</string>
+    <string name="limits_uninstall">Wird Touch Grass deinstalliert, endet die Sperre.</string>
+    <string name="limits_safe_mode">Im abgesicherten Modus führt Android keine heruntergeladenen Apps aus. Dann ist nichts gesperrt.</string>
+    <string name="limits_accessibility">Ohne Bedienungshilfe werden Websites nicht gesperrt und manche Apps bleiben eventuell offen.</string>
+    <string name="limits_advanced_protection">Unter Android 17 schaltet das erweiterte Sicherheitsprogramm die Bedienungshilfe für Touch Grass aus.</string>
+</resources>

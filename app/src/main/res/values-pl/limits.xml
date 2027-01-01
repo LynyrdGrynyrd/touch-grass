@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Czemu Touch Grass nie może zapobiec</string>
+    <string name="limits_force_stop">Wymuszenie zatrzymania Touch Grass kończy blokadę.</string>
+    <string name="limits_uninstall">Odinstalowanie Touch Grass kończy blokadę.</string>
+    <string name="limits_safe_mode">W trybie awaryjnym Android nie uruchamia pobranych aplikacji, więc nic nie jest blokowane.</string>
+    <string name="limits_accessibility">Bez ułatwień dostępu strony internetowe nie są blokowane, a niektóre aplikacje mogą pozostać otwarte.</string>
+    <string name="limits_advanced_protection">W Androidzie 17 Ochrona zaawansowana wyłącza ułatwienia dostępu dla Touch Grass.</string>
+</resources>

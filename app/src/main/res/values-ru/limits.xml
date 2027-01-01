@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Чего Touch Grass не может предотвратить</string>
+    <string name="limits_force_stop">Принудительная остановка Touch Grass прекращает блокировку.</string>
+    <string name="limits_uninstall">Удаление Touch Grass прекращает блокировку.</string>
+    <string name="limits_safe_mode">В безопасном режиме Android не запускает скачанные приложения, поэтому ничего не блокируется.</string>
+    <string name="limits_accessibility">Без специальных возможностей сайты не блокируются, а некоторые приложения могут остаться открытыми.</string>
+    <string name="limits_advanced_protection">В Android 17 «Дополнительная защита» отключает специальные возможности для Touch Grass.</string>
+</resources>

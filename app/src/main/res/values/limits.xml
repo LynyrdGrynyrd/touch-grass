@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">What Touch Grass can’t prevent</string>
+    <string name="limits_force_stop">Force-stopping Touch Grass ends blocking.</string>
+    <string name="limits_uninstall">Uninstalling Touch Grass ends blocking.</string>
+    <string name="limits_safe_mode">In safe mode, Android doesn’t run downloaded apps, so nothing is blocked.</string>
+    <string name="limits_accessibility">With Accessibility off, websites aren’t blocked and some apps may stay open.</string>
+    <string name="limits_advanced_protection">On Android 17, Advanced Protection turns Accessibility off for Touch Grass.</string>
+</resources>

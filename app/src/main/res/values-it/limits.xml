@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Cosa Touch Grass non può impedire</string>
+    <string name="limits_force_stop">L’interruzione forzata di Touch Grass termina il blocco.</string>
+    <string name="limits_uninstall">La disinstallazione di Touch Grass termina il blocco.</string>
+    <string name="limits_safe_mode">In modalità provvisoria Android non esegue le app scaricate, quindi nulla è bloccato.</string>
+    <string name="limits_accessibility">Senza l’accessibilità, i siti web non vengono bloccati e alcune app possono restare aperte.</string>
+    <string name="limits_advanced_protection">Su Android 17, la protezione avanzata disattiva l’accessibilità per Touch Grass.</string>
+</resources>

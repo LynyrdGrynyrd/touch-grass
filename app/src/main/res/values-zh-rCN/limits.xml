@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Touch Grass 无法阻止的情况</string>
+    <string name="limits_force_stop">强行停止 Touch Grass 会结束屏蔽。</string>
+    <string name="limits_uninstall">卸载 Touch Grass 会结束屏蔽。</string>
+    <string name="limits_safe_mode">在安全模式下，Android 不会运行下载的应用，因此不会屏蔽任何内容。</string>
+    <string name="limits_accessibility">关闭无障碍后，网站不会被屏蔽，部分应用可能仍会打开。</string>
+    <string name="limits_advanced_protection">在 Android 17 上，“高级保护”会为 Touch Grass 关闭无障碍功能。</string>
+</resources>

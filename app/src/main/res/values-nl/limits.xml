@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Wat Touch Grass niet kan voorkomen</string>
+    <string name="limits_force_stop">Touch Grass gedwongen stoppen beëindigt de blokkering.</string>
+    <string name="limits_uninstall">Touch Grass verwijderen beëindigt de blokkering.</string>
+    <string name="limits_safe_mode">In de veilige modus voert Android geen gedownloade apps uit, dus wordt er niets geblokkeerd.</string>
+    <string name="limits_accessibility">Zonder toegankelijkheid worden websites niet geblokkeerd en kunnen sommige apps open blijven.</string>
+    <string name="limits_advanced_protection">Op Android 17 zet Geavanceerde beveiliging de toegankelijkheid voor Touch Grass uit.</string>
+</resources>

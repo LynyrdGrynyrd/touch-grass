@@ -1,0 +1,8 @@
+<resources>
+    <string name="limits_title">Touch Grass’ın önleyemediği şeyler</string>
+    <string name="limits_force_stop">Touch Grass’ı durmaya zorlamak engellemeyi sona erdirir.</string>
+    <string name="limits_uninstall">Touch Grass’ı kaldırmak engellemeyi sona erdirir.</string>
+    <string name="limits_safe_mode">Güvenli modda Android indirilen uygulamaları çalıştırmaz, bu yüzden hiçbir şey engellenmez.</string>
+    <string name="limits_accessibility">Erişilebilirlik kapalıyken web siteleri engellenmez ve bazı uygulamalar açık kalabilir.</string>
+    <string name="limits_advanced_protection">Android 17’de Gelişmiş Koruma, Touch Grass için erişilebilirliği kapatır.</string>
+</resources>

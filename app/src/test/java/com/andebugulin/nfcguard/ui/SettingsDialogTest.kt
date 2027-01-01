@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.test.core.app.ApplicationProvider
+import com.andebugulin.nfcguard.R
 import com.andebugulin.nfcguard.data.ConfigManager
 import com.andebugulin.nfcguard.testing.cancelViewModel
 import com.andebugulin.nfcguard.testing.enableAccessibilityService
@@ -303,6 +304,39 @@ class SettingsDialogTest {
         assertEquals(true, vm.safeRegimeEnabled.value)
         assertEquals(false, challengeIsOpen())
     }
+
+    private fun readLimits(title: String, lines: List<String>, close: String) {
+        show()
+        tap(title)
+        lines.forEach { assertVisible(it) }
+        compose.onNodeWithText(close).assertIsDisplayed().performClick()
+        settle()
+        compose.onNodeWithText(lines[0]).assertDoesNotExist()
+        assertEquals("only the list closes", 0, dismissed)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h480dp", fontScale = 2f)
+    fun `what it cannot prevent is readable on a small screen with large text`() = readLimits(
+        "What Touch Grass can’t prevent",
+        listOf(
+            "Force-stopping Touch Grass ends blocking.",
+            "Uninstalling Touch Grass ends blocking.",
+            "In safe mode, Android doesn’t run downloaded apps, so nothing is blocked.",
+            "With Accessibility off, websites aren’t blocked and some apps may stay open.",
+            "On Android 17, Advanced Protection turns Accessibility off for Touch Grass."
+        ),
+        "CLOSE"
+    )
+
+    @Test @Config(qualifiers = "de-w320dp-h480dp", fontScale = 2f)
+    fun `the longer German list fits too`() = readLimits(
+        app.getString(R.string.limits_title),
+        listOf(
+            R.string.limits_force_stop, R.string.limits_uninstall, R.string.limits_safe_mode,
+            R.string.limits_accessibility, R.string.limits_advanced_protection
+        ).map(app::getString),
+        "SCHLIESSEN"
+    )
 
     @Test fun `Done closes settings`() {
         show()

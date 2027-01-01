@@ -80,6 +80,7 @@ internal fun SettingsDashboard(
     var showImportChallenge by remember { mutableStateOf(false) }
     val challengeDuration by viewModel.challengeDurationSeconds.collectAsState()
     var showTestChallenge by remember { mutableStateOf(false) }
+    var showLimits by rememberSaveable { mutableStateOf(false) }
     var showDurationPicker by rememberSaveable { mutableStateOf(false) }
 
     fun exportConfig(uri: android.net.Uri, yaml: Boolean) {
@@ -180,7 +181,8 @@ internal fun SettingsDashboard(
                         else viewModel.setSafeRegimeEnabled(checked)
                     },
                     onEditDuration = { showDurationPicker = true },
-                    onPractice = { showTestChallenge = true }
+                    onPractice = { showTestChallenge = true },
+                    onLimits = { showLimits = true }
                 )
                 BackupPanel(
                     appState = appState,
@@ -252,6 +254,21 @@ internal fun SettingsDashboard(
             onComplete = { showTestChallenge = false },
             onCancel = { showTestChallenge = false }
         )
+    }
+
+    if (showLimits) {
+        GuardianDialog(
+            title = stringResource(R.string.limits_title),
+            confirmLabel = stringResource(R.string.home_close),
+            onConfirm = { showLimits = false }
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(
+                    R.string.limits_force_stop, R.string.limits_uninstall, R.string.limits_safe_mode,
+                    R.string.limits_accessibility, R.string.limits_advanced_protection
+                ).forEach { Text(stringResource(it), color = Cream, fontSize = 16.sp, lineHeight = 22.sp) }
+            }
+        }
     }
 
     if (showDurationPicker) {

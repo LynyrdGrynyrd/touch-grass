@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.Build
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.View
 import android.view.ViewGroup
@@ -530,6 +531,29 @@ class WindowEnforcerTest {
             happens()
             assertEquals(what, 5_000.0, home(), 60.0)
         }
+    }
+
+    /** Otherwise HOME could take the place of the screen that a button opens. */
+    @Test fun `a touch on the cover puts HOME off for a silent app, and not for one that plays sound`() {
+        opened(1, social)
+        fun touch() = covers().single().dispatchTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 5f, 5f, 0))
+        val blocked = openWindow(1, screen, focused = true)
+        val popUp = arrayOf(openWindow(99, screen, layer = 0), openWindow(1, Rect(100, 100, 300, 220), focused = true))
+        for ((what, windows) in mapOf("words" to arrayOf(blocked), "only the lock" to popUp)) {
+            startOver(next = {})
+            assertNull(homeWithin(4_800, *windows))
+            main.idleFor(Duration.ofMillis(100))
+            assertEquals(what, what == "words", covers().single().panels().any { it.width > 0 })
+            touch()
+            assertEquals(what, 4_000.0, requireNotNull(homeWithin(20_000, *windows)).toDouble(), 60.0)
+        }
+
+        startOver(next = {})
+        assertNull(homeWithin(3_000, blocked))
+        playing(1)
+        touch()
+        ShadowSystemClock.advanceBy(Duration.ofMillis(200))
+        assertTrue(look(blocked, inFront = listOf(social))!!.sentHome)
     }
 
     @Test fun `a silent app stays behind its cover while HOME could be in the way`() {
@@ -2491,7 +2515,7 @@ class WindowEnforcerTest {
         assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, params.type)
         assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         assertTrue(params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
-        assertTrue(view.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, 0, 5f, 5f, 0)))
+        assertTrue(view.dispatchTouchEvent(MotionEvent.obtain(0, 0, 0, 5f, 5f, 0)))
     }
 
     @Test fun `an allowed window on top splits the cover and later rejoins it`() {

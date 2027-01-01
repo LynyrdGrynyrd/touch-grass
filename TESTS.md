@@ -254,8 +254,9 @@ yet, we look again every second until 5 seconds after its start. Without that qu
 float windows over a quarter of the app or more. Without usage access nothing is sent Home.
 
 A silent app goes Home after 5 such seconds instead of one, because whatever moves behind the cover goes on
-and empties the battery. By then the person has read the cover, so no card follows. Only a mode with short visits
-leaves it there: the visit is chosen on the cover and starts with a wait of 10 seconds.
+and empties the battery. By then the person has read the cover, so no card follows. Whoever touches the cover has
+another 4 seconds for its buttons. Only a mode with short visits leaves it there: the visit is chosen on the cover
+and starts with a wait of 10 seconds.
 
 When the blocked app leaves the list, its cover goes at once, because a call or an allowed app can be next.
 If the person went to the home screen instead, the app can be seen for the rest of Android's closing

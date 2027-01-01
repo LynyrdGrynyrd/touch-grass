@@ -71,7 +71,10 @@ internal class WindowEnforcer(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val covers = BlockCovers(service, requestCheck)
+    private val covers = BlockCovers(service, onTouch = {
+        quiet?.touched(SystemClock.elapsedRealtime())
+        requestCheck()
+    })
     /** The first cover has been up, or [BlockCovers.warmUp] has done its part. */
     private var warm = false
     private val cards = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) CardCovers(service) else null
@@ -159,6 +162,11 @@ internal class WindowEnforcer(
         fun moved(now: Long) {
             since = now
             again = 0L
+        }
+
+        /** The person is using the cover. HOME for a sound comes no later for that, so [untilDue] must stay the same. */
+        fun touched(now: Long) {
+            since = maxOf(since, now - QUIET_MS)
         }
 
         fun untilDue(now: Long) = (maxOf(since + QUIET_MS, again) - now).coerceAtLeast(0L)

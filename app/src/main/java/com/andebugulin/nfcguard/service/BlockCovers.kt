@@ -286,8 +286,12 @@ internal class CoverView(
         it.requestApplyInsets()
     }
 
+    /** The panel reports its own touches. */
     @Suppress("ClickableViewAccessibility") // Touches end here. There is nothing to press.
-    override fun onTouchEvent(event: MotionEvent) = true
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) onTouch()
+        return true
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (!marked) return

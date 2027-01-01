@@ -18,7 +18,9 @@ UNPROVEN = {"website_stalled": ("26", "29", "31", "34", "36", "37.0"), "system_d
 def faults(result):
     """What kept the rig from measuring this row."""
     if result["status"] in ("rig_error", "not_measured"):
-        return [] if UNBLOCKED in result["note"] else [result["note"][-500:]]
+        # A button that Android itself hides only spoils the rows of calls.
+        hidden = any(result["calls"][focus]["untouched"] for focus in ("on", "off")) if "calls" in result else False
+        return [] if UNBLOCKED in result["note"] or hidden else [result["note"][-500:]]
     found, control = [], result["control"]
     if "reached" in control:
         # Here it counts whose HOME took the front away.

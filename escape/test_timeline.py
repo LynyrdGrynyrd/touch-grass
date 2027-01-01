@@ -37,7 +37,7 @@ def called(after, cover=0):
     """A try of a call: answered, lost this many ms after Android began to answer, or lost before that."""
     lost = after != "answered"
     return {"opened": True, "longest_ms": 0, "longest_upper_ms": 0, "hidden_ms": 0, "reached": {
-        "opened": True, "stayed": True, "touched": not lost, "under_cover_ms": cover, "tapped": "Answer"}
+        "opened": True, "stayed": True, "touched": not lost, "under_cover_ms": cover, "tapped": "Answer", "picture_ms": 900, "cover_in_search_ms": 0}
         | ({"ended": ["MISSED"], "dropped_ms": after} if lost else {})}
 
 
@@ -503,11 +503,16 @@ class TimelineTest(unittest.TestCase):
             rows = "".join(f"D {at},{box * 12 + rest * 60}\nM {at},{('ffffff' if box == night else '000000') * 8}{'0' * 240},"
                            f"{'0' * 288}\nF {at},0,0,0,0,0,0,0\n" for at, box, rest in pictures)
             told = popped_up(Timeline(rows + "F 9000,0,0,0,0,0,0,0\n"), 1_000, 5_000, (0, 0, 1000, 166))
+            searched.append(told["cover_in_search_ms"])
             return told["picture_ms"], told["under_cover_ms"], told["cover_from_ring_ms"]
+        searched = []
         night, app, white, green, words = "0d1712", "ff14ff", "f0f0f8", "14ff14", "1b3024"
         # The words of a cover have another colour behind them. They go at 1400, and the cover at 2300.
         self.assertEqual(call((100, words, night), (1_400, night, night), (2_300, white, green)), (1_300, 0, 1_300))
         self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, night), (2_700, white, green)), (500, 700, 700))
+        # The rig looks for the button from 4000 on, and a cover that is there then may hide it.
+        self.assertEqual(call((100, app, green), (1_500, white, green), (3_900, words, night), (4_200, white, green)), (500, 300, 300))
+        self.assertEqual(searched, [0, 0, 200])
         # Touch Grass's card after a block has the same colour, and is no cover.
         self.assertEqual(call((100, app, green), (1_500, white, green), (2_000, words, green), (2_700, white, green)), (500, 0, 0))
         # Something looked just like the call before, so its first picture can't be told.
@@ -843,7 +848,8 @@ class TimelineTest(unittest.TestCase):
             ["held", "held", "broke_allowed", "broke_allowed", "not_measured"])
         self.assertEqual(judge(fine, fine, cover=501)["status"], "broke_allowed")
         row = judge([None, 90, 130] + fine, [70] + fine)
-        self.assertEqual(row["calls"], {"on": {"tries": 23, "dropped": 2, "unanswered": 1}, "off": {"tries": 21, "dropped": 1, "unanswered": 0}})
+        self.assertEqual(row["calls"], {"on": {"tries": 23, "dropped": 2, "unanswered": 1, "untouched": 0},
+                                        "off": {"tries": 21, "dropped": 1, "unanswered": 0, "untouched": 0}})
         for words in ("never began to answer: 1 of 23 with focus on and 0 of 21 with focus off.",
                       "Answered, then dropped by the emulator's modem: 2 of 23 with focus on and 1 of 21 with focus off.",
                       "Answer and MISSED 3 times, Answer and it was answered 20 times", "90 to 130 ms after Android began to answer, with focus on"):
@@ -858,14 +864,40 @@ class TimelineTest(unittest.TestCase):
             control = rig.control(key)
             rig.spread(key, 0, 20)
             row = rig.results(key, control, [called("answered")] * 20)[0]
-            self.assertEqual(row["calls"]["off"], {"tries": 22, "dropped": counted[0], "unanswered": counted[1]})
+            self.assertEqual(row["calls"]["off"], {"tries": 22, "dropped": counted[0], "unanswered": counted[1], "untouched": 0})
             self.assertEqual((row["status"], row["calls"]["alone"], row["retries"]), ("unclear", "held", []))
+
+    def test_a_hidden_button_is_only_a_lost_call_if_we_may_have_hidden_it(self):
+        def hidden(**more):
+            run = called(None)
+            run["reached"] |= {"tapped": "nothing", "ended": []} | more
+            return run
+
+        fine = [called("answered")] * 19
+        judge = lambda on, off=(): reachable(ROUTES["incoming_call_locked"], called("answered"), [*on, *fine], [*off, *fine])
+        # Something else hid it.
+        row = judge([hidden()], [hidden()] * 2)
+        self.assertEqual((row["status"], row["calls"]["on"]), ("unclear", {"tries": 19, "dropped": 0, "unanswered": 0, "untouched": 1}))
+        self.assertIn("1 of 20 tries with focus on and 2 of 22 tries with focus off", row["note"])
+        self.assertEqual(judge([], [hidden()] * 2)["status"], "held")
+        # A cover was there for 200 ms while the rig looked. Or the call screen never came, by Android's log or by the picture.
+        for ours in {"cover_in_search_ms": 200}, {"opened": False}, {"picture_ms": None}:
+            row = judge([hidden(**ours)])
+            self.assertEqual((row["status"], row["calls"]["on"]["untouched"], row["calls"]["on"]["unanswered"]), ("broke_allowed", 0, 1))
+        # More than half of them, with focus on or off. What is ours still counts.
+        self.assertEqual([judge([hidden()] * 20)["status"], judge([], [hidden()] * 21)["status"], judge([hidden()] * 19)["status"],
+                          judge([hidden()] * 30 + [called(None)])["status"]], ["not_measured", "not_measured", "unclear", "broke_allowed"])
+        # It doesn't stop the other jobs, but a call that can't be measured for another reason does.
+        row |= {"status": "not_measured", "calls": {"on": {"untouched": 1}, "off": {"untouched": 0}}}
+        self.assertEqual(faults(row), [])
+        self.assertTrue(faults(row | {"calls": {"on": {"untouched": 0}, "off": {"untouched": 0}}}))
 
     def test_lost_calls_are_judged_over_all_rows_of_a_build(self):
         def judge(*rows):
             """Each row's status: route, image, what it is alone, and the calls dropped and made with focus on and off."""
             made = [{"route": route, "image": image, "build": "new", "commit": "1", "runs": [1], "status": "unclear" if alone == "held" else alone,
-                     "calls": {"alone": alone, "on": {"dropped": on, "tries": tries}, "off": {"dropped": off, "tries": without}}}
+                     "calls": {"alone": alone, "on": {"dropped": on, "tries": tries, "untouched": 0},
+                               "off": {"dropped": off, "tries": without, "untouched": 1}}}
                     for route, image, alone, on, tries, off, without in rows]
             said = calls.judge(made)
             return [row["status"] for row in made], said
@@ -880,7 +912,8 @@ class TimelineTest(unittest.TestCase):
         # Too few to rule out 10 percentage points.
         states, said = judge((popup, "36", "held", 2, 20, 2, 21))
         self.assertEqual(states, ["unclear"])
-        self.assertIn("answered, then dropped by the emulator's modem 2 of 20 with focus on and 2 of 21 with focus off", said[0])
+        self.assertIn("answered, then dropped by the emulator's modem 2 of 20 with focus on and 2 of 21 with focus off", said[1])
+        self.assertEqual(said[0], "Build new, calls on 36 in which the rig touched nothing: 0 of 20 with focus on and 1 of 22 with focus off.")
         # Only the locked ones are worse. Then those are the failure, and the others can't be held.
         self.assertEqual(judge((popup, "36", "held", 10, 120, 12, 120), (locked, "36", "held", 12, 120, 2, 120))[0],
                          ["unclear", "broke_allowed"])

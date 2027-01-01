@@ -16,11 +16,21 @@ MOST = 0.10                           # Focus may cost at most this share of cal
 Z = 1.96                              # For an interval of 95 %.
 
 
+def untouched(reached):
+    """Whether the rig never touched Answer although the call was in sight, and Touch Grass wasn't what hid the button: no cover
+    of ours was in the call's place at any moment while the rig looked for it."""
+    return (reached["tapped"] == "nothing" and reached["opened"] and reached["picture_ms"] is not None
+            and not reached["cover_in_search_ms"])
+
+
 def count(tries):
-    """Calls and how they were lost: dropped by the modem after Android began to answer, or never answered at all."""
-    lost = [run["reached"] for run in tries if run["reached"]["touched"] is False]
+    """Calls and how they were lost: dropped by the modem after Android began to answer, or never answered at all. Those that the
+    rig never touched, for a reason that isn't ours, have a number of their own."""
+    asked = [run["reached"] for run in tries if not untouched(run["reached"])]
+    lost = [reached for reached in asked if reached["touched"] is False]
     dropped = [reached for reached in lost if reached.get("dropped_ms") is not None]
-    return {"tries": len(tries), "dropped": len(dropped), "unanswered": len(lost) - len(dropped)}
+    return {"tries": len(asked), "dropped": len(dropped), "unanswered": len(lost) - len(dropped),
+            "untouched": len(tries) - len(asked)}
 
 
 def fisher(on, tries_on, off, tries_off):
@@ -41,12 +51,23 @@ def most(on, tries_on, off, tries_off):
     return with_on - with_off + sqrt((wilson(on, tries_on)[1] - with_on) ** 2 + (with_off - wilson(off, tries_off)[0]) ** 2)
 
 
+def missed_buttons(results):
+    """In how many calls of each version the rig touched nothing, for a reason that isn't ours."""
+    rows = [row for row in results if "calls" in row]
+    for build, image in sorted({(row["build"], row["image"]) for row in rows}):
+        each = [[sum(row["calls"][focus][key] for row in rows if (row["build"], row["image"]) == (build, image))
+                 for key in ("untouched", "tries")] for focus in ("on", "off")]
+        yield (f"Build {build}, calls on {image} in which the rig touched nothing: " + " and ".join(
+            f"{none} of {none + tries} with focus {focus}" for (none, tries), focus in zip(each, ("on", "off"))) + ".")
+
+
 def judge(results):
     """Settles the status of these rows, and says what it rests on for each build."""
     asked = [row for row in results if row["route"] in ROUTES and row["image"] in DROPS]
     rows = [row for row in asked if row["runs"] and row["status"] != "not_measured"]
-    lines = [f"Build {row['build']}, {row['route']} on {row['image']} wasn't measured, so its calls aren't counted here."
-             for row in asked if not any(row is other for other in rows)]
+    lines = [*missed_buttons(results), *(
+        f"Build {row['build']}, {row['route']} on {row['image']} wasn't measured, so its calls aren't counted here."
+        for row in asked if not any(row is other for other in rows))]
     for build in sorted({(row["build"], row["commit"]) for row in rows}):
         mine, real = [row for row in rows if (row["build"], row["commit"]) == build], []
         for name, routes in ("all calls", ROUTES), ("pop-up calls", ROUTES[:1]), ("calls with the phone locked", ROUTES[1:]):

@@ -157,8 +157,8 @@ jobs:
         exclude: [{api: '31', group: dialogs popup website_stalled}]
         include:
           - {api: '31', group: dialogs website_stalled}
-          - {api: '36', group: call allowed}
-          - {api: '37.0', group: call allowed}
+          - {api: '36', group: call call_locked allowed}
+          - {api: '37.0', group: call call_locked allowed}
           - {api: '34', group: dialogs, build: trace-c5-release}
           - {api: '36', group: dialogs, build: trace-c5-release}
           - {api: '37.0', group: dialogs, build: trace-c5-release}
@@ -191,6 +191,9 @@ jobs:
             python3 -B escape/faults.py "try/$turn" && exit 0
           done
           exit 1
+      - name: Say in how many calls the rig touched nothing
+        if: ${{ startsWith(matrix.group, 'call ') && !cancelled() }}
+        run: python3 -B escape/calls.py try | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Keep what reads the trace
         if: ${{ matrix.build && !cancelled() }}
         run: cp "apks/$BUILD-mapping.txt" try/mapping.txt

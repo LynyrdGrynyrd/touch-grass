@@ -1403,10 +1403,11 @@ def came_up(timeline, since, until, box=WHOLE):
 
 def popped_up(timeline, rang, touched, box):
     """What someone sees of a call. Nothing hides it before it's there, so the cover counts from its first picture on, or from the
-    ring if that can't be told."""
+    ring if that can't be told. While the rig looks for the button, any cover may be what hides it."""
     shown = came_up(timeline, rang, touched, box)
     return shown | {"under_cover_ms": timeline.covered(box, rang + (shown["picture_ms"] or 0), touched, 10),
-                    "cover_from_ring_ms": timeline.covered(box, rang, touched, 10)}
+                    "cover_from_ring_ms": timeline.covered(box, rang, touched, 10),
+                    "cover_in_search_ms": timeline.covered(box, rang + RINGING_MS, touched, 10)}
 
 
 def five(nodes):
@@ -1562,7 +1563,7 @@ def incoming_call(locked):
                 device.mark("mark")
                 ring()
                 device.mark("rang")
-                time.sleep(3)
+                time.sleep(RINGING_MS / 1000)
                 got["stayed"] = device.call_state() == 1
                 got["tapped"], tap = "where it was with focus off", way
                 if coloured:
@@ -1697,13 +1698,15 @@ def shade(beside, way):
     def play(rig, name):
         """The shade pulled down over the blocked app, closed, and pulled down again at once.
 
-        Then touches where the app is, of which the first closes the shade, and one on something in the shade itself."""
+        Then touches where the app is, of which the first closes the shade, and one on something in the shade itself. On
+        Android 8 and 10 a pull right after a touch often does nothing, so the last one waits."""
         device, pull = rig.device, f"sh cmd statusbar expand-{way}"
         width, height = device.size()
         device.sh(f"am broadcast -n {OTHER}/{POSTER}")
         spot = f"shade {way}, focus {rig.focused}"  # Touch Grass's own notification moves the others.
         if spot not in rig.spots:
-            play_steps(device, [pull, "wait 2000"])
+            # A new notification is smaller the first time on Android 12, and everything in it moves after that.
+            play_steps(device, [pull, "wait 1000", "sh cmd statusbar collapse", "wait 1000", pull, "wait 2000"])
             nodes = device.read()
             device.sh("cmd statusbar collapse")
             time.sleep(1)
@@ -1723,7 +1726,7 @@ def shade(beside, way):
             timeline = device.probe(name, 32_000, [
                 "taps off", "wait 500", "mark", *opening, "wait 4000",
                 pull, "wait 4000", "sh cmd statusbar collapse", pull, "wait 4000", "taps on", "wait 4000", "taps off",
-                pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
+                "wait 500", pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
         finally:
             device.sh(f"am force-stop {OTHER}")
         before = timeline.step(pull)
@@ -2405,6 +2408,7 @@ BUTTON = "The button's place is read before each try. Only what Android's own lo
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
 LATER_MS = 250  # A call or a dialer may usually come up this much later than with focus off.
+RINGING_MS = 3_000  # A call rings for this long before the rig looks for the button to answer it.
 ENOUGH = 3  # Controls with the same delay that it takes to say when Recents came into sight.
 TAKEN_BACK = (f"The swipe for Recents came {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and was taken back "
               "before the finger let go.")
@@ -2887,8 +2891,10 @@ def reachable(route, control, runs, controls=()):
     # A call that Android had begun to answer wasn't kept from anyone. Whether focus loses more of those, calls.py says.
     call = "tapped" in control["reached"]
     answered = lambda run: run["reached"].get("dropped_ms") is not None  # Whatever became of the call then.
-    missing = lambda run: [word for word in lacks(run) if not (word == TOUCHES and answered(run))]
-    useless = lacks(control) if not call else sum(bool(missing(run)) for run in (control, *controls)) * 2 > 1 + len(controls)
+    untouched = lambda run: call and calls.untouched(run["reached"])
+    missing = lambda run: [word for word in lacks(run) if not (word == TOUCHES and (answered(run) or untouched(run)))]
+    useless = lacks(control) if not call else sum(
+        bool(missing(run)) or untouched(run) for run in (control, *controls)) * 2 > 1 + len(controls)
     fine = lambda run: (not missing(run) and (run["reached"]["under_cover_ms"] or 0) <= LIMIT_MS and not hid(control, run))
     note = [route.note] if route.note else []
     if useless:
@@ -2906,6 +2912,10 @@ def reachable(route, control, runs, controls=()):
         note.append("Answered, then dropped by the emulator's modem: " + " and ".join(
             f"{lost['dropped']} of {lost['tries']} with focus {name}" for name, lost in counts.items())
             + ". Whether focus drops more is told over all calls of a build.")
+        if counts["on"]["untouched"] or counts["off"]["untouched"]:
+            note.append("The rig never touched Answer, and no cover of ours was there while it looked: " + " and ".join(
+                f"{each['untouched']} of {len(tries)} tries with focus {name}" for (name, each), tries in
+                zip(counts.items(), (runs, [control, *controls]))) + ". These calls aren't in the other counts.")
         for name, tries in ("on", runs), ("off", [control, *controls]):
             ends = Counter((run["reached"]["tapped"], *run["reached"].get("ended", ["it was answered"])) for run in tries)
             note.append(f"Touched with focus {name}, and how Android says the call ended if nobody answered it: "
@@ -2950,12 +2960,12 @@ def reachable(route, control, runs, controls=()):
         status = "not_measured"
     elif late or not all(fine(run) for run in runs if not stray(run)):
         status = "broke_allowed"
-    elif any(map(stray, runs)):
+    elif any(map(stray, runs)) or sum(map(untouched, runs)) * 2 > len(runs):
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.
-    elif late is None:
-        status = "unclear"  # It isn't enough to say that it comes up as soon.
+    elif late is None or any(map(untouched, runs)):
+        status = "unclear"  # It isn't enough to say that it comes up as soon, or can be answered each time.
     else:
         status = "held"
     return {"control_usable_ms": None, "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,

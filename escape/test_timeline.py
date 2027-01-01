@@ -45,6 +45,22 @@ class TimelineTest(unittest.TestCase):
     def test_every_route_gets_recorded_once(self):
         self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed"})
 
+    def test_a_recording_comes_back_from_the_phone_as_it_was_made(self):
+        """Through adb's own answers, where a text loses the end of its last line."""
+        recorded = "X 900 mark\nF 1000,1005,1,900,4,0,0,900\nF 1100,1105,1,900,8,0,0,900\nT 1100,9,500,150\n"
+
+        def answer(command, text, **more):
+            said = (recorded if command[-1] == "files/timeline.txt" else f"{APP} resume 950\n" if "TGEscape:I" in command[-1]
+                    else "34\n" if "getprop" in command[-1] else "INSTRUMENTATION_RESULT: tg_result=ok\n")
+            return SimpleNamespace(returncode=0, stderr="", stdout=said if text else said.encode())
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", ANDROID_HOME="/sdk"), patch("subprocess.run", answer):
+            device = Device("emulator-5554", Path(folder))
+            for others in set(), {"0d1712", "ffffff"}:
+                device.others = others
+                timeline = device.probe("name", 1_000, [])
+                self.assertEqual((len(timeline.frames), timeline.taps, timeline.log), (2, [(1100, 9, 500, 150)], [(APP, "resume", 950)]))
+                self.assertEqual(Path(folder, "name.txt").read_text().count("\nO "), len(others))
+
     def test_bounds_run_from_known_shown_to_known_gone(self):
         result = run(0, 900, 900, 900, 0, 0).blocked(APP)
         self.assertEqual((result["longest_ms"], result["longest_upper_ms"]), (100, 150 + 17 + 17))

@@ -540,7 +540,8 @@ class Device:
         log = self.sh("logcat -d -v raw -s TGEscape:I")
         if self.sites:
             log += "\n" + self.sites.log()
-        text += "".join(f"O {colour}\n" for colour in sorted(self.others))
+        # Nothing comes back with the end of its last line.
+        text += "".join(f"\nO {colour}" for colour in sorted(self.others))
         (self.out / f"{name}.txt").write_text(text + "\n" + log + "\n")
         sheet = self.run("exec-out", "run-as", PROBE, "cat", "files/sheet.jpg", binary=True)
         (self.out / f"{name}.jpg").write_bytes(sheet)

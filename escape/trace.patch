@@ -84,6 +84,18 @@ index 504bb5e..ea59224 100644
          return Found(
              blocked = listOfNotNull(app), applied = home != ForceCloseEnforcer.HomeResult.FAILED,
              sentHome = home == ForceCloseEnforcer.HomeResult.SENT, otherApp = false, next = 0L,
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
+index 806fba8..b37803d 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
+@@ -42,6 +42,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
+         app = packageName
+         sentAt = SystemClock.elapsedRealtime()
+         tries++
++        Trace.log("HOME try=$tries")
+         accepted = forceClose(packageName)
+         return if (accepted) HomeResult.SENT else HomeResult.FAILED
+     }
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
 index 87f4056..43cb37b 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt

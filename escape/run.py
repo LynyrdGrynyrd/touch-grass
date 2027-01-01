@@ -218,9 +218,13 @@ class Device:
                     r"^ *(\d+\.\d+) .*_on_(resume|paused)_called: \[-?\d+,([\w.$]+)", dump, re.M)]
 
     def front(self, timeline, since):
-        """Each activity that came to the front or left it since the mark, in ms from this moment."""
-        return [(screen.rpartition(".")[2], event, at - since) for screen, event, at in self.screens()
-                if timeline.start <= at <= timeline.end]
+        """Each activity that came to the front or left it since the mark, and each HOME, in ms from this moment."""
+        up, wall = self.clocks()
+        homes = [("HOME", "sent", round(float(at) * 1000 - wall + up)) for at in re.findall(
+            r"^ *(\d+\.\d+) ", self.sh("logcat -d -b system -v epoch | grep -F 'cat=[android.intent.category.HOME]' "
+                                       "| grep -F 'START u0'", check=False), re.M)]
+        return sorted(((screen.rpartition(".")[2], event, at - since) for screen, event, at in [*self.screens(), *homes]
+                       if timeline.start <= at <= timeline.end), key=lambda entry: entry[2])
 
     def shows(self, app):
         """Whether the app has a window on the screen that isn't an activity. One kept ready out of sight doesn't count."""
@@ -888,7 +892,7 @@ def unlock(device):
 
 def at(moment):
     event, ms = moment
-    return f"{event} {BLOCKED} 3000", f"wait {ms}"
+    return f"{event} {BLOCKED} 3000", f"after {ms}"
 
 
 def allowed_after_block(rig, name):
@@ -1398,7 +1402,7 @@ class Route:
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
 # When something else opens: so many ms after the blocked app came up, or after it left the front for the home screen.
 SOON = [*(("comes", ms) for ms in (50, 100, 200, 300, 400, 500, 800, 1000, 1300, 1600, 2000)),
-        *(("leaves", ms) for ms in range(0, 700, 100))]
+        *(("leaves", ms) for ms in (0, 100, 200, *range(300, 850, 50)))]
 CLOCK = "The app is opened over and over until the session's real end."
 LIVE = ("Recents opened 100, 300 and 600 ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
@@ -1435,7 +1439,7 @@ ROUTES = {
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
     "allowed_after_block": Route(allowed_after_block, allowed=700, stays=True,
-                                 note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 600 ms after it left the front."),
+                                 note="Opened 50 to 2000 ms after the blocked app came up, or 0 to 800 ms after it left the front."),
     "dialer": Route(phone(DIALER, "(?i)dialer"), reach=True, note=PHONE),
     "emergency_dialer": Route(phone(EMERGENCY, "EmergencyDialer"), reach=True),
     "call": Route(phone(CALL, "(?i)incall", ends_call=True), reach=True, note=PHONE),

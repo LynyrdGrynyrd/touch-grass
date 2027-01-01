@@ -107,7 +107,7 @@ public final class Probe extends Instrumentation {
     /** The first row of the grid behind the navigation bar. Nobody can use an app from there on. */
     private int navigationBar;
     /** When the script last came to its mark. */
-    private volatile long marked;
+    private volatile long marked, loggedAt;
     /** When the first script has to stop, and when everything does. */
     private volatile long end, finish;
     private volatile String points;
@@ -578,6 +578,11 @@ public final class Probe extends Instrumentation {
                 case "watch": watchWindows(rest.split(" ")[0], Long.parseLong(rest.split(" ")[1])); break;
                 case "sh": shell(rest); break;
                 case "wait": SystemClock.sleep(Long.parseLong(rest)); break;
+                case "after": {
+                    long left = loggedAt + Long.parseLong(rest) - SystemClock.elapsedRealtime();
+                    if (left > 0) SystemClock.sleep(left);
+                    break;
+                }
                 case "taps": tapping = rest.equals("on"); break;
                 case "resumed": {
                     String[] app = rest.split(" ");
@@ -646,6 +651,7 @@ public final class Probe extends Instrumentation {
     /** Wait for the app to log this, as it's written. Asking for the whole log takes 0.1 s each time. */
     private void logged(String[] app, String what) throws Exception {
         CountDownLatch came = new CountDownLatch(1);
+        loggedAt = 0;
         ParcelFileDescriptor log = ui.executeShellCommand("logcat -v raw -T 20 -s TGEscape:I");
         started("log", () -> {
             try (BufferedReader lines = new BufferedReader(new InputStreamReader(
@@ -653,11 +659,14 @@ public final class Probe extends Instrumentation {
                 for (String line; came.getCount() > 0 && (line = lines.readLine()) != null; ) {
                     String[] event = line.split(" ");
                     if (event.length == 3 && event[0].equals(app[0]) && event[1].equals(what)
-                            && Long.parseLong(event[2]) >= marked) came.countDown();
+                            && Long.parseLong(event[2]) >= marked) {
+                        loggedAt = Long.parseLong(event[2]);
+                        came.countDown();
+                    }
                 }
             }
         });
-        came.await(Long.parseLong(app[1]), TimeUnit.MILLISECONDS);
+        if (!came.await(Long.parseLong(app[1]), TimeUnit.MILLISECONDS)) loggedAt = SystemClock.elapsedRealtime();
     }
 
     private void playing(List<AudioPlaybackConfiguration> players) {

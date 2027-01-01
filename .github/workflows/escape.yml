@@ -83,7 +83,7 @@ jobs:
           def add(builds, groups, images=("26", "29", "31", "34", "36", "37.0"), copy=""):
               jobs.extend({"api": api, "build": build, "group": group, "copy": copy,
                            # Once for each moment in which something else opens.
-                           "repeats": 18 if group.endswith("after_block") else {"popup": 6}.get(group, 3)}
+                           "repeats": 25 if group.endswith("after_block") else {"popup": 6}.get(group, 3)}
                           for build in builds for group in groups for api in images
                           if (api, build, group, copy) not in {
                               tuple(job[key] for key in ("api", "build", "group", "copy")) for job in jobs})

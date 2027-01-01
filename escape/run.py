@@ -783,6 +783,10 @@ def popup(rig, name):
     # then, and its title bar has a button for the full screen, so this taps far from there.
     timeline = device.probe(name, 11_000, ["wait 500", "mark", in_a_popup(device), "wait 5000", "windows", "wait 2000",
                                            "tapping 90,85"], taps="aim")
+    # Android 8 takes the allowed app away, and only the pop-up is left. Elsewhere it can fill the screen.
+    rested = [f for f in timeline.frames if timeline.start + 2_500 <= f.stamp < timeline.step("windows")]
+    timeline.under = {"alone": bool(rested) and all(
+        f.allowed < SHOWING <= f.blocked < NEARLY_ALL for f in rested)}
     # Full screen has a route of its own.
     timeline.end = min([timeline.end, *timeline.events(BLOCKED, "unwindowed")])
     return timeline
@@ -2413,6 +2417,10 @@ def verdict(route, control, runs):
     if route.allowed:
         if kept(control):
             allowed = all(map(kept, runs))
+        elif control.get("alone"):
+            allowed = not any(hid(control, run) for run in runs)
+            notes.append("With focus off, too, Android shows only the pop-up here, and the allowed app is gone. So what lies "
+                         "around the pop-up has to stay free of our cover.")
         else:
             notes.append("The allowed app wasn't usable in the control either, so its result means nothing.")
     dialog = None

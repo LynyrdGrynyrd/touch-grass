@@ -617,6 +617,24 @@ class TimelineTest(unittest.TestCase):
             self.assertEqual(play(*home, ("stop", 9_800)), {"hidden_ms": 0, "taken": True, "app_below": False})
             self.assertEqual(play(home[0], hides=True, closes=False), {"hidden_ms": 900, "taken": False, "app_below": True})
 
+    def test_what_lies_around_a_popup_has_to_stay_free_if_android_takes_the_allowed_app_away(self):
+        def popup(blocked, allowed):
+            def probe(name, ms, script, taps):
+                steps = "\n".join(f"X {6_000 if step == 'windows' else 1_000} {step}" for step in script if "wait" not in step)
+                return Timeline(steps + "\n" + "\n".join(
+                    f"F {at},{at},1,{blocked},0,{allowed if at > 2_000 else 900},0,{blocked}" for at in range(1_000, 9_000, 100)))
+            device = SimpleNamespace(api=26, start=lambda _: None, probe=probe)
+            with patch("time.sleep"):
+                return ROUTES["popup"].play(SimpleNamespace(device=device), "name").under["alone"]
+        self.assertEqual([popup(225, 0), popup(225, 689), popup(895, 0), popup(0, 0)], [True, False, False, False])
+
+        def judge(alone, *hidden):
+            made = lambda hidden, *shares: run(*shares).blocked(APP) | {
+                "hidden_ms": hidden, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "alone": alone, "allowed": {"lost_ms": 8_000, "touched_at_end": False}}
+            return verdict(ROUTES["popup"], made(0, *[225] * 100), [made(ms, *[225] * 3, *[0] * 97) for ms in hidden])["status"]
+        self.assertEqual([judge(True, 0, 500), judge(True, 0, 501), judge(False, 0, 500)], ["held", "broke_allowed", "unclear"])
+
     def test_a_film_has_to_show_what_the_rows_own_tries_did(self):
         tries = [{"longest_ms": 391, "longest_upper_ms": 806}, {"longest_ms": 977, "longest_upper_ms": 1252}]
 

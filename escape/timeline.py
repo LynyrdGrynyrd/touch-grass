@@ -12,6 +12,7 @@ BUSY_MS = 200      # An app that takes this much longer than usual to answer is 
 SHOWING = 20        # Least share of the screen, in thousandths, that counts as showing.
 COVERING = 50       # Least share of the screen, in thousandths, of a cover over something else that counts.
 NEARLY_ALL = 800    # Share of the screen from which an app counts as filling it. The bars take the rest.
+FILLED = 0.97       # Share of the most it ever took up, from which an app hasn't begun to shrink into its card.
 FROZEN_MS = 600     # The fill's counter moves every 100 ms. Still for this long, it's a picture of the app.
 STAMP_MS = 17       # A frame is on screen within one 60 Hz refresh of its stamp.
 QUEUE = 12          # Frames the probe can hold. Reading this many without a pause may mean some were lost.
@@ -437,7 +438,32 @@ class Timeline:
                                 + change + [(back, value_at(states, back))], key=lambda change: change[0])
         return states
 
-    def hidden(self, app, places, own, leaves=None):
+    def comes_in(self, app):
+        """How long after Recents was asked for it came into sight: no sooner than the app last filled the screen, and by when
+        the next card showed or the app sat in its own. Android takes a while, and an app's start window doesn't show when it
+        begins to shrink, so without that proof the first is 0. None if Recents never showed."""
+        asked = next(at for at, step in self.steps if step.startswith("recents"))
+        later = [f for f in self.frames if asked <= f.stamp < self.end]
+        most, card = max((f.blocked for f in self.frames), default=0), self.places(app)["card"]
+        alone = [at for at, _, blocked in self.cells if asked <= at < self.end and blocked and not blocked & ~card
+                 and card.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS]
+        shown = min([f.stamp for f in later if f.allowed >= SHOWING] + alone, default=None)
+        full = [f.stamp - asked for f in later if NEARLY_ALL <= f.blocked >= FILLED * most and (shown is None or f.stamp < shown)]
+        return max(full, default=0), shown and shown - asked
+
+    def recents_in_front(self, app, states, since):
+        """The states of the app, but not a card yet until the app pauses after Recents was asked for. Where Android lets it
+        run on there, until Recents came into sight with focus off, which is this long after it was asked for, or None."""
+        pauses = [at for name, event, at in self.log if (name, event) == (app, "pause")]
+        for asked in (at for at, step in self.steps if step.startswith("recents")):
+            ended = min((at for at, state in states if at > asked and state != "card"), default=self.end)
+            begin = min([at for at in pauses if asked <= at < ended] or [ended if since is None else asked + since, ended])
+            states = ([(at, "whole" if asked <= at < begin and state == "card" else state) for at, state in states]
+                      + ([(begin, "card")] if begin < ended and value_at(states, begin) == "card" else []))
+            states.sort(key=lambda change: change[0])
+        return states
+
+    def hidden(self, app, places, own, leaves=None, recents=0):
         """The longest stretch in which Touch Grass's cover hid something that isn't the blocked app.
 
         That is any part of the cover outside the place where the app sat with focus off, or in this run,
@@ -446,7 +472,7 @@ class Timeline:
         So it is once HOME has made the app smaller, going by the time that took with focus off: until it is open again,
         or only outside its picture-in-picture. Under the cover nobody can see it, and the app logs its stop later.
         Touch Grass's own screen has the colour of a cover, so the time in which it is open doesn't count."""
-        states, own_screen = self.sent_away(app, leaves), self.states(own)
+        states, own_screen = self.recents_in_front(app, self.sent_away(app, leaves), recents), self.states(own)
         for _, blocked, state in self.stays(app):
             # On its way into a window an app can fill the screen for a moment. That isn't its place.
             if state != "card" and blocked.bit_count() * 1000 < NEARLY_ALL * COLUMNS * ROWS:

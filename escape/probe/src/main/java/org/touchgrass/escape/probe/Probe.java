@@ -454,7 +454,7 @@ public final class Probe extends Instrumentation {
         write("T " + before + ',' + (SystemClock.elapsedRealtime() - before) + ',' + x + ',' + y);
     }
 
-    /** Open Recents with its button, or with a swipe up from the bottom edge that stops halfway. */
+    /** Open Recents with its button, or with a swipe up from the bottom edge that stops halfway, unless it's taken back from there. */
     private void recents(String way) throws Exception {
         long down = SystemClock.uptimeMillis();
         if (way.equals("button")) {
@@ -464,11 +464,14 @@ public final class Probe extends Instrumentation {
         }
         float x = width / 2f, y = height - 2;
         touch(down, MotionEvent.ACTION_DOWN, x, y);
-        for (int i = 1; i <= 80; i++) {
+        boolean back = way.equals("back");
+        for (int i = 1; i <= (back ? 50 : 25); i++) {
             SystemClock.sleep(10);
-            touch(down, MotionEvent.ACTION_MOVE, x, y - height * 0.5f * Math.min(i, 25) / 25);
+            touch(down, MotionEvent.ACTION_MOVE, x, y - height * 0.5f * Math.min(i, 50 - i) / 25);
         }
-        touch(down, MotionEvent.ACTION_UP, x, y - height * 0.5f);
+        // A finger that rests sends nothing. That is how the launcher knows that it stopped.
+        if (!back) SystemClock.sleep(900);
+        touch(down, MotionEvent.ACTION_UP, x, back ? y : y - height * 0.5f);
     }
 
     private void touch(long down, int action, float x, float y) throws ReflectiveOperationException {
@@ -560,6 +563,7 @@ public final class Probe extends Instrumentation {
                     });
                     break;
                 case "recents": recents(rest); break;
+                case "takeback": recents("back"); break;
                 case "tapat": tapPercent(rest.split(" ")); break;
                 case "seen": until(Long.parseLong(rest), () -> latest.share[Look.BLOCKED] >= SHOWING); break;
                 case "gone": {

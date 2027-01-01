@@ -164,6 +164,33 @@ class Device:
         if abs(self.clocks()[1] - wall) > 5_000:
             raise RigError("The clock can't be set")
 
+    def standing(self):
+        """What a route can change for the whole phone: the phone app, how it's navigated, its time zone, how far its clock is
+        ahead of this one, whether it turns by itself, and which way up it is."""
+        found = self.sh("echo phone=$(telecom get-default-dialer 2>/dev/null); echo zone=$(getprop persist.sys.timezone); "
+                        "echo turns=$(settings get system accelerometer_rotation); "
+                        "echo side=$(settings get system user_rotation)")
+        # A screen that was never turned has no value for its side.
+        return dict(line.replace("null", "0").split("=", 1) for line in found.splitlines() if "=" in line) | {
+            "way": way_around(self), "ahead": self.clocks()[1] - round(time.time() * 1000)}
+
+    def put_back(self):
+        """Undo what a route changed for the whole phone, so that the next one finds it as the first one did. Returns what it was."""
+        was = self.found
+        gone = astray(was, self.standing())
+        if "phone" in gone:
+            self.sh(f"su 0 pm disable {OTHER}/{PHONE_ROLE}; cmd role add-role-holder android.app.role.DIALER {was['phone']}",
+                    check=False)
+        if "way" in gone:
+            navigation(self, was["way"])
+        if "zone" in gone or "ahead" in gone:
+            self.set_clock(round(time.time() * 1000) + was["ahead"], was["zone"])
+        if "side" in gone or "turns" in gone:
+            self.sh(f"settings put system user_rotation {was['side']}; settings put system accelerometer_rotation {was['turns']}")
+        if gone and (left := astray(was, self.standing())):
+            raise NotMeasured(f"An earlier route left the phone changed: {left}")
+        return gone
+
     def activities(self):
         return self.sh("dumpsys activity activities")
 
@@ -241,6 +268,7 @@ class Device:
         while float(self.sh("cat /proc/loadavg").split()[0]) > 5 and time.monotonic() < end:
             time.sleep(5)
         self.up()
+        self.found = self.standing()
 
     def screens(self):
         """When each activity came to the front or left it, from Android's event log: (class, event, time since boot)."""
@@ -660,6 +688,8 @@ NUMBER = "5551234"  # Made up.
 DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action in ("DIAL", "CALL"))
 WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
 HALVES = (0, 0, 1000, 500), (0, 500, 1000, 1000)
+NAVIGATION = "com.android.internal.systemui.navbar."
+PHONE_ROLE = "org.touchgrass.escape.targets.Phone"  # What makes the test app a phone app. Off until a route needs it.
 ASK = f"ask {DETECTOR}"  # Touch Grass's main thread has to answer this.
 
 
@@ -769,11 +799,10 @@ def split_taken_over(rig, name):
 def phone_dialogs(rig, name):
     """The phone app beside the blocked app opens and closes a dialog all the time. A cover has to make way for calls."""
     device = rig.device
-    if not rig.focused:
-        device.sh(f"su 0 pm enable {OTHER}/org.touchgrass.escape.targets.Phone")
-        device.sh(f"cmd role add-role-holder android.app.role.DIALER {OTHER}", check=False)
-        if OTHER not in device.sh("telecom get-default-dialer", check=False):
-            raise NotMeasured("The test app can't be made the phone app here")
+    device.sh(f"su 0 pm enable {OTHER}/{PHONE_ROLE}")
+    device.sh(f"cmd role add-role-holder android.app.role.DIALER {OTHER}", check=False)
+    if OTHER not in device.sh("telecom get-default-dialer", check=False):
+        raise NotMeasured("The test app can't be made the phone app here")
     script, resumed = halves(device, True, beside=OTHER, extras="--ez dialogs true")
     try:
         return device.probe(name, 12_000, ["taps off", "wait 500", "mark", *script, "wait 800", resumed, "taps on"],
@@ -1088,33 +1117,52 @@ def recents_return(rig, name):
 
 def recents_live(way):
     def play(rig, name):
-        """Recents opened after the app, and left open. Android may keep the app running in its card."""
-        delay = RECENTS_AFTER[(rig.turn - 1) % len(RECENTS_AFTER)] if rig.focused else 600
-        before, recents = navigation(rig.device, way), f"recents {way}"
+        """Recents opened after the app, and left open. Android may keep the app running in its card.
+
+        Or the swipe for it is taken back before the finger lets go, and the app gets the whole screen again."""
+        device, delay = rig.device, RECENTS_AFTER[(rig.turn - 1) % len(RECENTS_AFTER)]
+        before = navigation(device, "button" if way == "button" else "swipe")
+        recents = "takeback" if way == "back" else f"recents {way}"
         try:
-            timeline = rig.device.probe(name, 13_000 + delay, ["taps off", "wait 500", "mark", OPEN, f"wait {delay}", recents,
-                                                               "wait 3000", "windows"])
+            timeline = device.probe(name, 13_000 + delay, ["taps off", "wait 500", "mark", OPEN, f"wait {delay}", recents,
+                                                           "wait 3000", "windows"])
         finally:
-            navigation(rig.device, before)
-        asked = timeline.step(recents)
-        timeline.under = {"recents": {"after_ms": delay} | {
+            navigation(device, before)
+        asked, stayed = timeline.step(recents), recents_open((device.out / f"{name}-windows.txt").read_text())
+        timeline.under = {"recents": {"after_ms": delay, "open": stayed, "as_meant": stayed == (way != "back")} | {
             key: next((at - asked for at in timeline.events(BLOCKED, event) if at >= asked), None)
             for key, event in (("paused_ms", "pause"), ("stopped_ms", "stop"))}}
         return timeline
     return play
 
 
+def recents_open(windows):
+    """Whether Recents was still open, by Android's list of windows. It's a screen of the launcher, or of Android 8 itself."""
+    return any(re.match(r"\S+ Window\{\S+ u0 \S+(Launcher|Recents)Activity\}", window) and "isVisible=true" in window
+               for window in windows.split("\n  Window #")[1:])
+
+
+def way_around(device):
+    """Whether the phone is navigated with buttons or by swiping, or None if it only has buttons."""
+    on = re.search(rf"\[(.)\] {re.escape(NAVIGATION)}gestural", device.sh("cmd overlay list"))
+    return on and ("swipe" if on[1] == "x" else "button")
+
+
 def navigation(device, way):
     """Switch to the buttons or to gestures, and return which of them it was."""
-    prefix = "com.android.internal.systemui.navbar."
-    overlays = device.sh("cmd overlay list")
-    before = "swipe" if f"[x] {prefix}gestural" in overlays else "button"
-    if way != before:
-        if f"] {prefix}gestural" not in overlays:
-            raise NotOffered("This Android image has no gesture navigation.")
-        device.sh(f"cmd overlay enable-exclusive --category {prefix}{'gestural' if way == 'swipe' else 'threebutton'}")
+    before = way_around(device)
+    if way == "swipe" and not before:
+        raise NotOffered("This Android image has no gesture navigation.")
+    if before and way != before:
+        device.sh(f"cmd overlay enable-exclusive --category {NAVIGATION}{'gestural' if way == 'swipe' else 'threebutton'}")
         time.sleep(4)
-    return before
+    return before or "button"
+
+
+def astray(was, now):
+    """What isn't as it was anymore, from what it was to what it is. Two clocks are never read at quite the same moment."""
+    return {key: (was[key], now[key]) for key in was
+            if (abs(now[key] - was[key]) > 5_000 if key == "ahead" else now[key] != was[key])}
 
 
 def notification(rig, name):
@@ -2219,10 +2267,12 @@ LEFT = [("leaves", ms) for ms in (0, 50, 100, 150, 200, 250, 300, 400, 500, 600)
 LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds then go Home by themselves, and the dialer is "
            "asked for 0 to 600 ms after the app left the front for that, or 3 s after it opened if it doesn't.")
 CLOCK = "The app is opened over and over until the session's real end."
-RECENTS_AFTER = 100, 300, 600, 5_000
+RECENTS_AFTER = 600, 100, 300, 5_000
 BUTTON = "The button's place is read before each try. Only what Android's own lock screen opens counts."
 LIVE = (f"Recents opened {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and left open for 10 s. "
         "Only a card whose colours keep moving counts as use, not a still picture.")
+TAKEN_BACK = (f"The swipe for Recents came {', '.join(map(str, RECENTS_AFTER))} ms after the app, by run, and was taken back "
+              "before the finger let go.")
 UNDER = "Opened under a window that takes every touch, so use means that the app can be seen."
 BUSY = ("Opened right after Touch Grass's own screen. Counts only if its main thread was still busy when the blocked "
         "app came to the front, by how long it took to answer a question from outside.")
@@ -2261,8 +2311,9 @@ ROUTES = {
     "busy_blocked": Route(busy_blocked, own_state=True, note=BUSY),
     "busy_allowed": Route(busy_allowed, own_state=True, stays=True, note=BUSY),
     "recents_return": Route(recents_return),
-    "recents_live": Route(recents_live("button"), touch=False, note=LIVE),
-    "recents_live_gesture": Route(recents_live("swipe"), touch=False, note=LIVE),
+    "recents_live": Route(recents_live("button"), touch=False, spread=3, note=LIVE),
+    "recents_live_gesture": Route(recents_live("swipe"), touch=False, spread=3, note=LIVE),
+    "recents_taken_back": Route(recents_live("back"), touch=False, spread=3, note=TAKEN_BACK),
     "notification": Route(notification),
     "bubble": Route(bubble),
     "over_lock_screen": Route(over_lock_screen),
@@ -2345,7 +2396,7 @@ GROUPS = {
     "pip": ["pip_on_leaving", "pip_before_focus"],
     "floating": ["popup", "popup_full_screen", "chat_head"],
     "popup": ["popup", "popup_full_screen"],
-    "phone_dialogs": ["phone_dialogs"],  # Changes the phone app for good.
+    "phone_dialogs": ["phone_dialogs"],
     "chat_head": ["chat_head"],
     "own_screen": ["own_screen"],
     "busy_blocked": ["busy_blocked"],
@@ -2362,7 +2413,7 @@ GROUPS = {
     "shade": ["shade", "shade_full", "shade_split", "shade_split_full"],
     "call": ["incoming_call"],
     "call_locked": ["incoming_call_locked"],
-    "recents_live": ["recents_live", "recents_live_gesture"],
+    "recents_live": ["recents_live", "recents_live_gesture", "recents_taken_back"],
     "help": ["incoming_call", "incoming_call_locked", "power_menu", "emergency_dialer_over_app"],
     "emergency_button": ["emergency_button", "emergency_button_after_cover"],
     "obscured": ["shy_app", "permission_dialog"],
@@ -2391,6 +2442,7 @@ class Rig:
         self.turn = 1
         self.spots = {}  # Where a route found the buttons it needs, with focus off.
         self.places = {}  # Where the blocked app sat in each route's control, and how long after HOME it got smaller.
+        self.recents = {}  # How soon Recents came into sight in the controls of a route, by how long after the app it was opened.
         self.controls = {}  # More controls of a route, at other moments.
         self.retries = {}  # Each try of a route that didn't count, and why.
 
@@ -2408,7 +2460,7 @@ class Rig:
         unopened = failure = None
         for attempted in range(1, 4):
             try:
-                if failure or not self.app.ready():
+                if self.device.put_back() or failure or not self.app.ready():
                     self.load()
                 run = self.play_once(key, suffix)
                 if not ROUTES[key].steady or self.app.ready() and set(run["service"]) == {self.app.accessibility}:
@@ -2452,11 +2504,19 @@ class Rig:
         if not self.focused:
             self.places[key] = timeline.places(BLOCKED), timeline.leaves()
             self.device.others |= timeline.fills
+            if timeline.under.get("recents", {}).get("open"):
+                self.recents.setdefault(key, {})[timeline.under["recents"]["after_ms"]] = timeline.comes_in(BLOCKED)
         # Clips are filmed without a control, and nothing is judged by them.
         places, leaves = self.places.get(key, (None, None))
         free = places and {state: cells | timeline.nothing for state, cells in places.items()}
+        full = shown = 0
+        if "recents" in timeline.under:
+            # Android takes longer to show Recents while the app is still starting, so the control with the nearest delay counts.
+            came, delay = self.recents.get(key, {0: (0, 0)}), timeline.under["recents"]["after_ms"]
+            full, shown = came[min(came, key=lambda after: abs(after - delay))]
+            timeline.under["recents"]["hidden_upper_ms"] = timeline.hidden(BLOCKED, free, TG, leaves, full) if places else None
         run["hidden_ms"], run["hidden_raw_ms"], run["hidden_with_nothing_ms"] = (
-            tried.hidden(BLOCKED, space, TG, leaves) if places else None
+            tried.hidden(BLOCKED, space, TG, leaves, shown) if places else None
             for tried, space in ((timeline, free), (timeline.raw(), free), (timeline, places)))
         run["service"], run["processes"] = timeline.service, timeline.processes
         said = {event for app, event, at in timeline.log
@@ -2752,6 +2812,11 @@ def verdict(route, control, runs):
         notes.append("After Recents was asked for, the app paused and stopped this soon, by run: " + ", ".join(
             " and ".join("never" if run["recents"][key] is None else f"{run['recents'][key]} ms"
                          for key in ("paused_ms", "stopped_ms")) for run in runs) + ".")
+        notes.append("Recents was open 3 s later, with focus off and then by run: "
+                     + ", ".join("yes" if run["recents"]["open"] else "no" for run in [control, *runs]) + ".")
+        if control["recents"]["open"]:
+            notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
+                         + ", ".join(f"{run['hidden_ms']} to {run['recents']['hidden_upper_ms']} ms" for run in runs) + ".")
     left = None
     if "after" in control:
         if clean(control["after"]):
@@ -2775,7 +2840,8 @@ def verdict(route, control, runs):
     stuck = route.ends and any(map(late, runs))
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
-    unproven = control["longest_ms"] < CONTROL_MS or not control["proof"] or not all(run["opened"] for run in runs)
+    meant = all(run["recents"]["as_meant"] for run in [control, *runs]) if "recents" in control else True
+    unproven = control["longest_ms"] < CONTROL_MS or not control["proof"] or not meant or not all(run["opened"] for run in runs)
     if "asked_ms" in control and (unproven or not control["opened"]):
         status = "not_reproduced"  # The question is what an old page does below an address that never answers.
     elif any(max(run["longest_ms"], shown(run, 0)) > LIMIT_MS for run in runs):
@@ -2794,6 +2860,9 @@ def verdict(route, control, runs):
         status = "unclear"  # Nothing to say whether allowed apps stayed usable.
     elif "traces" in control and not telltale(control["traces"]):
         status = "unclear"  # The upper bound rests on the trace.
+    elif "recents" in control and any(
+            run["recents"]["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
+        status = "unclear"  # Nothing shows that the cover was still over the app alone.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):
         status = "held"
     else:

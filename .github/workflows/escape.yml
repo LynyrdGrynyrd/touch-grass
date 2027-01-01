@@ -119,7 +119,6 @@ jobs:
           add(["trace-c4-release"], ["emergency_after_block"], ["29", "31"], 40)
           # What Android calls its dialog about a crash, and how soon it shows a cover that was kept ready.
           add(["trace-c4-release"], ["dialogs phone_dialogs"], ["31"])
-          # phone_dialogs changes the phone app for good, so it comes last.
           add(both, ["split_taken_over phone_dialogs", "sound", "killed busy_blocked website_stalled"], everywhere)
           # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.
           add(both, ["busy_allowed"], everywhere)

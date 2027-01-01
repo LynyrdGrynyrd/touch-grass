@@ -1,18 +1,20 @@
 """Host tests for the timing arithmetic: python3 -B escape/test_timeline.py"""
 
 from pathlib import Path
+import re
 import socket
 import ssl
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import cost
 from faults import faults, stops
-from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, Rig, RigError, answer_button, button,
-                 changed, film, may_read_windows, nothing_there, phone, reachable, starting, telling, telltale, typed, typing, unasked,
-                 verdict, website_hidden_bar)
+from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
+                 answer_button, astray, button, changed, film, may_read_windows, nothing_there, phone, reachable, recents_open,
+                 starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar)
 from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
@@ -296,6 +298,101 @@ class TimelineTest(unittest.TestCase):
         # Opened again from its card.
         self.assertEqual(states("X 1600 recents button\nX 2000 tapat 50 55", f"{APP} resume 1300\n{APP} resume 2100")[-1],
                          (2100, "whole"))
+
+    def test_recents_counts_from_when_it_came_into_sight(self):
+        def cells(left, right):
+            return f"{int(('0' * left + '1' * (right - left) + '0' * (24 - right)) * 48, 2):0288x}"
+
+        def play(log, *pictures):
+            """Recents is asked for at 1600. Each picture: when, where our cover is, where the app is, how much of the next card."""
+            rows = "".join(f"M {at},{cells(*cover)},{cells(*app)}\n"
+                           f"F {at},0,0,{1000 * (app[1] - app[0]) // 24},{at % 7},{card},0,0\n" for at, cover, app, card in pictures)
+            return Timeline(f"X 0 mark\nX 1000 sh am start -n blocked/x\nX 1600 recents button\nX 9000 left\n{rows}"
+                            f"F 9000,0,0,0,0,0,0,0\n", f"{APP} resume 1300\n{log}")
+
+        none, full, smaller, card = (0, 0), (0, 24), (2, 22), (6, 18)
+        # It fills the screen up to 2000, and the next card shows from 2200.
+        control = play("", (1400, none, full, 0), (1900, none, full, 0), (2000, none, smaller, 0), (2200, none, card, 80))
+        self.assertEqual(control.comes_in(APP), (300, 600))
+        # Its start window has no colour of its own, so it may have shrunk at once. Nor is it a card while it only opens.
+        opening = play("", (1400, none, none, 0), (1900, none, (0, 9), 0), (2300, none, card, 0))
+        self.assertEqual(opening.comes_in(APP), (0, 700))
+        # Nor does it fill the screen where it shows most while it opens.
+        opening = play("", (1400, none, none, 0), (1900, none, (0, 18), 0), (2300, none, card, 80))
+        self.assertEqual(opening.comes_in(APP), (0, 700))
+        self.assertEqual(play("", (1400, none, full, 0)).comes_in(APP)[1], None)
+
+        places = control.places(APP)
+        ours = ((1500, full, none, 0), (2900, card, none, 80))
+        hidden = lambda run, since: run.hidden(APP, places, "own", recents=since)
+        # Android lets the app run on in its card, so only the control says since when the cover has been in the way.
+        self.assertEqual([hidden(play("", *ours), since) for since in (600, 300, 0, None)], [700, 1000, 1300, 0])
+        # Where the app pauses, its own log says it.
+        self.assertEqual([hidden(play(f"{APP} pause 2500\n", *ours), since) for since in (600, 0, None)], [400, 400, 400])
+        # A cover that is only over the card hides nothing else.
+        self.assertEqual(hidden(play("", (1500, full, none, 0), (2150, card, none, 80)), 600), 0)
+
+    @patch("run.time.sleep")
+    def test_what_a_route_changed_for_the_whole_phone_is_put_back(self, _):
+        phone = {"phone": "com.google.android.dialer", "zone": "UTC", "turns": "1", "side": "null", "way": "button", "ahead": 300}
+        took, device = [], Device.__new__(Device)
+        device.api = 34
+
+        def sh(command, check=True):
+            took.append(command)
+            if command.startswith("echo phone="):
+                return "".join(f"{key}={phone[key]}\n" for key in ("phone", "zone", "turns", "side"))
+            if command == "cmd overlay list":
+                return f"[{'x' if phone['way'] == 'swipe' else ' '}] com.android.internal.systemui.navbar.gestural"
+            if "role add-role-holder" in command and not stuck:
+                phone["phone"] = command.split()[-1]
+            if "enable-exclusive" in command:
+                phone["way"] = "swipe" if command.endswith("gestural") else "button"
+            if "set-timezone" in command:
+                phone["zone"] = command.split()[-1]
+            if "set-time " in command:
+                phone["ahead"] = int(command.split()[-1]) - time.time() * 1000
+            if "user_rotation" in command:
+                phone["side"], phone["turns"] = re.findall(r"rotation (\d)", command)
+            return ""
+
+        device.sh, device.clocks, stuck = sh, lambda: (0, round(time.time() * 1000 + phone["ahead"])), False
+        device.found = device.standing()
+        was = dict(phone)
+        for changed_by_a_route in ({"ahead": 4_000}, {"phone": "com.other"}, {"way": "swipe"}, {"zone": "Pacific/Auckland"},
+                                   {"ahead": 7_200_000}, {"side": "1"}, {"turns": "0"}):
+            phone.update(was, **changed_by_a_route)
+            took.clear()
+            put_back, commands = device.put_back(), len(took)
+            # Two clocks are never read at quite the same moment.
+            self.assertEqual(put_back.keys(), changed_by_a_route.keys() if changed_by_a_route != {"ahead": 4_000} else set())
+            self.assertEqual(astray(device.found, device.standing()), {})
+            self.assertEqual(commands > 2, bool(put_back))
+        phone["phone"], stuck = "com.other", True
+        with self.assertRaises(NotMeasured):
+            device.put_back()
+
+    def test_recents_only_counts_as_held_if_it_stayed_open(self):
+        def made(*shares, hid=(0, 0), opened=True):
+            return run(*shares).blocked(APP) | {
+                "hidden_ms": hid[0], "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
+                "recents": {"open": opened, "as_meant": opened, "paused_ms": None, "stopped_ms": None, "hidden_upper_ms": hid[1]}}
+        status = lambda *runs, control=made(*[900] * 100): verdict(ROUTES["recents_live"], control, runs)["status"]
+        self.assertEqual(status(made(0, 0), made(0, 0, hid=(300, 400))), "held")
+        self.assertEqual(status(made(0, 0), made(0, 0, opened=False)), "not_reproduced")
+        self.assertEqual(status(made(0, 0), control=made(*[900] * 100, opened=False)), "not_reproduced")
+        # The app in sight for too long proves itself, whatever the swipe did.
+        self.assertEqual(status(made(*[900] * 20, opened=False)), "escaped")
+        self.assertEqual([status(made(0, 0, hid=hid)) for hid in ((501, 900), (173, 658), (173, 490))],
+                         ["broke_allowed", "unclear", "held"])
+
+    def test_android_says_whether_recents_is_open(self):
+        listed = ("WINDOW MANAGER WINDOWS\n  Window #0 Window{{5a u0 com.app/com.app.Screen}}:\n    isVisible=true\n"
+                  "  Window #1 Window{{6b u0 {}}}:\n    isVisible={}")
+        for screen in ("com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity",
+                       "com.android.systemui/com.android.systemui.recents.RecentsActivity"):
+            self.assertEqual([recents_open(listed.format(screen, seen)) for seen in ("true", "false")], [True, False])
+        self.assertFalse(recents_open("WINDOW MANAGER WINDOWS"))
 
     def test_a_window_can_get_the_full_screen(self):
         corner, nothing = "0" * 200 + "000fff" * 10 + "0" * 28, "0" * 288

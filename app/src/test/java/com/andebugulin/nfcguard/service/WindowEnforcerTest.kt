@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -627,6 +628,59 @@ class WindowEnforcerTest {
             ShadowSystemClock.advanceBy(Duration.ofMillis(200))
         }
         assertEquals(0, checks)
+    }
+
+    /** What Android 9 and 10 do: the list has a pop-up too far up and left, by the size of its shadow. */
+    private fun shadowed(id: Int, real: Rect, pip: Boolean = false) = openWindow(
+        id, Rect(real).apply { offset(-20, -20) }, pip = pip, root = rootOf(social).apply { setBoundsInScreen(real) })
+
+    @Test @Config(sdk = [28, 29]) fun `a pop-up is covered where it is and not where Android lists it`() {
+        opened(1, notes)
+        opened(2, social)
+        val below = openWindow(1, screen, focused = true)
+        val real = Rect(50, 100, 350, 500)
+        val before = checks
+        look(below, shadowed(2, real))
+        waitFor("its place is known") { checks > before }
+        look(below, shadowed(2, real))
+        assertEquals(real, covers().single().bounds())
+
+        real.offset(30, 60)
+        look(below, shadowed(2, real))
+        assertEquals("the shadow keeps its size", real, covers().single().bounds())
+
+        // Some makers show the app scaled down. It knows only its place at full size.
+        opened(4, social)
+        val scaled = Rect(50, 100, 200, 300)
+        fun scaled() = openWindow(4, scaled, root = rootOf(social).apply { setBoundsInScreen(Rect(90, 120, 390, 520)) })
+        look(below, scaled())
+        repeat(20) { main.idle(); Thread.sleep(1) }
+        look(below, scaled())
+        assertEquals(scaled, covers().single().bounds())
+        assertEquals(0, homes())
+    }
+
+    /** Anything else has no shadow, or Android allows for it. Reading a window costs battery. */
+    @Test @Config(sdk = [26, 28, 29, 33]) fun `only a pop-up on Android 9 and 10 is asked for its place`() {
+        opened(1, notes)
+        opened(2, social)
+        val small = Rect(200, 500, 380, 600)
+        val windows = listOf(
+            arrayOf(openWindow(1, top, focused = true), shadowed(2, bottom)),
+            arrayOf(openWindow(1, screen, focused = true), shadowed(2, small, pip = true)),
+            arrayOf(openWindow(1, screen, focused = true), shadowed(2, small)).takeIf { Build.VERSION.SDK_INT !in 28..29 },
+            arrayOf(shadowed(2, screen))
+        )
+        val before = checks
+        for (shown in windows.filterNotNull()) {
+            look(*shown)
+            repeat(20) { main.idle(); Thread.sleep(1) }
+            look(*shown)
+            val listed = Rect().also { bounds -> shown.last().getBoundsInScreen(bounds) }
+            assertEquals(if (shown.size == 1) screen else listed, covers().single().bounds())
+            enforcer.clear()
+        }
+        assertEquals(before, checks)
     }
 
     // Picture-in-picture

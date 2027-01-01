@@ -79,6 +79,10 @@ internal class WindowEnforcer(
     }
     private val nameless = HashMap<Int, Nameless>()
 
+    /** How far up and left of its real place a pop-up is [listed]. */
+    private class Shadow(val listed: Box, val x: Int, val y: Int)
+    private val shadows = HashMap<Int, Shadow>()
+
     private class Closing(val at: Long, val tries: Int, val area: List<Box>)
     private val closing = HashMap<Int, Closing>()
 
@@ -133,9 +137,9 @@ internal class WindowEnforcer(
         }
         val now = SystemClock.elapsedRealtime()
         val exempt = phone.launchers + phone.essential
-        val seen = listed.map { window ->
+        val seen = withoutShadows(listed, listed.map { window ->
             window.toScreenWindow(owners[window.id]?.let { pages.appBehind(it, rule, exempt) })
-        }
+        })
         val hidingTheFocus = WindowPlanner.outOfFocus(seen, emptySet())
         outOfFocus.keys.retainAll(WindowPlanner.outOfFocus(seen, outOfFocus.keys))
         for (id in outOfFocus.keys + hidingTheFocus) {
@@ -284,6 +288,37 @@ internal class WindowEnforcer(
         }
         getBoundsInScreen(rect)
         return listOf(rect.toBox())
+    }
+
+    /**
+     * Android 9 and 10 list a free-floating window too far up and left, by the size of its shadow. That size is
+     * up to the maker of the phone, so ask the app where its window really is.
+     */
+    private fun withoutShadows(listed: List<AccessibilityWindowInfo>, seen: List<ScreenWindow>): List<ScreenWindow> {
+        if (Build.VERSION.SDK_INT !in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) return seen
+        val screen = screen()
+        fun floats(window: ScreenWindow) = window.kind == ScreenWindow.Kind.APP && !window.pip &&
+            window.area.all { it.right - it.left < screen.right && it.bottom - it.top < screen.bottom }
+        shadows.keys.retainAll(seen.filter(::floats).mapTo(HashSet()) { it.id })
+        return seen.map { window ->
+            if (!floats(window)) return@map window
+            val box = window.area.single()
+            val last = shadows[window.id]
+            if (last?.listed != box) {
+                shadows[window.id] = Shadow(box, last?.x ?: 0, last?.y ?: 0)
+                measureShadow(listed.first { it.id == window.id }, box)
+            }
+            val shadow = shadows.getValue(window.id)
+            window.copy(area = listOf(Box(box.left + shadow.x, box.top + shadow.y, box.right + shadow.x, box.bottom + shadow.y)))
+        }
+    }
+
+    private fun measureShadow(window: AccessibilityWindowInfo, listed: Box) = scope.launch {
+        val real = withContext(Dispatchers.IO) { window.rootOnly()?.let { Rect().apply(it::getBoundsInScreen).toBox() } }
+        // It may have moved or changed its size meanwhile. Then it is listed anew and measured again.
+        if (real == null || real.size != listed.size || shadows[window.id]?.listed != listed) return@launch
+        shadows[window.id] = Shadow(listed, real.left - listed.left, real.top - listed.top)
+        requestCheck()
     }
 
     private fun Rect.toBox() = Box(left, top, right, bottom)

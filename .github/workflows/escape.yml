@@ -113,6 +113,8 @@ jobs:
           add(["trace-c4-release"], ["phone_dialogs"], ["29", "31"])
           # c let a blocked app play on behind its cover on 34, and went HOME for an allowed app's music on 34 and 37.
           add(["trace-c4-release"], ["sound"], ["34", "37.0"])
+          # Why a blocked app showed for too long after an update and at a session's end on 37 is unknown.
+          add(["trace-c4-release"], ["update clock"], ["37.0"])
           # phone_dialogs changes the phone app for good, so it comes last.
           add(both, ["split_taken_over phone_dialogs", "sound", "killed busy_blocked"], everywhere)
           # An allowed app opens right after the blocked one while Touch Grass is busy, 26 times a run.

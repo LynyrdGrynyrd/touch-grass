@@ -38,6 +38,8 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
     private var entering = true
     /** Drawn on the main thread, which the next cover needs too. So a slow phone gets fewer frames, or only the last. */
     private var restUntil = 0L
+    /** A cover can stay up for as long as the blocked app is open. So the breeze dies down after half a minute. */
+    private val calmAt = SystemClock.uptimeMillis() + BREEZE_ROUNDS * BREEZE_MILLIS
     private var frameBegan = 0L
     private var slowFrames = 0
     var still = SystemClock.elapsedRealtime() < stillUntil
@@ -51,7 +53,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         }
     private val breeze = ValueAnimator.ofInt(0, BREEZE_FRAMES).apply {
         duration = BREEZE_MILLIS.toLong()
-        repeatCount = ValueAnimator.INFINITE
+        repeatCount = BREEZE_ROUNDS - 1
         interpolator = LinearInterpolator()
         addUpdateListener {
             val now = SystemClock.uptimeMillis()
@@ -105,7 +107,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
     private fun updateMotion() {
         if (motionEnabled && !still && isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
             getLocalVisibleRect(viewport)) {
-            if (!breeze.isStarted) breeze.start()
+            if (!breeze.isStarted && SystemClock.uptimeMillis() < calmAt) breeze.start()
         } else {
             if (breeze.isStarted || still) entering = false
             breeze.cancel()
@@ -165,6 +167,7 @@ internal class BlockerMeadow(context: Context, private val cornerDp: Int = 26) :
         const val MAX_SLOW_FRAMES = 3
         /** The next picture often comes soon after, on a phone that is just as busy. */
         const val STILL_MS = 60_000L
+        const val BREEZE_ROUNDS = 4
         var stillUntil = 0L
     }
 }

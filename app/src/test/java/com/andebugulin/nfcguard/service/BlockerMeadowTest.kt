@@ -56,6 +56,48 @@ class BlockerMeadowTest {
         }
     }
 
+    /** A cover can stay up for as long as the blocked app is open. */
+    @Test fun theBreezeComesToRest() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val main = shadowOf(Looper.getMainLooper())
+        Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
+            val host = FrameLayout(controller.get())
+            controller.get().setContentView(host)
+            fun panel() = BlockerPanel(controller.get()).also {
+                host.removeAllViews()
+                host.addView(it, 360, 640)
+            }
+            var panel = panel()
+            val reason = BlockReason("example.social", false, listOf(BlockReason.Cause("Study")))
+            /** How many frames are drawn in this time, with a check every second. */
+            fun frames(seconds: Int): Int {
+                var drawn = 0
+                repeat(seconds) {
+                    panel.showReason(reason)
+                    val end = SystemClock.uptimeMillis() + 1_000
+                    while (SystemClock.uptimeMillis() < end) {
+                        main.idleFor(Duration.ofMillis(16))
+                        if (panel.isDirty) {
+                            drawn++
+                            panel.draw(Canvas(Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888)))
+                        }
+                    }
+                }
+                return drawn
+            }
+            assertTrue(frames(30) > 30 * 27)
+            frames(5)
+            assertTrue("only the scroll bar fades once", frames(60) < 30)
+            host.visibility = View.INVISIBLE
+            frames(1)
+            host.visibility = View.VISIBLE
+            assertTrue("it does not start again when the screen comes back on", frames(5) < 30)
+            panel = panel()
+            assertTrue("the next one moves", frames(5) > 5 * 20)
+        }
+    }
+
     /** The next cover needs the thread that draws this. It may not wait behind a picture that takes long. */
     @Test fun aSlowPhoneGetsFewerFramesInsteadOfABusyMainThread() {
         ShadowChoreographer.setPaused(true)

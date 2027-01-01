@@ -101,7 +101,8 @@ internal class BlockerPanel @JvmOverloads constructor(context: Context, private 
         if (intention.text != reminder) intention.text = reminder
         intention.visibility = if (reminder.isBlank()) GONE else VISIBLE
         pause.bind(reason?.takeIf { it.gentle }?.packageName)
-        instructions.setText(reason?.hint() ?: R.string.tg_block_instructions)
+        val hint = context.getString(reason?.hint() ?: R.string.tg_block_instructions)
+        if (instructions.text != hint) instructions.text = hint
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

@@ -1,0 +1,472 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+index d8a0fd0..71bef35 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+@@ -41,8 +41,11 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+     private var shown = emptyMap<Key, List<Shown>>()
+     private val otherDisplays = HashMap<Int, Context>()
+ 
+-    /** Returns false when Android refused one of the windows. */
+-    fun show(covers: List<WindowPlan.Cover>, reason: (app: String) -> BlockReason?): Boolean {
++    /**
++     * @param explain the cover of an app on its way out has been up for so long that it needs words.
++     * @return false when Android refused one of the windows.
++     */
++    fun show(covers: List<WindowPlan.Cover>, explain: Boolean = false, reason: (app: String) -> BlockReason?): Boolean {
+         var complete = true
+         val previous = shown
+         // Put new windows up before taking old ones down, so nothing shows through in between.
+@@ -56,7 +59,7 @@ internal class BlockCovers(private val context: Context, private val onTouch: ()
+                 if (cover == null) complete = false
+                 val says = when {
+                     // HOME takes a moment. The card that follows says what happened.
+-                    i > 0 || !key.touchable || leaving -> CoverView.Says.NOTHING
++                    i > 0 || !key.touchable || leaving && !explain -> CoverView.Says.NOTHING
+                     // About to close, even if it has yet to shrink.
+                     group.all { it.pip } -> CoverView.Says.LOCK
+                     else -> CoverView.Says.WORDS
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+index 8fa4976..87499cc 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+@@ -28,7 +28,6 @@ import android.os.PowerManager
+ import android.provider.Settings
+ import androidx.core.app.NotificationCompat
+ import androidx.core.content.ContextCompat
+-import java.util.concurrent.atomic.AtomicBoolean
+ import kotlinx.coroutines.*
+ import kotlinx.coroutines.flow.MutableStateFlow
+ import kotlinx.coroutines.flow.asStateFlow
+@@ -318,20 +317,6 @@ class BlockerService : Service() {
+         /** Usage events have to be asked for. This leaves time to cover an app within half a second. */
+         private const val USAGE_POLL_MS = 200L
+         private const val SLOW_POLL_MS = 500L
+-        /** Main is often busy for 100 ms while apps open and close. Later than this, HOME comes too late as well. */
+-        private const val MAIN_WAIT_MS = 200L
+-        private const val OWN_SCREEN_MS = 5_000L
+-        @Volatile private var ownScreenUntil = 0L
+-
+-        /**
+-         * Starting a screen of ours keeps the main thread busy for up to 4 seconds. Window events wait in line
+-         * behind it, so for that long the worker checks without them.
+-         */
+-        internal fun ownScreenStarts() {
+-            ownScreenUntil = android.os.SystemClock.elapsedRealtime() + OWN_SCREEN_MS
+-            ForegroundDetectorService.onWindowsChanged?.invoke()
+-        }
+-
+         private val mutableRunning = MutableStateFlow(false)
+         val running = mutableRunning.asStateFlow()
+ 
+@@ -407,9 +392,7 @@ class BlockerService : Service() {
+     private class Found(
+         val blocked: List<String>, val applied: Boolean, val sentHome: Boolean, val otherApp: Boolean, val next: Long,
+         /** Nothing was found in front, not even the home screen. */
+-        val noApp: Boolean = false,
+-        /** The main thread was too busy to look, so this says little about what is on the screen. */
+-        val unseen: Boolean = false
++        val noApp: Boolean = false
+     )
+ 
+     /** Return how long the next check can wait if nothing happens, or null to wait for a request. */
+@@ -449,7 +432,7 @@ class BlockerService : Service() {
+         // the next check and never acknowledge an action Android rejected.
+         val confirmed = if (found.applied && isScreenUsable() && modes == activeModeIds &&
+             rule == BlockDecider.Rule(blockMode, blockedApps) && Settings.canDrawOverlays(this)
+-        ) Enforcement(modes, rule).takeIf { !found.unseen || it == mutableEnforcement.value } else null
++        ) Enforcement(modes, rule) else null
+         synchronized(confirmationLock) {
+             if (command == checkingCommand && command == latestCommand && serviceScope.isActive) {
+                 mutableEnforcement.value = confirmed
+@@ -471,10 +454,7 @@ class BlockerService : Service() {
+                     isScreenUsable() && Settings.canDrawOverlays(this)
+             }
+         }
+-        return listOfNotNull(
+-            found.next, visits.remainingVisit(),
+-            MAIN_WAIT_MS.takeIf { android.os.SystemClock.elapsedRealtime() < ownScreenUntil }
+-        ).min()
++        return minOf(found.next, visits.remainingVisit() ?: found.next)
+     }
+ 
+     /** There is nothing to confirm behind the lock screen, and nothing left to explain. */
+@@ -496,16 +476,10 @@ class BlockerService : Service() {
+         if (!ForegroundDetectorService.isRunning) return null
+         val packages = phone.current(rule.blockMode == BlockMode.ALLOW_SELECTED)
+         val inFront = if (askUsage) foregroundAppDetector.inFront(packages.launchers).orEmpty() else null
+-        // Decides who acts. Whichever of the two comes second does nothing.
+-        val taken = AtomicBoolean()
+-        // Not a child of this check, which would then have to wait for it.
+-        val look = serviceScope.async(Dispatchers.Main) {
+-            // Events that came while Main was busy are still behind us in its queue. Until they are handled,
+-            // Android gives us the window list from before.
+-            if (!taken.compareAndSet(false, true)) return@async null
++        return withContext(Dispatchers.Main) {
+             // Commands, unlocking and screen changes also arrive on Main. If one came first, a new check is due.
+             if (command != checkingCommand || modes != activeModeIds || locked != keyguardManager.isKeyguardLocked ||
+-                !powerManager.isInteractive) return@async Found(emptyList(), false, false, false, next = 0L)
++                !powerManager.isInteractive) return@withContext Found(emptyList(), false, false, false, next = 0L)
+             val state = repository.current
+             val look = ForegroundDetectorService.windows?.enforce(
+                 rule, packages, locked, inFront,
+@@ -515,33 +489,6 @@ class BlockerService : Service() {
+             askUsage = look?.askUsage == true
+             look?.run { Found(blocked, applied, sentHome, otherApp, nextLook, noApp) }
+         }
+-        withTimeoutOrNull(MAIN_WAIT_MS) { look.join() }
+-        if (!look.isCompleted && taken.compareAndSet(false, true)) {
+-            return goHomeUnseen(command, rule, packages)
+-        }
+-        return look.await()
+-    }
+-
+-    /**
+-     * Starting a screen of ours can keep the main thread for seconds, and without it nothing can be covered.
+-     * Usage events and HOME work from here. Only an app that is alone in front is sent Home, because we can't
+-     * see what else HOME would close.
+-     */
+-    private fun goHomeUnseen(command: Long, rule: BlockDecider.Rule, packages: PhonePackages.Found): Found {
+-        val inFront = foregroundAppDetector.inFront(packages.launchers).orEmpty()
+-        // Between two apps there is none in front. That does not end a visit.
+-        val visiting = if (inFront.isEmpty()) null else visits.visiting(inFront.toSet(), inTouchGrass = packageName in inFront)
+-        val app = inFront.singleOrNull()?.takeIf {
+-            // The person may have ended focus or locked the phone. The service hears of it on the main thread.
+-            isScreenUsable() && command == checkingCommand && command == latestCommand &&
+-                it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
+-        }
+-        val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)
+-        return Found(
+-            blocked = listOfNotNull(app), applied = home != ForceCloseEnforcer.HomeResult.FAILED,
+-            sentHome = home == ForceCloseEnforcer.HomeResult.SENT, otherApp = false, next = 0L,
+-            noApp = app == null, unseen = true
+-        )
+     }
+ 
+     /** The other way, from usage events. It knows which apps are in front but not where they are. */
+@@ -560,6 +507,12 @@ class BlockerService : Service() {
+                 if (home.settling() == 0L) home.forget()
+                 true
+             }
++            // The window list will be back in a moment. Until then HOME waits as it does there.
++            ForegroundDetectorService.isRunning && home.settling() == 0L &&
++                (foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS || isCallOn()) -> {
++                overlayEnforcer.onAllowed()
++                false
++            }
+             // The overlay hides the whole screen, so it must never cover a call, Settings or an allowed app.
+             // HOME ends the split screen or pop-up instead. With accessibility on, an overlay has bugs:
+             // stuck-on-home on MIUI, disappearing on Samsung.
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
+index 2561533..07189fd 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
+@@ -5,7 +5,6 @@ import com.andebugulin.nfcguard.data.AppLogger
+ import android.app.ActivityManager
+ import android.content.Context
+ import android.content.Intent
+-import android.media.AudioManager
+ import android.os.Build
+ import android.os.SystemClock
+ 
+@@ -58,8 +57,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
+      *
+      * @param stillInFront usage events, read after [SETTLE_MS], say that the app is the last one in front.
+      */
+-    @Synchronized internal fun mayRepeat(stillInFront: Boolean) = !accepted || stillInFront && !overtaken &&
+-        context.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
++    @Synchronized internal fun mayRepeat(stillInFront: Boolean) = !accepted || stillInFront && !overtaken && !context.isCallOn()
+ 
+     /** A window of this app has reported itself, or a call starts. Another HOME could close it. */
+     @Synchronized internal fun overtakenBy(other: String?) {
+@@ -74,7 +72,7 @@ class ForceCloseEnforcer(private val context: Context) : Enforcer {
+ 
+     override suspend fun onAllowed() = forget()
+ 
+-    /** The app has left the screen. Opening it again is met with HOME at once. */
++    /** The app has left the screen. Opening it again counts anew. */
+     @Synchronized internal fun forget() {
+         app = null
+         tries = 0
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
+index e868217..8d1c4b3 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundAppDetector.kt
+@@ -54,6 +54,9 @@ class ForegroundAppDetector(private val context: Context) {
+         return resumed.values.sortedByDescending { it.at }.map { it.app }.distinct()
+     }
+ 
++    /** For how long no app has come or gone, as of the last look at the events. */
++    fun quietFor(): Long = System.currentTimeMillis() - newestEvent
++
+     private fun readNewEvents(launchers: Set<String>) {
+         val now = System.currentTimeMillis()
+         val offset = now - SystemClock.elapsedRealtime()
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
+index 87f4056..8cc0c53 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
+@@ -151,7 +151,7 @@ class ForegroundDetectorService : AccessibilityService() {
+         /** Set while [BlockerService] wants to hear about window changes. Called on the main thread. */
+         @Volatile internal var onWindowsChanged: (() -> Unit)? = null
+ 
+-        /** What sees every window, or null while accessibility is off. */
++        /** What sees every window, or null while accessibility is off. Main thread only. */
+         internal val windows: WindowEnforcer? get() = instance?.enforcer
+ 
+         private var watching = false
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index e8702d9..db4ba9c 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -1,6 +1,7 @@
+ package com.andebugulin.nfcguard.service
+ 
+ import android.accessibilityservice.AccessibilityService
++import android.content.Context
+ import android.graphics.Point
+ import android.graphics.Rect
+ import android.graphics.Region
+@@ -11,7 +12,6 @@ import android.os.Build
+ import android.os.SystemClock
+ import android.view.accessibility.AccessibilityNodeInfo
+ import android.view.accessibility.AccessibilityWindowInfo
+-import androidx.annotation.AnyThread
+ import androidx.annotation.MainThread
+ import androidx.core.util.valueIterator
+ import com.andebugulin.nfcguard.BlockDecider
+@@ -27,6 +27,9 @@ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
++/** The phone rings or dials, or someone is talking on it or in an app. */
++internal fun Context.isCallOn() = getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
++
+ /**
+  * Keeps blocked apps out of sight on every display, from the list of open windows.
+  *
+@@ -117,6 +120,13 @@ internal class WindowEnforcer(
+     }
+     private val outOfFocus = HashMap<Int, OutOfFocus>()
+ 
++    /** A blocked app that is alone in view. HOME waits until nothing else is going on. */
++    private class Quiet(val app: String, val seen: Long, val system: Set<Int>) {
++        var since = seen
++        var windows = emptyList<ScreenWindow>()
++    }
++    private var quiet: Quiet? = null
++
+     /** A call or the emergency dialer is opening: in this window, or in a pop-up if that is null. */
+     private class Call(val window: Int?, val until: Long) {
+         var listed = false
+@@ -132,7 +142,11 @@ internal class WindowEnforcer(
+     fun observed(window: Int, app: String, activity: String?, at: Long = SystemClock.uptimeMillis()) {
+         val owner = pages.ownerOf(app, activity, known = owners[window])
+         owners[window] = owner
+-        if (app != service.packageName) home.overtakenBy(owner)
++        if (app != service.packageName) {
++            home.overtakenBy(owner)
++            // Another app may be opening, and the list can be 450 ms behind.
++            quiet?.takeIf { it.app != owner }?.since = SystemClock.elapsedRealtime()
++        }
+         val age = SystemClock.uptimeMillis() - at
+         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
+         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
+@@ -145,6 +159,7 @@ internal class WindowEnforcer(
+             call = opening
+             clearedForPhoneApp = now
+             covers.clear()
++            quiet = null
+         }
+     }
+ 
+@@ -154,7 +169,7 @@ internal class WindowEnforcer(
+     private fun isOneMoreDialog(now: Long) =
+         clearedForPhoneApp?.let { now - it < PHONE_APP_REST_MS } ?: false &&
+             lastList.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && isPhoneApp(owners[it.id]) } &&
+-            service.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL
++            !service.isCallOn()
+ 
+     /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
+     fun callStarts() {
+@@ -164,6 +179,7 @@ internal class WindowEnforcer(
+         }
+         covers.clear()
+         home.overtakenBy(null)
++        quiet = null
+     }
+ 
+     fun contentChanged(window: Int) = pages.contentChanged(window)
+@@ -245,23 +261,19 @@ internal class WindowEnforcer(
+         val waiting = plan.home?.let { home -> shared[home.window]?.takeIf { sizeOf(home.window) <= it.size * 1.1 } }
+         if (waiting != null) plan = plan(stuck + shared.keys)
+         else if (plan.home == null && otherApp) for (cover in plan.covers) shared[cover.window] = Shared(sizeOf(cover.window))
+-        val covered = plan.covers.mapTo(HashSet()) { it.window }
++        val coveredWindows = plan.covers.mapTo(HashSet()) { it.window }
+         stuck.retainAll(windows.mapTo(HashSet()) { it.id })
+         closing.keys.retainAll(plan.dismiss.toSet())
+-        if (!callFirst && leaving !in covered) {
+-            // HOME can come before we know the window: from usage events, or while this thread was busy. Or the app
+-            // has gone on to its next window meanwhile.
++        if (!callFirst && leaving !in coveredWindows) {
++            // HOME can come before we know the window, from usage events. Or the app has gone on to its next window meanwhile.
+             leaving = plan.home?.takeIf { home.sentFor(it.app) }?.window
+             // While one app makes way for another there is none in the list. That does not tell whether it has left.
+             if (leaving == null && !noApp) home.forget()
+         }
+-        var checkHome = false
+         // With the focus elsewhere, HOME has done its work, whatever the list says.
+         plan.home?.takeIf { it.window == leaving && it.window !in outOfFocus && home.settling() == 0L }?.let {
+-            val again = home.tries < MAX_HOME_TRIES && home.mayRepeat(inFront == null || inFront.firstOrNull() == it.app)
+-            checkHome = again && inFront == null
+             // Some pop-up windows survive HOME, and another HOME could close what has opened since. So only cover it in place.
+-            if (!again) {
++            if (home.tries >= MAX_HOME_TRIES || !home.mayRepeat(inFront == null || inFront.firstOrNull() == it.app)) {
+                 stuck += it.window
+                 leaving = null
+                 home.forget()
+@@ -269,18 +281,27 @@ internal class WindowEnforcer(
+             }
+         }
+ 
+-        val complete = covers.show(plan.covers, reason)
+-        val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
++        val complete = covers.show(plan.covers, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true, reason)
++        // What an app floats over everything can't be covered.
++        val covered = complete && plan.covers.any { it.window == plan.home?.window && it.area.isNotEmpty() }
++        val untilQuiet = untilQuiet(plan.home?.app, seen, now)
++        // With the focus elsewhere, HOME has done its work, whatever the list says.
++        val leavable = plan.home?.takeUnless { it.window == leaving && it.window in outOfFocus }
++        val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, inFront) }?.let {
+             leaving = it.window
+             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
+         }
++        val ask = leavable != null && untilQuiet == 0L && inFront == null
++        // After a check without HOME, only a change is worth another one soon.
++        val again = if (sent != null) QUIET_MS else SAFETY_CHECK_MS
++        if (untilQuiet == 0L && !ask) quiet?.since = now + again - QUIET_MS
+         plan.dismiss.forEach { id -> dismiss(listed.first { it.id == id }, windows.first { it.id == id }.area, now) }
+ 
+         val waits = listOfNotNull(
+             SAFETY_CHECK_MS,
+             nameless.values.filterNot { it.asking }.minOfOrNull { it.untilAsking(now) },
+             home.settling().takeIf { sent != null },
+-            0L.takeIf { checkHome },
++            untilQuiet?.let { if (ask) 0L else if (it == 0L) again else it },
+             outOfFocus.values.mapNotNull { it.untilLeft() }.minOrNull(),
+             waiting?.let { it.until - now },
+             opening?.takeIf { callFirst }?.let { it.until - now },
+@@ -296,24 +317,46 @@ internal class WindowEnforcer(
+             otherApp = otherApp,
+             nextLook = waits.min(),
+             noApp = noApp && unlisted == null,
+-            askUsage = askUsage || checkHome
++            askUsage = askUsage || ask
+         )
+     }
+ 
+     /**
+-     * For when the main thread is too busy to look. The next look counts this HOME as its own.
+-     * @param app a blocked app that is alone in front, or null if there is none.
++     * Send HOME now? With a window list, this is the only place that decides. HOME works a moment after we
++     * send it and closes whatever is in front by then, and nothing takes it back.
+      */
+-    @AnyThread
+-    fun sendHomeUnseen(app: String?): ForceCloseEnforcer.HomeResult? {
+-        if (app != null) return home.sendHome(app, stillInFront = false)
+-        // It may still be on its way out in the window list. That must not bring a second HOME.
+-        if (home.settling() == 0L) home.forget()
+-        return null
++    private fun mayGoHome(app: String, covered: Boolean, quiet: Boolean, inFront: List<String>?): Boolean {
++        // Without a cover the first one can't wait.
++        if (!covered && home.tries == 0) return !service.isCallOn()
++        // Behind a cover only its sound still reaches the person.
++        return quiet && inFront?.firstOrNull() == app && !service.isCallOn() &&
++            (!covered || service.getSystemService(AudioManager::class.java).isMusicActive)
++    }
++
++    /**
++     * It is quiet after [QUIET_MS] in which no window but ours came, went or changed, and no other app reported one.
++     *
++     * @param app the blocked app that is alone in view, or null if there is none.
++     * @return how long until then, at least.
++     */
++    private fun untilQuiet(app: String?, seen: List<ScreenWindow>, now: Long): Long? {
++        if (app == null) {
++            quiet = null
++            return null
++        }
++        // Our own windows come and go above them, which moves their layers.
++        val windows = seen.filter { it.kind != ScreenWindow.Kind.OWN }.sortedBy { it.layer }.map { it.copy(layer = 0) }
++        val system = windows.filter { it.kind == ScreenWindow.Kind.SYSTEM }.mapTo(HashSet()) { it.id }
++        val quiet = quiet?.takeIf { it.app == app } ?: Quiet(app, now, system).also { quiet = it }
++        // Such as a notification that the person is about to tap.
++        if (windows != quiet.windows || !quiet.system.containsAll(system)) quiet.since = now
++        quiet.windows = windows
++        return (quiet.since + QUIET_MS - now).coerceAtLeast(0L)
+     }
+ 
+     fun clear(forgetHome: Boolean = true) {
+         covers.clear()
++        quiet = null
+         pages.clear()
+         if (forgetHome) home.forget()
+         leaving = null
+@@ -445,28 +488,31 @@ internal class WindowEnforcer(
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.setCacheEnabled(false)
+     }
+ 
+-    private companion object {
++    companion object {
++        const val QUIET_MS = 1_000L
+         /** Window events do the work. This only catches one that Android failed to send. */
+-        const val SAFETY_CHECK_MS = 5_000L
+-        const val NAME_WAIT_MS = 100L
+-        const val NAME_LIMIT_MS = 1_000L
+-        const val MAX_NAME_TRIES = 10
+-        const val CLOSE_WAIT_MS = 1_000L
++        private const val SAFETY_CHECK_MS = 5_000L
++        private const val NAME_WAIT_MS = 100L
++        private const val NAME_LIMIT_MS = 1_000L
++        private const val MAX_NAME_TRIES = 10
++        private const val CLOSE_WAIT_MS = 1_000L
+         /** Longer than apps take to open or close. */
+-        const val OUT_OF_FOCUS_MS = 500L
+-        const val SHARED_WAIT_MS = 500L
+-        const val CALL_WAIT_MS = 500L
+-        const val RING_WAIT_MS = 300L
+-        const val PHONE_APP_REST_MS = 10_000L
+-        const val MAX_HOME_TRIES = 2
++        private const val OUT_OF_FOCUS_MS = 500L
++        private const val SHARED_WAIT_MS = 500L
++        private const val CALL_WAIT_MS = 500L
++        private const val RING_WAIT_MS = 300L
++        private const val PHONE_APP_REST_MS = 10_000L
++        /** By then HOME has usually gone out, and the card explains it. */
++        private const val EXPLAIN_MS = 1_500L
++        private const val MAX_HOME_TRIES = 2
+         /**
+          * While one app makes way for another, the list has none for up to 400 ms. By this time usage events
+          * know that the first one has left, even if they come 300 ms late. Measured on Android 14 and 17.
+          */
+-        const val NO_APP_WAIT_MS = 200L
++        private const val NO_APP_WAIT_MS = 200L
+         /** Stands for the window of an app that Android left out of the list. */
+-        const val UNLISTED = -1
+-        const val MAX_CLOSE_TRIES = 3
++        private const val UNLISTED = -1
++        private const val MAX_CLOSE_TRIES = 3
+     }
+ }
+ 
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt b/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
+index 1bf1e1e..2f7c2f5 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/ui/MainActivity.kt
+@@ -83,7 +83,6 @@ class MainActivity : ComponentActivity() {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         val receivedAt = SystemClock.elapsedRealtime()
+-        BlockerService.ownScreenStarts()
+         super.onCreate(savedInstanceState)
+ 
+         // Initialize logger first

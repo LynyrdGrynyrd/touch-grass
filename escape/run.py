@@ -1918,6 +1918,7 @@ def main():
         for key, outcome in outcomes.items()]
     for result in results:
         result |= {"android_restarts": device.restarts, "first_blocks_s": device.first_blocks,
+                   "notes_home": device.notes_home,
                    "dialogs_closed": device.dialogs}
     variant = ("-allow" if args.allow else "") + ("-noacc" if args.no_accessibility else "")
     (args.out / f"{args.build}-{args.image}-{'-'.join(args.group)}{variant}.json").write_text(json.dumps(results, indent=1))

@@ -1,0 +1,33 @@
+#!/bin/bash
+# Build signed release APKs into apks/: bash escape/release.sh new old c trace-c
+#
+# new is this commit and old is $OLD_COMMIT. Any other name is a patch in escape/builds over this commit: a build that
+# is only tried out. trace-c is c with a second patch, which logs windows and each HOME. Only for these emulators.
+set -euo pipefail
+
+key="$RUNNER_TEMP/throwaway.p12"
+trap 'rm -f "$key"' EXIT
+# The key is made here, for these APKs only, and never leaves this script.
+export KEY_PASS="$(openssl rand -hex 24)"
+keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASS -alias rig \
+  -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
+signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+init="$PWD/.github/android-ci.init.gradle.kts"
+mkdir -p apks
+
+for build in "$@"; do
+  tree="$RUNNER_TEMP/$build"
+  mkdir "$tree"
+  git archive "$([ "$build" = old ] && echo "$OLD_COMMIT" || echo HEAD)" | tar -x -C "$tree"
+  for patch in "${build#trace-}" "$build"; do
+    case "$patch" in new | old) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
+    [ "$patch" = "$build" ] && break
+  done
+  (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
+  "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
+    --out "apks/$build-release.apk" "$tree/app/build/outputs/apk/release/app-release-unsigned.apk"
+  # Turns the short names in a trace back into ours.
+  case "$build" in trace-*) cp "$tree/app/build/outputs/mapping/release/mapping.txt" "apks/$build-release-mapping.txt" ;; esac
+done
+rm -f apks/*.idsig
+ls -lR apks

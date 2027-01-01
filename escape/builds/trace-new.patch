@@ -1,0 +1,258 @@
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/BlockCovers.kt
+@@ -89,7 +89,23 @@
+             } else {
+                 val view = CoverView(display, onTouch)
+                 val windows = display.getSystemService(WindowManager::class.java)
++                val began = android.os.SystemClock.elapsedRealtime()
+                 windows.addView(view, params)
++                val added = android.os.SystemClock.elapsedRealtime()
++                val content = "${if (key.touchable) "PLAIN" else "UNDER-DIVIDER"} ${key.app} leaving=$leaving " +
++                    "${box.left},${box.top},${box.right},${box.bottom}"
++                view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
++                    private var drawn = false
++                    override fun onDraw() {
++                        if (drawn) return
++                        drawn = true
++                        Trace.log("cover $content add=${added - began} draw-after=${android.os.SystemClock.elapsedRealtime() - added}")
++                        view.post { Trace.log("cover $content first pass done") }
++                    }
++                })
++                if (Build.VERSION.SDK_INT >= 29) view.viewTreeObserver.registerFrameCommitCallback {
++                    Trace.log("cover $content on screen after=${android.os.SystemClock.elapsedRealtime() - added}")
++                }
+                 Shown(view, windows, box, leaving)
+             }
+         } catch (e: RuntimeException) {
+@@ -102,6 +118,8 @@
+     private fun remove(cover: Shown) {
+         // removeView would only ask the main thread to do it later, and that thread can be busy for seconds.
+         runCatching { cover.windows.removeViewImmediate(cover.view) }
++        Trace.log("cover removed leaving=${cover.leaving} " +
++            "${cover.box.left},${cover.box.top},${cover.box.right},${cover.box.bottom}")
+     }
+ 
+     private fun contextFor(display: Int): Context? {
+@@ -157,7 +175,10 @@
+         super.onAttachedToWindow()
+         postDelayed({
+             ready = true
++            val began = android.os.SystemClock.elapsedRealtime()
+             update()
++            Trace.log("cover filled with ${if (panel?.isVisible == true) "PANEL" else if (marked) "MARK" else "nothing"} " +
++                "took=${android.os.SystemClock.elapsedRealtime() - began}")
+         }, FIRST_FRAME_MS)
+     }
+ 
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+@@ -85,6 +85,7 @@
+ 
+     override fun onCreate() {
+         super.onCreate()
++        Trace.watchMain()
+         AppLogger.init(this)
+         mutableIdle.value = false
+         mutableRunning.value = true
+@@ -329,6 +330,7 @@
+          */
+         internal fun ownScreenStarts() {
+             ownScreenUntil = android.os.SystemClock.elapsedRealtime() + OWN_SCREEN_MS
++            Trace.log("own screen starts")
+             ForegroundDetectorService.onWindowsChanged?.invoke()
+         }
+ 
+@@ -499,7 +501,9 @@
+         // Decides who acts. Whichever of the two comes second does nothing.
+         val taken = AtomicBoolean()
+         // Not a child of this check, which would then have to wait for it.
++        val asked = android.os.SystemClock.elapsedRealtime()
+         val look = serviceScope.async(Dispatchers.Main) {
++            Trace.log("main free after=${android.os.SystemClock.elapsedRealtime() - asked} late=${taken.get()} usage=$inFront")
+             // Events that came while Main was busy are still behind us in its queue. Until they are handled,
+             // Android gives us the window list from before.
+             if (!taken.compareAndSet(false, true)) return@async null
+@@ -537,6 +541,7 @@
+                 it != visiting && BlockDecider.blocks(rule, it, packages.launchers + packages.essential)
+         }
+         val home = ForegroundDetectorService.windows?.sendHomeUnseen(app)
++        Trace.log("main busy, usage=$inFront visiting=$visiting home=$home")
+         return Found(
+             blocked = listOfNotNull(app), applied = home != ForceCloseEnforcer.HomeResult.FAILED,
+             sentHome = home == ForceCloseEnforcer.HomeResult.SENT, otherApp = false, next = 0L,
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/ForceCloseEnforcer.kt
+@@ -49,6 +49,7 @@
+         app = packageName
+         sentAt = SystemClock.elapsedRealtime()
+         tries++
++        Trace.log("HOME try=$tries")
+         accepted = forceClose(packageName)
+         return if (accepted) HomeResult.SENT else HomeResult.FAILED
+     }
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/ForegroundDetectorService.kt
+@@ -30,6 +30,7 @@
+ 
+     override fun onServiceConnected() {
+         super.onServiceConnected()
++        Trace.watchMain()
+         AppLogger.init(this)
+         enforcer = WindowEnforcer(
+             this,
+@@ -85,6 +86,10 @@
+             enforcer?.contentChanged(event.windowId)
+             return
+         }
++        if (Trace.woken == 0L) Trace.woken = SystemClock.elapsedRealtime()
++        Trace.log("event ${AccessibilityEvent.eventTypeToString(event.eventType)} window=${event.windowId} " +
++            "app=${event.packageName} late=${SystemClock.uptimeMillis() - event.eventTime}" +
++            if (android.os.Build.VERSION.SDK_INT >= 28) " changes=${event.windowChanges}" else "")
+         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+             event.packageName?.let {
+                 enforcer?.observed(event.windowId, it.toString(), event.className?.toString(), event.eventTime)
+@@ -179,7 +184,7 @@
+          */
+         fun goHome(): Boolean {
+             return try {
+-                instance?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false
++                (instance?.performGlobalAction(GLOBAL_ACTION_HOME) ?: false).also { Trace.log("home=$it") }
+             } catch (e: Exception) {
+                 android.util.Log.e("FG_DETECTOR", "goHome failed: ${e.message}")
+                 false
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
+@@ -0,0 +1,56 @@
++package com.andebugulin.nfcguard.service
++
++import android.os.Looper
++import android.os.SystemClock
++import android.util.Log
++import kotlin.concurrent.thread
++
++/** For the emulator rig only. Never merge this: it logs app names. */
++internal object Trace {
++    private var last = ""
++    var woken = 0L
++
++    /** The message the main thread is on, and since when. */
++    @Volatile private var running: Pair<Long, String>? = null
++
++    fun log(what: String) {
++        Log.i("TGEscape", "trace ${SystemClock.elapsedRealtime()} $what")
++    }
++
++    fun changed(what: String) {
++        if (what != last) log(what)
++        last = what
++    }
++
++    /** Logs each main-thread message over 30 ms, and what it was doing every 25 ms from then on. */
++    fun watchMain() {
++        if (running != null) return
++        val main = Looper.getMainLooper()
++        running = SystemClock.elapsedRealtime() to "start"
++        main.setMessageLogging { line ->
++            val now = SystemClock.elapsedRealtime()
++            if (line.startsWith(">")) {
++                running = now to line.removePrefix(">>>>> Dispatching to ")
++            } else {
++                running?.let { (since, what) -> if (now - since > SLOW_MS) log("main busy=${now - since} $what") }
++                running = null
++            }
++        }
++        thread(isDaemon = true, name = "trace") {
++            while (true) {
++                Thread.sleep(25)
++                val (since, _) = running ?: continue
++                val busy = SystemClock.elapsedRealtime() - since
++                if (busy <= SLOW_MS) continue
++                val stack = main.thread.stackTrace
++                // Where it is now, and the calls of our own that led there.
++                val ours = stack.filter { it.className.startsWith("com.andebugulin") }.take(3)
++                log("main at=$busy " + (stack.take(3) + ours).distinct().joinToString(" < ") {
++                    "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
++                })
++            }
++        }
++    }
++
++    private const val SLOW_MS = 30
++}
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -136,6 +136,7 @@
+         val age = SystemClock.uptimeMillis() - at
+         // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
+         if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
++            Trace.log("phone app opens window=$window app=$app age=$age")
+             val now = SystemClock.elapsedRealtime()
+             val opening = Call(window, now - age + CALL_WAIT_MS)
+             if (isOneMoreDialog(now)) {
+@@ -158,6 +159,7 @@
+ 
+     /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
+     fun callStarts() {
++        Trace.log("ringing")
+         val now = SystemClock.elapsedRealtime()
+         if (call.let { it == null || it.until <= now }) {
+             call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
+@@ -182,13 +184,17 @@
+         visiting: (inView: Set<String>?) -> String?,
+         reason: (app: String) -> BlockReason?
+     ): Look? {
++        val began = SystemClock.elapsedRealtime()
++        val woken = Trace.woken.also { Trace.woken = 0L }
+         // Android may have a newer list than the one it has told us about.
+         if (inFront != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) service.clearCache()
+         val listed = read()
++        val listedAt = SystemClock.elapsedRealtime()
+         val known = lastList.mapTo(HashSet()) { it.id }
+         lastList = listed
+         dialers = phone.dialers
+         if (listed.isEmpty()) {
++            Trace.changed("look empty")
+             clear(forgetHome = false)
+             return null
+         }
+@@ -269,7 +275,20 @@
+             }
+         }
+ 
++        val planned = SystemClock.elapsedRealtime()
+         val complete = covers.show(plan.covers, reason)
++        Trace.log("look event-to-look=${if (woken == 0L) -1 else began - woken} list=${listedAt - began} " +
++            "plan=${planned - listedAt} show=${SystemClock.elapsedRealtime() - planned}")
++        Trace.changed("windows " + listed.zip(seen).joinToString("; ") { (raw, window) ->
++            "${raw.id} type=${raw.type} layer=${raw.layer} app=${window.app} focus=${raw.isFocused} " +
++                "active=${raw.isActive} pip=${window.pip} " +
++                window.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
++        } + " plan covers=" + plan.covers.joinToString { cover ->
++            "${cover.window}:${cover.app}:leaving=${cover.leaving}:" +
++                cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" } + ":under-divider=" +
++                cover.underDivider.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
++        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
++            "stuck=$stuck check-home=$checkHome in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left")
+         val sent = plan.home?.takeUnless { checkHome || it.window == leaving && it.window in outOfFocus }?.let {
+             leaving = it.window
+             home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app)
+@@ -418,6 +437,7 @@
+             scope.launch {
+                 val app = withContext(Dispatchers.IO) { window.rootOnly()?.packageName?.toString() }
+                 owner.asking = false
++                Trace.log("name window=$id app=$app try=${owner.tries}")
+                 stopNodeEvents()
+                 if (app != null) owners[id] = app
+                 if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
+@@ -432,7 +452,10 @@
+         closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
+         AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
+         scope.launch {
+-            withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
++            Trace.log("dismiss window=${window.id} try=${closing[window.id]?.tries} stuck=$stuck home-tries=${home.tries} " +
++                "leaving=$leaving closing=${closing.mapValues { it.value.tries }}")
++            val done = withContext(Dispatchers.IO) { window.rootOnly()?.performAction(AccessibilityNodeInfo.ACTION_DISMISS) }
++            Trace.log("dismissed window=${window.id} result=$done")
+             stopNodeEvents()
+         }
+     }

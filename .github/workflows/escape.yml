@@ -37,99 +37,88 @@ jobs:
         run: python3 -B escape/test_timeline.py
       - name: Build
         run: |
-          mkdir -p apks/helpers "$RUNNER_TEMP/old"
-          git archive "$OLD_COMMIT" | tar -x -C "$RUNNER_TEMP/old"
+          mkdir -p apks/helpers "$RUNNER_TEMP/main-debug"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/main-debug"
+          patch -p1 --fuzz=0 -d "$RUNNER_TEMP/main-debug" < escape/builds/main.patch
           init="$PWD/.github/android-ci.init.gradle.kts"
           ./gradlew --init-script "$init" :app:assembleDebug :escape:targets:assembleDebug :escape:probe:assembleDebug
-          (cd "$RUNNER_TEMP/old" && ./gradlew --init-script "$init" :app:assembleDebug)
-          # Temporary variants of this build. waiting keeps a cover ready out of sight. bare only ever shows the
-          # plain cover, the least that these emulators need. trace logs window positions, for these emulators only.
-          # before is the trace of the build that could send HOME twice.
-          for build in waiting bare trace before; do
-            mkdir "$RUNNER_TEMP/$build"
-            git archive $([ $build = before ] && echo eac64ab || echo HEAD) | tar -x -C "$RUNNER_TEMP/$build"
-            patch -p1 --fuzz=0 -d "$RUNNER_TEMP/$build" \
-              < "escape/$([ $build = before ] && echo trace || echo $build).patch"
-          done
+          (cd "$RUNNER_TEMP/main-debug" && ./gradlew --init-script "$init" :app:assembleDebug)
           cp app/build/outputs/apk/debug/app-debug.apk apks/new.apk
-          cp "$RUNNER_TEMP/old/app/build/outputs/apk/debug/app-debug.apk" apks/old.apk
+          cp "$RUNNER_TEMP/main-debug/app/build/outputs/apk/debug/app-debug.apk" apks/main.apk
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: |
-          # The key is made here, for these APKs only, and never leaves this step.
-          key="$RUNNER_TEMP/throwaway.p12"
-          trap 'rm -f "$key"' EXIT
-          export KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASS -alias rig \
-            -dname CN=rig -keyalg RSA -keysize 2048 -validity 2
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
-          init="$PWD/.github/android-ci.init.gradle.kts"
-          for build in new old waiting bare trace before; do
-            tree=$([ $build = new ] && echo "$PWD" || echo "$RUNNER_TEMP/$build")
-            (cd "$tree" && ./gradlew --init-script "$init" -PtouchGrassUnsigned :app:assembleRelease)
-            "$signer" sign --ks "$key" --ks-pass env:KEY_PASS \
-              --out "apks/$build-release.apk" "$tree/app/build/outputs/apk/release/app-release-unsigned.apk"
-          done
-          rm -f apks/*.idsig
-          # Turns the short names in the traces back into ours.
-          for build in trace before; do
-            cp "$RUNNER_TEMP/$build/app/build/outputs/mapping/release/mapping.txt" apks/$build-release-mapping.txt
-          done
-          ls -lR apks
+        run: bash escape/release.sh new old main a2 c
       - name: Order the timing jobs
         id: order
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'END'
           # Runners are few and take the jobs in this order, so the newest fixes come first.
           import json
+          every, most, some = ["26", "29", "31", "34", "36", "37.0"], ["29", "34", "36", "37.0"], ["29", "34", "37.0"]
+          new, old, main, a2, c = ("new-release", "old-release", "main-release", "a2-release", "c-release")
+          # Results of the old build that an earlier run has already, with the same script. They don't change.
+          known = set()
           jobs = []
 
-          def add(builds, groups, images=("26", "29", "31", "34", "36", "37.0"), copy=""):
-              jobs.extend({"api": api, "build": build, "group": group, "copy": copy,
-                           # Once for each moment in which something else opens.
-                           "repeats": 25 if group.endswith("after_block") else {"popup": 6}.get(group, 3)}
-                          for build in builds for group in groups for api in images
-                          if (api, build, group, copy) not in {
-                              tuple(job[key] for key in ("api", "build", "group", "copy")) for job in jobs})
+          def add(builds, groups, images, repeats=3, copy=""):
+              for group in groups:
+                  for build in builds:
+                      for api in images:
+                          left = " ".join(name for name in group.split() if (api, build, name) not in known)
+                          if left:
+                              jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          escapes = ["reopen", "split", "pip", "website", "popup"]
-          others = ["return", "clock", "chat_head", "chat_head --allow", "dialogs", "update"]
-          help = ["help", "allowed", "emergency_after_block", "dialer_after_block"]
-          some = ["29", "34", "37.0"]
-          # Each job has 3 runs, and restart and own_screen need 6.
-          for copy in ("", "-2"):
-              add(["new", "new-release", "waiting-release", "bare-release"], ["restart"], some, copy)
-          add(["old-release"], ["restart"], some)
-          # No loss in 40 tries or more on each version. 25 in a job.
-          for copy, images in (("", [*some, "36"]), ("-2", [*some, "36"]), ("-3", ["37.0"]), ("-4", ["37.0"])):
-              add(["new-release", "old-release"], ["emergency_after_block"], images, copy)
-          for group in ("dialer_after_block", "after_block"):
-              for copy in ("", "-2"):
-                  add(["new-release", "old-release"], [group], [*some, "36"], copy)
-          add(["new-release", "old-release"], ["busy_allowed"], [*some, "36"])
-          add(["new-release"], help)
-          add(["new-release"], ["phone_dialogs"], some)
-          for group in escapes:
-              add(["new-release", "old-release", "waiting-release"], [group], some)
-          for copy in ("", "-2"):
-              add(["new-release", "old-release", "waiting-release"], ["own_screen"], some, copy)
-          add(["old-release", "new-release"], ["return", "clock"], some)
-          add(["waiting-release"], ["obscured"], ["26", "27", *some, "31"])
-          add(["new-release"], ["sound"])
-          add(["all"], ["cost"])
-          add(["new-release"], ["killed", "busy_blocked"], [*some, "36"])
+          # Once for each of the 40 moments in which something else opens. The goal is no loss in 40 tries.
+          add([c, a2, new, old], ["emergency_after_block", "dialer_after_block", "after_block"], most, 40)
+          add([c, a2, new, old], ["emergency_after_block"], most, 40, "-2")
+          add([c, old], ["help allowed"], every)
+          add([new, a2], ["help allowed"], some)
+          # Popups need developer settings that change split screens, so they have their own job.
+          for group, repeats in (("reopen from_home", 3), ("split pip", 3), ("popup chat_head", 6),
+                                 ("own_screen website", 6), ("return", 3), ("restart", 3), ("clock update", 3)):
+              add([c, old], [group], every, repeats)
+          for group, repeats in (("reopen from_home", 3), ("split pip", 3), ("popup chat_head", 6), ("own_screen", 6)):
+              add([new, a2], [group], some, repeats)
+          # What it costs and what it brings that HOME may also come from a background thread.
+          add([new, main], ["busy_allowed"], most)
+          add(["new", "main"], ["busy_allowed"], some)
+          add([new, main, "new", "main"], ["restart"], some)
+          # The second one changes the phone app for good.
+          add([c, a2, new], ["sound phone_dialogs"], some)
+          add([old], ["sound"], some)
+          add(["all"], ["cost_left_open"], some)
+          add(["all"], ["cost"], most)
+          add([c], ["obscured dialogs"], every)
+          add([c, old], ["killed busy_blocked"], some)
+          add(["trace-c-release", "trace-a2-release", "trace-new-release"], ["emergency_after_block"], ["37.0"], 40)
           # Whether Android's core also goes down there without Touch Grass.
           add(["none"], ["reopen"], ["26"])
-          add(["new-release"], [*escapes, *others, "restart"])
-          # GitHub takes 256 jobs at most, so the old build does without some.
-          add(["old-release"], [*help, "sound"], some)
-          add(["old-release"], [*escapes, "return", "clock", "chat_head", "dialogs", "update"])
-          add(["old-release"], ["killed"], [*some, "36"])
+          assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
       - uses: actions/upload-artifact@v4
         with:
           name: escape-apks
+          path: apks
+          retention-days: 3
+
+  traces:
+    name: Build the traces
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash escape/release.sh trace-new trace-a2 trace-c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: escape-traces
           path: apks
           retention-days: 3
 
@@ -141,6 +130,7 @@ jobs:
       matrix:
         include:
           - {api: '29', group: emergency_after_block, repeats: 3}
+          - {api: '34', group: emergency_after_block, repeats: 3}
           - {api: '37.0', group: emergency_after_block, repeats: 3}
           - {api: '29', group: help, repeats: 1}
     runs-on: ubuntu-latest
@@ -157,7 +147,7 @@ jobs:
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Try the routes
         run: |
-          python3 -B escape/run.py --serial emulator-5554 --apk apks/new-release.apk --build new-release \
+          python3 -B escape/run.py --serial emulator-5554 --apk apks/c-release.apk --build c-release \
             --commit "${{ github.sha }}" --image "${{ matrix.api }}" --group ${{ matrix.group }} \
             --repeats ${{ matrix.repeats }} --helpers apks/helpers --out try
       - name: Check what the other jobs count on
@@ -165,7 +155,7 @@ jobs:
         run: |
           # A control that works, and Android logging each HOME.
           if grep '"status": "not_measured"' try/*.json; then exit 1; fi
-          grep -m 1 '"HOME"' try/*.json
+          grep '"notes_home": true' try/*.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -173,49 +163,14 @@ jobs:
           path: try
           retention-days: 14
 
-  trace:
-    name: Trace HOME on API 37 ${{ matrix.build }}
-    needs: [build, try]
-    strategy:
-      fail-fast: false
-      matrix:
-        build: [trace-release, before-release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: escape-apks
-          path: apks
-      - name: Boot
-        run: bash escape/emulator.sh 37.0
-      - name: Trace the route
-        run: |
-          mkdir trace
-          cp "apks/${{ matrix.build }}-mapping.txt" trace/mapping.txt
-          python3 -B escape/run.py --serial emulator-5554 --apk "apks/${{ matrix.build }}.apk" \
-            --build "${{ matrix.build }}" --commit "${{ github.sha }}" --image 37.0 --group emergency_after_block \
-            --repeats 25 --helpers apks/helpers --out trace
-          # Tracing slows the app down, so its times are no results.
-          sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' trace/*.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: trace-37.0-${{ matrix.build }}-emergency_after_block
-          path: trace
-          retention-days: 14
-
   time:
     name: API ${{ matrix.api }} ${{ matrix.build }} ${{ matrix.group }}${{ matrix.copy }}
-    needs: [build, try]
+    needs: [build, try, traces]
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.jobs) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'cost' && 90 || 55 }}
+    timeout-minutes: ${{ startsWith(matrix.group, 'cost') && 90 || 55 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -230,33 +185,40 @@ jobs:
       - uses: actions/download-artifact@v4
         if: steps.earlier.outputs.cache-hit != 'true'
         with:
-          name: escape-apks
+          pattern: ${{ startsWith(matrix.build, 'trace') && 'escape-*' || 'escape-apks' }}
+          merge-multiple: true
           path: apks
       - name: Boot
         if: steps.earlier.outputs.cache-hit != 'true'
         run: bash escape/emulator.sh "${{ matrix.api }}"
       - name: Compare processor time and memory
-        if: matrix.group == 'cost'
+        if: startsWith(matrix.group, 'cost')
         run: |
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \
             --build old-release "$OLD_COMMIT" --build new-release "${{ github.sha }}" \
-            --build waiting-release "${{ github.sha }}"
+            --build c-release "${{ github.sha }}" ${{ matrix.group == 'cost_left_open' && '--left-open 300' || '' }}
       - name: Time the routes
-        if: matrix.group != 'cost' && steps.earlier.outputs.cache-hit != 'true'
+        if: ${{ !startsWith(matrix.group, 'cost') && steps.earlier.outputs.cache-hit != 'true' }}
         run: |
           commit=${{ startsWith(matrix.build, 'old') && env.OLD_COMMIT || github.sha }}
           python3 -B escape/run.py --serial emulator-5554 \
             ${{ matrix.build != 'none' && format('--apk apks/{0}.apk', matrix.build) || '' }} \
             --build "${{ matrix.build }}" --commit "$commit" --image "${{ matrix.api }}" \
-            --before apks/old${{ endsWith(matrix.build, '-release') && '-release' || '' }}.apk \
+            --before apks/old-release.apk \
             --group ${{ matrix.group }} --repeats ${{ matrix.repeats }} --helpers apks/helpers --out results
+      - name: Mark the trace
+        if: startsWith(matrix.build, 'trace')
+        run: |
+          cp "apks/${{ matrix.build }}-mapping.txt" results/mapping.txt
+          # Tracing slows the app down, so its times are no results.
+          sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' results/*.json
       - name: Keep the emulator log
         if: failure()
         run: mkdir -p results && cp emulator.log results/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}${{ matrix.copy }}
+          name: ${{ startsWith(matrix.build, 'trace') && 'trace' || 'results' }}-${{ matrix.api }}-${{ matrix.build }}-${{ matrix.group }}${{ matrix.copy }}
           path: results
           retention-days: 14
 
@@ -267,7 +229,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [old-release, new-release]
+        build: [old-release, c-release]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

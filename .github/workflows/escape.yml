@@ -98,6 +98,8 @@ jobs:
           add(["old-release"], ["own_screen"], ["34"], 6)
           add(["old-release"], ["website"], ["36", "37.0"], 6)
           add(["old-release"], ["help"], ["31"])
+          # Measured with old before, but the clips need rows of the same run.
+          add(["old-release"], ["split pip reopen"], ["34"])
           # As many calls with focus off, because Android's own phone app misses some too.
           add(both, ["call"], ["34", "36", "37.0"], 20)
           add(both, ["call_locked"], ["36"], 20)

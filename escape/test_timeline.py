@@ -1360,7 +1360,7 @@ class TimelineTest(unittest.TestCase):
             play(1_010)
 
     def test_a_cover_may_not_outlive_touch_grass_over_what_nobody_may_lose(self):
-        def play(route, cover_ms, opens=3):
+        def play(route, cover_ms, opens=3, build="new"):
             """The cover comes 200 ms after the blocked app opened, and goes this long after the crash or hang."""
             resumed = []
 
@@ -1369,7 +1369,7 @@ class TimelineTest(unittest.TestCase):
                 for step in script:
                     steps.append((at, step))
                     at += int(step.split()[1]) if step.startswith("wait ") else 100
-                when = [at for at, step in steps if "crash" in step or "STOP" in step][-1]
+                when = [at for at, step in steps if re.search("crash|STOP|HANG", step)][-1]
                 resumed.extend([(screen, "resume", at + 300) for at, step in steps if at > when for start, screen in (
                     (EMERGENCY, "com.android.phone.EmergencyDialer"), (DIALER, "com.google.DialtactsActivity.Dialer"),
                     (ALLOWED, "org.touchgrass.escape.targets.Screen")) if start in step][:opens])
@@ -1379,12 +1379,12 @@ class TimelineTest(unittest.TestCase):
                 return timeline
             device = SimpleNamespace(sh=lambda *_, **more: "123", probe=probe, screens=lambda: resumed, life=lambda _: [],
                                      close_dialogs=lambda: None)
-            return ROUTES[route].play(SimpleNamespace(device=device, spots={}), "name")
+            return ROUTES[route].play(SimpleNamespace(device=device, spots={}, build=build), "name")
         status = lambda *tried, control=3: verdict(ROUTES[tried[0]], run(*[900] * 100).blocked(APP) | shared | play(tried[0], 0, control).under, [
             run(0, 0).blocked(APP) | shared | play(*tried).under])["status"]
         shared = {"opened": True, "proof": True, "service": [True, True], "hidden_ms": 0, "hidden_upper_ms": 0, "touch_share": 1,
-                  "load": ["1", 1]}
-        for route in "crash_dialer", "crash_dialer_shown", "crash_twice_dialer", "hang_dialer":
+                  "load": ["1", 1], "processes": ["123", "123"]}
+        for route in "crash_dialer", "crash_dialer_shown", "crash_twice_dialer", "hang_dialer", "frozen_dialer":
             over = {what: each["under_cover_ms"] for what, each in play(route, 60_000).under["over"].items()}
             self.assertEqual(over, {"the emergency dialer": 2_700, "the phone app": 2_700, "an allowed app": 2_700}, route)
             under = play(route, 700).under
@@ -1394,6 +1394,10 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(status("crash_dialer", 700, 2), "broke_allowed")
         self.assertEqual(status("crash_dialer", 700, 2, control=2), "not_reproduced")
         self.assertEqual(status("crash_dialer", 0), "held")
+        # Our traced builds can hang their main thread alone. The blocked app opens again 10 s after that began, and not after it ended.
+        hung = play("hang_dialer", 700, build="trace-new").under
+        self.assertEqual((hung["stood_still"], hung["asked_again_ms"]), ("the main thread", 10_500))
+        self.assertEqual(play("frozen_dialer", 700, build="trace-new").under["stood_still"], "the whole process")
 
     def test_a_page_whose_address_bar_scrolls_away_is_longer_than_the_screen(self):
         self.assertIn('style="margin:0;height:500vh"', LONG_PAGE)

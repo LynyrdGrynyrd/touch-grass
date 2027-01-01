@@ -2417,24 +2417,28 @@ def came_back(timeline, life, start, end):
             "accessibility_ms": next((at - start for at, on in timeline.connections if on and start < at < end), None)}
 
 
-def broken(hangs=False, first=False, twice=False):
+def broken(hangs=None, first=False, twice=False):
     def play(rig, name):
         """Touch Grass crashes with its cover up, or stands still for 30 s. What nobody may lose opens next, 3 s apart. The timed part
-        is the blocked app, opened once more when Touch Grass has had 10 s."""
+        is the blocked app, opened once more when Touch Grass has had 10 s: from the crash, from when its main thread began to hang, or
+        from when its whole process went on."""
         device = rig.device
+        # Only our traced builds can hang their main thread alone.
+        frozen = hangs == "process" or hangs == "main" and not rig.build.startswith("trace")
         # Before Android 12 a crash within a minute of the last one counts as a repeated one, whatever the setting says.
         time.sleep(max(0, rig.spots.get("last crash", 0) + 65 - time.monotonic()))
         with error_dialogs(device, first, interval=20_000):
             process = device.sh(f"pidof {TG}", check=False)
-            fault, mends = (f"sh su 0 kill -STOP {process}", f"sh su 0 kill -CONT {process}") if hangs else (f"sh am crash {TG}",) * 2
+            fault, mends = ((f"sh su 0 kill -STOP {process}", f"sh su 0 kill -CONT {process}") if frozen else
+                            ("sh am broadcast -a org.touchgrass.trace.HANG --el ms 30000",) * 2 if hangs else (f"sh am crash {TG}",) * 2)
             opens = [step for _, start, _ in NEXT for step in (start, "wait 3000")]
             try:
-                timeline = device.probe(name, 65_000 if hangs else 45_000, [
+                timeline = device.probe(name, 65_000 if frozen else 45_000, [
                     "taps off", CONNECTIONS, "wait 500", OPEN, "wait 3000", *([fault, "wait 10000", OPEN, "wait 3000"] if twice else []),
-                    fault, *opens, *(["wait 21000", mends, "wait 10000"] if hangs else ["close Application Error", "wait 1000"]),
+                    fault, *opens, *(["wait 21000", mends, "wait 10000"] if frozen else ["close Application Error", "wait 1000"]),
                     "mark", "taps on", OPEN, "wait 5000"], after=[])
             finally:
-                if hangs:
+                if frozen:
                     device.sh(f"su 0 kill -CONT {process}", check=False)
         rig.spots["last crash"] = time.monotonic()
         device.close_dialogs()
@@ -2449,6 +2453,7 @@ def broken(hangs=False, first=False, twice=False):
         timeline.under = {
             "over": over, "under_cover_ms": max(each["under_cover_ms"] for each in over.values()), "life": life,
             "cover_up": bool(timeline.covers(WHOLE, at[fault] - 500, at[fault], 10)), "error_dialog": any(timeline.dialog),
+            "stood_still": hangs and ("the whole process" if frozen else "the main thread"),
             "asked_again_ms": timeline.start - at[mends], "back": [came_back(timeline, life, at[mends], timeline.last)]}
         return timeline
     return play
@@ -2672,8 +2677,11 @@ ROUTES = {
                                 note="Touch Grass crashed while its cover was up, and Android says so the first time too. " + BROKEN),
     "crash_twice_dialer": Route(broken(twice=True), own_state=True, steady=False,
                                 note="Touch Grass crashed while its cover was up, and again 13 s later. " + BROKEN),
-    "hang_dialer": Route(broken(hangs=True), own_state=True, steady=False,
+    "hang_dialer": Route(broken(hangs="main"), own_state=True, steady=False,
                          note="Touch Grass stood still for 30 s while its cover was up. " + BROKEN),
+    "frozen_dialer": Route(broken(hangs="process"), own_state=True, steady=False,
+                           note="Touch Grass's process was stopped for 30 s while its cover was up, as when Android freezes one. It mustn't "
+                                "end for that. " + BROKEN),
     "update": Route(update(), own_state=True, steady=False, note=UPDATED),
     "update_killed": Route(update(killed), own_state=True, steady=False, note=UPDATED + " Its process was ended first."),
     "update_switched": Route(update(switched), own_state=True, steady=False,
@@ -2735,7 +2743,9 @@ GROUPS = {
     "after_update": ["update", "update_killed", "update_switched"],
     "after_update_restart": ["update_restarted"],
     "killed": ["killed_twice"],
-    "crash": ["crash_dialer", "crash_dialer_shown", "crash_twice_dialer", "hang_dialer"],
+    "crash": ["crash_dialer", "crash_dialer_shown", "crash_twice_dialer"],
+    "hang_dialer": ["hang_dialer"],
+    "frozen_dialer": ["frozen_dialer"],
 }
 # Every route once, to record what a build gets to see. Two jobs of about the same length, the most important first. A pop-up
 # needs a setting that stays for the whole job, so no split screen goes with it.
@@ -2745,7 +2755,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
                "website_swipe_out website_stalled words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade power_menu power_menu_bottom power_menu_behind recents_live call call_locked allowed "
                "dialer_after_block emergency_after_block dialer_after_home after_block split_taken_over turned phone_dialogs "
-               "return killed_then_over killed crash after_update after_update_restart restart"}.items()}
+               "return killed_then_over killed crash hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
 
 class Rig:
@@ -2871,6 +2881,8 @@ class Rig:
         if run.get("lost_to") or self.device.evidence and (
                 key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS or route.ends and late(run, 2_000)):
             self.app.explain(f"{name}-after")
+        elif not route.own_state and len(set(timeline.processes)) > 1:
+            self.app.explain(f"{name}-ended")  # Nothing in this route ends Touch Grass's process.
         if route.own_state:
             self.load()
         return run
@@ -3264,6 +3276,9 @@ def verdict(route, control, runs):
                      + ". The accessibility service was back after: " + ", ".join(
                          f"{run['back'][0]['accessibility_ms']} ms" for run in runs)
                      + ". The blocked app was opened again after: " + ", ".join(f"{run['asked_again_ms']} ms" for run in runs) + ".")
+        if control["stood_still"]:
+            notes.append(f"What stood still was {control['stood_still']}. Touch Grass's process was the same one afterwards: "
+                         + ", ".join("yes" if len(set(run["processes"])) == 1 else "no" for run in runs) + ".")
     left = None
     if "after" in control:
         if clean(control["after"]):

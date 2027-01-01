@@ -159,7 +159,9 @@ jobs:
         if: ${{ !cancelled() && startsWith(matrix.build, 'trace') }}
         run: |
           cp "apks/${{ matrix.build }}-mapping.txt" results/mapping.txt
-          # Tracing slows the app down, so its times are no results.
+          # Tracing slows the app down, so its times are no results. Only a traced build can hang its main thread alone, and there
+          # it's about seconds.
+          ${{ matrix.group == 'hang_dialer' && 'exit' || '' }}
           sed -i -E 's/^(  "status": )"[a-z_]+"/\1"trace"/' results/*.json
       - name: Keep the emulator log
         if: failure()

@@ -877,6 +877,12 @@ class Timeline:
             hid += joined(self.covers(box, start, slid, 10, place | through) + self.covers(box, slid, shade[1], 10, through))
         return longest(hid), longest(whole)
 
+    def gives_way(self, since, end):
+        """When something that is neither the blocked app nor a cover first had LEFT of the place those two filled at this moment."""
+        filled = value_at([(at, cover | blocked) for at, cover, blocked in self.cells], since) or 0
+        return next((at for at, cover, blocked in self.cells if since < at < end
+                     and ((cover | blocked) & filled).bit_count() < (1 - LEFT) * filled.bit_count()), None)
+
     def covered(self, *stretch):
         return longest(self.covers(*stretch))
 

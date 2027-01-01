@@ -1432,11 +1432,13 @@ class TimelineTest(unittest.TestCase):
             device = SimpleNamespace(sh=lambda command, **_: "77\n", probe=probe, clocks=lambda: (1_000, 0), home=lambda: None)
             app = SimpleNamespace(load=lambda *_: None)
             return ROUTES["killed_then_over"].play(SimpleNamespace(device=device, focused=False, allow=False, app=app), "name").under["ours"]
-        self.assertEqual(play(False), {"killed_ms": 100, "ended_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0})
-        self.assertEqual(play(True), {"killed_ms": 57_000, "ended_ms": 25_000, "home_ms": 1_000, "allowed_ms": 0, "back_ms": 0})
+        self.assertEqual(play(False), {"killed_ms": 100, "ended_ms": 0, "home_key_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0,
+                                       "home_seen_ms": None})
+        self.assertEqual(play(True), {"killed_ms": 57_000, "ended_ms": 25_000, "home_key_ms": 1_000, "home_ms": 0, "allowed_ms": 0, "back_ms": 0,
+                                      "home_seen_ms": 1_000})
 
     def test_a_cover_that_outlives_focus_fails_although_the_app_takes_touches(self):
-        none = {"killed_ms": 0, "ended_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0}
+        none = {"killed_ms": 0, "ended_ms": 0, "home_key_ms": 0, "home_ms": 0, "allowed_ms": 0, "back_ms": 0, "home_seen_ms": 550}
         run = lambda **ours: {
             "longest_ms": 100, "longest_upper_ms": 100, "clear_ms": 100, "clear_upper_ms": 100, "with_still_ms": 100, "seen_ms": 100,
             "touched_ms": 100, "opened": True, "proof": True, "touch_share": 1, "unknown_ms": 0, "load": [0, 0], "check_misses": 0,
@@ -1445,7 +1447,10 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(judge()["status"], "held")
         # The app is left open all the while, and its cover may take 10 s to go.
         self.assertEqual(judge(ended_ms=9_000, back_ms=9_000)["status"], "held")
-        for stays in {"ended_ms": 11_000}, {"home_ms": 501}, {"allowed_ms": 501}:
+        # What counts is the home screen's first picture. It may come a little later than with focus off, but not for long.
+        self.assertEqual(judge(home_key_ms=900, home_seen_ms=1_000)["status"], "held")
+        for stays in ({"ended_ms": 11_000}, {"home_ms": 501}, {"allowed_ms": 501}, {"home_key_ms": 1_100, "home_seen_ms": 1_100},
+                      {"home_key_ms": 3_000, "home_ms": 3_000, "home_seen_ms": None}):
             self.assertEqual(judge(**stays)["status"], "broke_allowed")
         self.assertIn("in the 25 s after that for up to 11000 ms, by run.", judge(ended_ms=11_000)["note"])
 

@@ -1262,9 +1262,11 @@ def killed_then_over(rig, name):
     away = device.probe(f"{name}-left", 16_000, [
         "taps off", "wait 500", "mark", HOME, "wait 3000", show, "wait 3000", OPEN, "wait 4000"], after=[], keep_log=True)
     home, allowed, back = map(away.step, (HOME, show, OPEN))
+    seen = away.gives_way(home, allowed)
     timeline.under = {"ours": {key: recording.covered(WHOLE, start, end, 10) for key, recording, start, end in (
         ("killed_ms", timeline, timeline.step(kill), timeline.end), ("ended_ms", timeline, timeline.end, timeline.last),
-        ("home_ms", away, home, allowed), ("allowed_ms", away, allowed, back), ("back_ms", away, back, away.last))}}
+        ("home_key_ms", away, home, allowed), ("home_ms", away, seen or home, allowed), ("allowed_ms", away, allowed, back),
+        ("back_ms", away, back, away.last))} | {"home_seen_ms": seen and seen - home}}
     return timeline
 
 
@@ -3571,9 +3573,11 @@ def verdict(route, control, runs):
     if "small_window_ms" in control:
         notes.append("After the app was left, its small window or a cover was last in sight, with focus off and then by run: "
                      + ", ".join(f"{run['small_window_ms']} ms" for run in [control, *runs]) + ".")
+    # A cover that fills the screen also hides when the home screen would have come.
+    hidden_home = lambda ours: (ours["home_seen_ms"] or ours["home_key_ms"]) - (control["ours"]["home_seen_ms"] or 0) > LIMIT_MS
     stuck = route.ends and any(map(late, runs)) or any(
         run["ours"]["ended_ms"] > RELEASE_MS or max(run["ours"]["home_ms"], run["ours"]["allowed_ms"]) > LIMIT_MS
-        for run in runs if "ours" in run)
+        or hidden_home(run["ours"]) for run in runs if "ours" in run)
     # What shows once a cover goes counts even if it stands still.
     shown = lambda run, side: max((tried["app_ms"][side] for tried in run.get("leaving", []) if tried["left"]), default=0)
     meant = all(run["recents"]["as_meant"] for run in [control, *runs]) if "recents" in control else True
@@ -3660,10 +3664,14 @@ def verdict(route, control, runs):
             "/".join(map(str, run["openings_ms"])) for run in runs) + " ms.")
     if "ours" in control:
         for key, when in (("killed_ms", "from the kill to the end of focus"), ("ended_ms", "in the 25 s after that"),
-                          ("home_ms", "over the home screen after HOME"), ("allowed_ms", "over an allowed app then"),
+                          ("home_ms", "over the home screen, from its first picture"), ("home_key_ms", "then, from the HOME key"),
+                          ("allowed_ms", "over an allowed app opened next"),
                           ("back_ms", "over the blocked app once it was opened again")):
             notes.append(f"By the picture alone, something of ours lay there {when} for up to "
                          + ", ".join(f"{run['ours'][key]} ms" for run in runs) + ", by run.")
+        notes.append("The home screen's first picture came this long after the key, with focus off and then by run: "
+                     + ", ".join("never" if ms is None else f"{ms} ms" for ms in (run["ours"]["home_seen_ms"] for run in [control, *runs]))
+                     + ".")
     if "after_crash_ms" in control:
         for what, key in (("The longest use, by what shows or takes touches,", "after_crash_ms"),
                           ("By the picture alone, the longest time something of ours lay there", "covered_after_crash_ms")):

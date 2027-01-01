@@ -14,9 +14,9 @@ import calls
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BLOCKED, DIALER, EMERGENCY, OPEN, ROUTES, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError,
-                 answer_button, astray, button, changed, dropped, film, may_read_windows, nothing_there, phone, pictures, popped_up,
-                 reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict, website_hidden_bar,
-                 WORDS_MS)
+                 answer_button, astray, button, came_up, changed, dropped, film, may_read_windows, nothing_there, phone, pictures,
+                 popped_up, reachable, recents_open, starting, telling, telltale, typed, typing, unasked, verdict,
+                 website_hidden_bar, WORDS_MS)
 from sites import LONG_PAGE, Sites
 from summary import louder
 from timeline import Timeline, logged, longest, merged, taken_by
@@ -496,6 +496,29 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(came((100, home), (2_000, *dark), (2_200, mix(home, allowed, .3), cover), (2_300, allowed, cover),
                               (2_700, dialer)), 2_700)
         self.assertEqual([came((100, home), (2_000, app)), came((2_500, dialer)), came()], [None, None, None])
+
+    def test_a_black_dialer_is_there_with_its_keys(self):
+        def rows(*pictures):
+            """When, the colour of everything, and that of a white key, a green one and two icons of the home screen."""
+            text = ""
+            for at, colour, *cells in pictures:
+                row = [colour] * 72
+                for place, cell in zip((35, 62, 38, 61), cells):
+                    row[place] = cell
+                text += f"D {at},{''.join(row)}\n"
+            return Timeline(text + "F 9000,0,0,0,0,0,0,0\n", "")
+        black, app, cover = "000000", "ff14ff", "0d1712"
+        home, dialer, half = (black, black, "ffffff", "a46144", "ffffff"), (black, "fefefe", "00c853"), (black, "808080", "00642a")
+        # With focus off and on. The picture is black before, as the app itself opens that way, and the keys fade in.
+        for before in (black, app, cover):
+            came = rows((100, *home), (2_000, before), (2_300, black), (2_400, black, "404040", "003215"), (2_500, *half), (2_600, *dialer))
+            self.assertEqual(came.first_keys(2_000, 5_000), 2_500)
+            self.assertEqual(came_up(came, 2_000, 5_000)["picture_ms"], 500)
+        # A cover that comes back later doesn't count as the moment.
+        self.assertEqual(rows((100, *home), (2_000, app), (2_500, *dialer), (2_600, cover), (2_700, *dialer)).first_keys(2_000, 5_000), 2_500)
+        # Neither the home screen, nor the app or a cover that stays, nor a dialer of another colour.
+        for last in home, (app,), (cover,), ("242e55", "ffffff", "00c853"):
+            self.assertIsNone(rows((100, *home), (2_000, app), (2_500, *last)).first_keys(2_000, 5_000))
 
     def test_a_cover_only_hides_a_call_that_is_there(self):
         def call(*pictures):

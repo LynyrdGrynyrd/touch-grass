@@ -1396,7 +1396,7 @@ def reached(rig, timeline, screen, since, touched_at, touched):
 
 def came_up(timeline, since, until, box=WHOLE):
     """What someone sees of a dialer or a call: when its first picture came, and our cover before and after that."""
-    picture = timeline.first_picture(box, since, until)
+    picture = box == WHOLE and timeline.first_keys(since, until) or timeline.first_picture(box, since, until)
     return {"picture_ms": picture and picture - since,
             "covers": [[begin - since, end - since] for begin, end in timeline.covers(box, since, until, 10)]}
 

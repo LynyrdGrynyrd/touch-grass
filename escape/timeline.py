@@ -682,6 +682,21 @@ class Timeline:
                 came = None  # It was only the change from one of them to another.
         return came
 
+    def first_keys(self, asked, end):
+        """When the keys of a black dialer first showed, or None if it isn't one. Android 12's emergency dialer is as black as the
+        home screen here, and it often comes without a start window, so first_picture can't tell it from that."""
+        rows = [(at, row) for at, row in self.drawn if asked < at < end]
+        if not rows:
+            return None
+        settled, home = rows[-1][1], self.drawn[0][1]
+        keys = [i for i, colour in enumerate(settled)
+                if max(colour) >= TELLING and not alike([colour], [home[i]]) and not ours(colour)]
+        if not 2 <= len(keys) < LEFT * len(settled):
+            return None
+        # They fade in.
+        return next(at for at, row in rows if all(
+            not ours(row[i]) and all(now * 2 >= then for now, then in zip(row[i], settled[i])) for i in keys))
+
     def over_call(self, touched, filled):
         """How long a cover lay over the screen of a call after Answer was touched, at least and at most. In split screen that takes
         the allowed half too from Android 10 on, or else only the blocked one. It's surely there once nothing of the allowed app

@@ -3071,7 +3071,7 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
 RESTED = [("comes", ms) for ms in range(4_400, 6_000, 40)]
 AT_HOME = " It opens 4.4 to 6 s after the blocked app came up. Some builds go Home by themselves around then, and it has to stay."
 # Around the HOME for an app that starts a new sound 1.5 s after it opened. That came 1.7 to 2.3 s after the app did.
-SOUNDING = [("comes", ms) for ms in range(1_500, 2_300, 20)]
+SOUNDING = [("comes", ms) for ms in range(1_500, 2_300, 13)]
 AT_SOUND = (" The blocked app starts to play 1.5 s after it opened, and the dialer is asked for 1.5 to 2.3 s after. Some builds go Home "
             "for that sound around then, and a HOME that is sent just after the request could take the dialer away.")
 RACE_MS, ENOUGH_RACES = 250, 10  # A HOME this soon after the request is a race. The row needs so many of them to say held.

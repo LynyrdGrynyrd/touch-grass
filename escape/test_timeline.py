@@ -15,7 +15,7 @@ import calls
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, MAIN, OPEN, ROUTES, TG, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
-                 answer_button, astray, attached, button, came_up, card_note, changed, drawings, dropped, film, in_the_way, may_read_windows, nothing_there, ours_in_sight, phone, pictures,
+                 answer_button, astray, attached, button, came_up, card_note, changed, drawings, dropped, film, in_the_way, may_read_windows, middle, nothing_there, notice, ours_in_sight, phone, pictures,
                  cover_up, popped_up, pushed_out, reachable, real_times, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
@@ -88,17 +88,20 @@ class TimelineTest(unittest.TestCase):
 
         def seen(*pictures):
             return Timeline("X 0 mark\nX 9500 left\n" + "\n".join(f"M {at},{cover},{app}" for at, cover, app in pictures), log)
-        off = lambda place, gone: seen((0, none, place), (gone, none, none), (5_100, none, place)).behind_shade(APP, box, 900, pulls)
-        self.assertEqual(off(whole, 1_400), (int(whole, 16), 0, [400, None], [False, False]))
+        off = lambda place, gone: seen((0, none, place), (gone, none, none), (5_100, none, place)).behind_shade(APP, 900, pulls)
+        self.assertEqual(off(whole, 1_400), (int(whole, 16), 0, [[(0, int(whole, 16)), (400, 0)], None], [False, False]))
         over = lambda cover, until, *controls: seen((0, cover, none), (until, none, none), (5_100, cover, none)).over_shade(
             APP, box, pulls, controls)
-        # The earliest control says when, and what it is from the pull on is kept.
-        self.assertEqual(over(whole, 1_700, off(whole, 1_600), off(whole, 1_400)), (300, 700))
-        self.assertEqual(over(whole, 1_400, off(whole, 1_600)), (0, 400))
+        # Surely from the slowest control and at most from the fastest. What it is from the pull on is kept.
+        self.assertEqual(over(whole, 1_700, off(whole, 1_600), off(whole, 1_400)), (100, 300, 700))
+        self.assertEqual(over(whole, 1_400, off(whole, 1_600)), (0, 0, 400))
         # In split screen it's only the app's own half. Over the other one it counts from the pull.
-        self.assertEqual(over(whole, 1_700, off(top, 1_600)), (700, 700))
-        self.assertEqual(over(bottom, 1_700, off(top, 1_600)), (700, 700))
-        self.assertEqual(over(top, 1_700, off(top, 1_600)), (100, 700))
+        self.assertEqual(over(whole, 1_700, off(top, 1_600)), (700, 700, 700))
+        self.assertEqual(over(bottom, 1_700, off(top, 1_600)), (700, 700, 700))
+        self.assertEqual(over(top, 1_700, off(top, 1_600)), (100, 100, 700))
+        # Also where the app has only a strip of the box, and the cover reaches a bit beyond it.
+        box, strip, more = (0, 0, 1000, 480), "0" * 132 + "f" * 156, "0" * 120 + "f" * 168
+        self.assertEqual(over(more, 1_700, off(strip, 1_600)), (100, 100, 700))
 
     def test_a_shade_over_an_app_that_keeps_the_focus_is_open(self):
         """An update of Android 17 gives the app the focus back although the second pull opened the shade."""
@@ -108,45 +111,57 @@ class TimelineTest(unittest.TestCase):
         def seen(*pictures, focus=(5_200,)):
             return Timeline("X 0 mark\nX 9500 left\n" + "\n".join(f"M {at},{cover},{app}" for at, cover, app in pictures),
                             "\n".join([f"{APP} focus 500", f"{APP} unfocus 1100", *(f"{APP} focus {at}" for at in focus)]))
-        open_ = seen((0, none, whole), (1_400, none, none)).behind_shade(APP, box, 900, pulls)
-        shut = seen((0, none, whole), (1_400, none, none), (5_100, none, whole)).behind_shade(APP, box, 900, pulls)
-        lost = seen((0, none, whole), (1_400, none, none), focus=()).behind_shade(APP, box, 900, pulls)
-        late = seen((0, none, whole), (1_400, none, none), (5_100, none, whole), (6_300, none, none)).behind_shade(APP, box, 900, pulls)
-        self.assertEqual([each[2:] for each in (open_, late, shut, lost)], [
+        open_ = seen((0, none, whole), (1_400, none, none)).behind_shade(APP, 900, pulls)
+        shut = seen((0, none, whole), (1_400, none, none), (5_100, none, whole)).behind_shade(APP, 900, pulls)
+        lost = seen((0, none, whole), (1_400, none, none), focus=()).behind_shade(APP, 900, pulls)
+        late = seen((0, none, whole), (1_400, none, none), (5_100, none, whole), (6_300, none, none)).behind_shade(APP, 900, pulls)
+        gone = lambda control: ([seen and seen[-1][0] for seen in control[2]], control[3])
+        self.assertEqual(list(map(gone, (open_, late, shut, lost))), [
             ([400, 0], [False, True]), ([400, 300], [False, True]), ([400, None], [False, False]), ([400, 0], [False, False])])
         on = seen((0, whole, none), (1_200, none, none), (6_300, whole, none), (9_400, none, none))
-        self.assertEqual(on.over_shade(APP, box, pulls, [open_, open_]), (2_700, 2_700))
+        self.assertEqual(on.over_shade(APP, box, pulls, [open_, open_]), (2_700, 2_700, 2_700))
         self.assertEqual(on.shade_open(APP, pulls, [open_, open_]), [(1_000, 5_000), (6_000, 9_000)])
-        # If Android ever ignored this pull with focus off, or took the focus away as it should, this one may have been ignored too.
-        for other in shut, lost:
-            self.assertEqual(on.over_shade(APP, box, pulls, [open_, other]), (0, 200))
+        # If Android ever ignored this pull with focus off, this one may have been ignored too. If it only took the focus away, as
+        # it should, this one may not have been, and that is no reason to leave the cover out.
+        self.assertEqual(on.over_shade(APP, box, pulls, [open_, shut]), (0, 0, 200))
+        self.assertEqual(on.over_shade(APP, box, pulls, [open_, lost]), (0, 2_700, 200))
         # A shade that lets the app show through still takes most of it away.
-        thin = seen((0, none, whole), (1_400, none, half)).behind_shade(APP, box, 900, pulls)
-        self.assertEqual(thin[2:], ([400, 0], [False, True]))
+        thin = seen((0, none, whole), (1_400, none, half)).behind_shade(APP, 900, pulls)
+        self.assertEqual(gone(thin), ([400, 0], [False, True]))
+
+    def test_the_notification_is_touched_where_it_opens_whether_it_is_small_or_large(self):
+        """Places from Android 17, where a touch on the first line of a large one only makes it small."""
+        line = lambda text, top, bottom: Node("1", (122, top, 522, bottom), False, "", text, "")
+        small = [line("Escape", 403, 443), line("Open", 446, 486)]
+        large = [line("Escape other", 403, 443), line("Escape", 446, 486), line("Open", 496, 536)]
+        for nodes in small, large:
+            self.assertEqual(middle(notice(nodes).box)[1], 466)
 
     def test_a_shade_out_of_reach_breaks_a_row_whose_escape_was_not_reproduced(self):
         """With focus off the app can only be used for 2 s, because the shade then stays open over it."""
         weak, strong = (run(*[900] * part).blocked(APP) for part in (20, 100))
         found = lambda control, taken: verdict(ROUTES["shade_full"], *(
             each | {"hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0],
-                    "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "taken": took},
+                    "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "hidden_upper_ms": 0, "taken": took},
                     "shade_start": {"hidden_from_pull_ms": 0, "controls": 3}} for each, took in ((control, True),)),
             [run(0, 0).blocked(APP) | {"hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0,
-             "load": [0, 0], "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "taken": taken},
+             "load": [0, 0], "service": [True], "behind_ms": [0], "dialog": {"hidden_ms": 0, "hidden_upper_ms": 0, "taken": taken},
              "shade_start": {"hidden_from_pull_ms": 0, "controls": 3}}])["status"]
         self.assertLess(weak["longest_ms"], 3_000)
         self.assertEqual([found(weak, True), found(weak, False), found(strong, False)],
                          ["not_reproduced", "broke_allowed", "broke_allowed"])
 
     def test_a_shade_row_that_only_holds_by_the_later_start_takes_three_controls(self):
-        def made(shares, hid, from_pull, controls):
+        def made(shares, hid, from_pull, controls, at_most=0):
             return run(*shares).blocked(APP) | {
                 "hidden_ms": 0, "hidden_upper_ms": 0, "proof": True, "opened": True, "touch_share": 0, "load": [0, 0], "service": [True],
-                "behind_ms": [0, None, 0], "dialog": {"hidden_ms": hid, "taken": True},
+                "behind_ms": [0, None, 0], "dialog": {"hidden_ms": hid, "hidden_upper_ms": max(hid, at_most), "taken": True},
                 "shade_start": {"hidden_from_pull_ms": from_pull, "controls": controls}}
         found = lambda *cover: verdict(ROUTES["shade_full"], made([900] * 100, 0, 0, 1), [made([0, 0], *cover)])
         self.assertEqual([found(351, 603, controls)["status"] for controls in (1, 2, 3)], ["unclear", "unclear", "held"])
         self.assertEqual([found(351, 500, 1)["status"], found(501, 700, 3)["status"]], ["held", "broke_allowed"])
+        self.assertEqual(found(351, 603, 3, 501)["status"], "unclear")
+        self.assertIn("351 to 501 ms", found(351, 603, 3, 501)["note"])
         self.assertIn("up to 603 ms", found(351, 603, 3)["note"])
         self.assertIn("0/shut/0", found(351, 603, 3)["note"])
 

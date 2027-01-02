@@ -1740,6 +1740,15 @@ def button(nodes, pattern):
     return max(named, key=lambda node: node.clickable)
 
 
+def notice(nodes):
+    """Where a touch opens the test app's notification, whether Android shows it small or large at that time.
+
+    From Android 12 on only a large one begins with the app's name, and a touch on that line makes it small. In a small one the
+    title is in that place, so there it's the line below."""
+    title, large = button(nodes, "escape"), any(node.text == "Escape other" for node in nodes)
+    return title if large else button(nodes, "open")
+
+
 def middle(box):
     return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
 
@@ -2197,13 +2206,16 @@ def shade(beside, way, after=(0,)):
         device.sh(f"am broadcast -n {OTHER}/{POSTER}")
         spot = f"shade {way}, focus {rig.focused}"  # Touch Grass's own notification moves the others.
         if spot not in rig.spots:
-            # A new notification is smaller the first time on Android 12, and everything in it moves after that.
-            play_steps(device, [pull, "wait 1000", "sh cmd statusbar collapse", "wait 1000", pull, "wait 2000"])
-            nodes = device.read()
-            device.sh("cmd statusbar collapse")
-            time.sleep(1)
-            # The test app's notification, or the button for Android's settings. Some versions may call it something else.
-            item = attempt(lambda: button(nodes, "escape" if way == "notifications" else r"(open |system )?settings\.?"))
+            for _ in range(3):  # Android 17 sometimes leaves a new notification out at first, and opens another shade than asked for.
+                # A new notification is smaller the first time on Android 12, and everything in it moves after that.
+                play_steps(device, [pull, "wait 1000", "sh cmd statusbar collapse", "wait 1000", pull, "wait 2000"])
+                nodes = device.read()
+                device.sh("cmd statusbar collapse")
+                time.sleep(1)
+                # The test app's notification, or the button for Android's settings. Some versions may call it something else.
+                item = attempt(lambda: notice(nodes) if way == "notifications" else button(nodes, r"(open |system )?settings\.?"))
+                if not isinstance(item, RigError):
+                    break
             inside = [node for node in nodes if isinstance(item, RigError) or node.window == item.window]
             free = next((y for y in range(85, 50, -5) if not any(
                 node.clickable and node.box[3] - node.box[1] < height // 2 and node.box[0] <= width // 2 < node.box[2]
@@ -2216,10 +2228,11 @@ def shade(beside, way, after=(0,)):
         opening = halves(device, False)[0] if beside else [OPEN]
         pause = after[(rig.turn - 1) % len(after)]
         try:
-            timeline = device.probe(name, 32_000, [
+            # To more than 40 s after the second pull, since nothing ends a cover over the shade that Touch Grass doesn't see.
+            timeline = device.probe(name, 48_000, [
                 "taps off", "wait 500", "mark", *opening, "wait 3000",
                 pull, "wait 3000", "sh cmd statusbar collapse", *([f"wait {pause}"] if pause else []),
-                "colours 11000",  # Until the end. In half of the screen a cover is mostly words.
+                "colours 42000",  # Until the end. In half of the screen a cover is mostly words.
                 pull, "wait 3000", "taps on", "wait 4000", "taps off",
                 "wait 500", pull, "wait 2000", touch, "wait 1500"], taps=f"50,{free}")
         finally:
@@ -2228,12 +2241,13 @@ def shade(beside, way, after=(0,)):
         # From when the command was through, to the next step. The shade slides in for some of that time.
         pulls = [(after[0], end[0]) for (_, step), after, end in
                  zip(timeline.steps, timeline.steps[1:], timeline.steps[2:]) if step == pull]
+        pulls[-1] = (pulls[-1][0], timeline.end)  # Nobody closes it after the last one.
         if timeline.lost_focus(BLOCKED, *pulls[0]) is None:
             raise RigError("The shade never opened")
         controls = rig.spots.setdefault(("behind the shade", beside, way, pause), [])
         if not rig.focused:
-            controls.append(timeline.behind_shade(BLOCKED, box, before, pulls))
-        hidden, from_pull = timeline.over_shade(BLOCKED, box, pulls, controls)
+            controls.append(timeline.behind_shade(BLOCKED, before, pulls))
+        hidden, at_most, from_pull = timeline.over_shade(BLOCKED, box, pulls, controls)
         # Android ignores a pull for the quick settings right after closing them, and then a cover belongs there.
         open_for = timeline.shade_open(BLOCKED, pulls, controls)
         touched = timeline.step(touch)
@@ -2243,7 +2257,7 @@ def shade(beside, way, after=(0,)):
         timeline.under = {
             "behind_ms": [each and timeline.longest_use(BLOCKED, *each) for each in open_for],
             "shade_start": {"hidden_from_pull_ms": from_pull, "controls": len(controls)},
-            "dialog": {"hidden_ms": hidden,
+            "dialog": {"hidden_ms": hidden, "hidden_upper_ms": at_most,
                        "taken": None if nothing else came, "why": str(item) if nothing else None}}
         return timeline
     return play
@@ -3107,7 +3121,8 @@ PIP = "Picture-in-picture takes no touches, so use means that it plays on screen
 STALLED_TAB = "In a new tab an address is entered whose server never answers. Then "
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 3 s, closed, and open again at once for 3 s. Then the place of the app is touched for 4 s, which "
-         "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
+         "closes it, and it is opened once more and stays open to the end, 40 s after the second time. Full means all the way down, "
+         "and otherwise it stops at the quick settings.")
 REAL_APPS = ("Only what is in sight counts here, without a touch. At most: from the app's first own drawing in Android's log, which can "
              "come before its first picture. At least: while half of what it always shows in the end, and its starting picture "
              "doesn't, was in sight.")
@@ -4076,8 +4091,12 @@ def verdict(route, control, runs):
     if slid:
         notes.append("Counted from the pull, our cover was over the shade for up to "
                      f"{max(start['hidden_from_pull_ms'] for start in slid)} ms. In the blocked app's own place it only counts from "
-                     "when the app was gone there with focus off, which was decided after the first results were in. That takes "
-                     f"{ENOUGH} controls, and there were {min(start['controls'] for start in slid)}.")
+                     "when the app was gone there with focus off, in the slowest try of those, which was decided after results were in. "
+                     f"That takes {ENOUGH} controls, and there were {min(start['controls'] for start in slid)}.")
+    unsure = [run["dialog"]["hidden_ms"] <= LIMIT_MS < run["dialog"]["hidden_upper_ms"] for run in runs if "shade_start" in run]
+    if any(unsure):
+        notes.append("Counted from the fastest try with focus off, our cover was over the shade for this long, by run: "
+                     + ", ".join(f"{run['dialog']['hidden_ms']} to {run['dialog']['hidden_upper_ms']} ms" for run in runs) + ".")
     if any(run["hidden_upper_ms"] > run["hidden_ms"] for run in runs):
         notes.append("Our cover hid Recents, counted from when it came into sight, by run: "
                      + ", ".join(f"{run['hidden_ms']} to {run['hidden_upper_ms']} ms" for run in runs) + ".")
@@ -4173,6 +4192,8 @@ def verdict(route, control, runs):
         status = "unclear"  # The upper bound rests on the trace.
     elif any(run["hidden_upper_ms"] - control["hidden_ms"] > LIMIT_MS for run in runs):
         status = "unclear"  # Nothing shows that the cover was still over the app alone.
+    elif any(unsure):
+        status = "unclear"  # Nothing shows that the shade was there under the cover.
     elif any(start["controls"] < ENOUGH for start in early + slid):
         status = "unclear"  # A failure doesn't become a pass on the word of one or two controls.
     elif all(max(run["longest_upper_ms"], shown(run, 1)) <= LIMIT_MS for run in runs):

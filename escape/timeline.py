@@ -903,17 +903,17 @@ class Timeline:
         """The cells that showed the blocked app at this moment."""
         return value_at([(t, blocked) for t, _, blocked in self.cells], at) or 0
 
-    def behind_shade(self, app, box, before, pulls):
+    def behind_shade(self, app, before, pulls):
         """With focus off: the cells the app had before the shade came down over it, those that show it through the open shade, and
-        for each pull how long it was still seen elsewhere in this box. None for a pull that Android ignored. Last, for each pull
-        whether the app kept the focus although the shade lay over it at the end, as on an update of Android 17."""
-        whole, through, gone, kept = self.seen_at(before), self.seen_at(pulls[0][1]), [], []
+        for each pull where it was still seen elsewhere, by ms from the pull. None for a pull that Android ignored. Last, for each
+        pull whether the app kept the focus although the shade lay over it at the end, as on an update of Android 17."""
+        whole, through, still, kept = self.seen_at(before), self.seen_at(pulls[0][1]), [], []
         for start, end in pulls:
-            seen = self._fills([(at, blocked & ~through) for at, _, blocked in self.cells], box, start, end, 10)
+            seen = [(0, self.seen_at(start)), *((at - start, blocked) for at, _, blocked in self.cells if start < at < end)]
             lost = self.lost_focus(app, start, end)
             kept.append(not lost and (self.seen_at(end) & whole).bit_count() < (1 - LEFT) * whole.bit_count())
-            gone.append((seen[0][1] - start if seen and seen[0][0] == start else 0) if lost or kept[-1] else None)
-        return whole, through, gone, kept
+            still.append([(ms, blocked & ~through) for ms, blocked in seen] if lost or kept[-1] else None)
+        return whole, through, still, kept
 
     def shade_open(self, app, pulls, controls):
         """For each pull from when to when the shade was open, or None if Android ignored it. The picture decides if the app kept
@@ -922,18 +922,25 @@ class Timeline:
                 for pull, *kept in zip(pulls, *(kept for *_, kept in controls))]
 
     def over_shade(self, app, box, pulls, controls):
-        """The longest time a cover hid this box of the open shade: as it counts, and all of it from the pull on.
+        """The longest time a cover hid this box of the open shade: at least, at most, and all of it from the pull on.
 
-        Until the app is gone there with focus off, a cover in its place hides nothing. The earliest control says when that is."""
+        Until the app is gone there with focus off, a cover in its place hides nothing. The shade takes longer at one time than at
+        another, so the slowest control says when that surely was, and the fastest when it was at the earliest. A pull that opened
+        the shade in every control counts at most, even if nothing else tells that it did here."""
         place, through = (reduce(and_, cells) for cells in list(zip(*controls))[:2])
-        hid, whole = [], []
-        for (start, _), shade, *gone in zip(pulls, self.shade_open(app, pulls, controls), *(gone for *_, gone, _ in controls)):
-            if shade is None:
+        surely, most, whole, inside = [], [], [], cells_in(box)
+        for pull, shade, *still in zip(pulls, self.shade_open(app, pulls, controls), *(still for *_, still, _ in controls)):
+            if shade is None and None in still:
                 continue
-            slid = min(shade[1], start + min((ms for ms in gone if ms is not None), default=0))
-            whole += self.covers(box, *shade, 10, through)
-            hid += joined(self.covers(box, start, slid, 10, place | through) + self.covers(box, slid, shade[1], 10, through))
-        return longest(hid), longest(whole)
+            gone = [next((ms for ms, cells in seen if (cells & inside).bit_count() < LEFT * (seen[0][1] & inside).bit_count()
+                          or not cells & inside), pull[1] - pull[0]) for seen in still if seen is not None] or [0]
+            start, end = shade or pull
+            over = lambda slid: joined(self.covers(box, start, slid, 10, place | through) + self.covers(box, slid, end, 10, through))
+            most += over(min(end, start + min(gone)))
+            if shade:
+                surely += over(min(end, start + max(gone)))
+                whole += self.covers(box, start, end, 10, through)
+        return longest(surely), longest(most), longest(whole)
 
     def gives_way(self, since, end):
         """When something that is neither the blocked app nor a cover first had LEFT of the place those two filled at this moment."""

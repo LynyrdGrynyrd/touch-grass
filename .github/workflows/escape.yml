@@ -61,13 +61,15 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # Without the HOME for an app at rest: it can't take anything away any more, but what does such an app cost that stays open?
-          images, fixed, inside = ["37.2", "37.0"], ["no-rested-release"], ["inside-4-release"]
-          # The HOME for a new sound could take the emergency dialer away, and no row has looked at that yet.
-          add([*fixed, *inside], ["emergency_at_sound"], images, 60)
-          add(["all"], ["cost_left_open", "cost_left_open_still"], images, 5)
+          # Without the HOME for an app at rest. Whether it can go out at all: calls, the emergency dialer, and a cover over the shade that
+          # nothing ends any more.
+          images, fixed = ["37.2", "37.0"], ["no-rested-release"]
+          add([*fixed, "inside-4-release"], ["emergency_at_sound"], images, 60)
+          add(fixed, ["shade"], images)
+          for copy in "", " second", " third", " fourth", " fifth", " sixth":  # To tell 240 calls with focus on from as many with it off.
+              add(fixed, ["call_turns"], images, 20, copy)
           add(fixed, ["emergency_at_home", "dialer_at_home", "allowed_at_home"], images, 40)
-          add(fixed, ["sound words"], images)
+          add(fixed, ["shade_later"], images, 9)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END

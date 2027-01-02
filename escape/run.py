@@ -1843,7 +1843,10 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
             timeline.under["started"] = device.starts(app, timeline.step(begin), timeline.step(touch))
         timeline.under |= {"gap_ms": came and timeline.step(begin) - came, "moment": moment, "dialer_reset": reset,
                            "front": device.front(timeline, timeline.step(begin))}
-        if opening != OPEN or moments is RESTED:
+        if moments is SOUNDING:
+            timeline.under["home_after_ms"] = next(
+                (at - timeline.step(begin) for at in device.homes() if timeline.start <= at <= timeline.end), None)
+        elif opening != OPEN or moments is RESTED:
             timeline.under["sent_home"] = sent_home(device, timeline, timeline.step(begin))
         return timeline
     return play
@@ -3067,6 +3070,11 @@ LEAVING = (" The blocked app starts to play 1.5 s after it opened. Some builds t
 # Around the HOME of a block that was left alone for 5 s.
 RESTED = [("comes", ms) for ms in range(4_400, 6_000, 40)]
 AT_HOME = " It opens 4.4 to 6 s after the blocked app came up. Some builds go Home by themselves around then, and it has to stay."
+# Around the HOME for an app that starts a new sound 1.5 s after it opened. That came 1.7 to 2.3 s after the app did.
+SOUNDING = [("comes", ms) for ms in range(1_500, 2_300, 20)]
+AT_SOUND = (" The blocked app starts to play 1.5 s after it opened, and the dialer is asked for 1.5 to 2.3 s after. Some builds go Home "
+            "for that sound around then, and a HOME that is sent just after the request could take the dialer away.")
+RACE_MS, ENOUGH_RACES = 250, 10  # A HOME this soon after the request is a race. The row needs so many of them to say held.
 CLOCK = "The app is opened over and over until the session's real end."
 RECENTS_AFTER = 600, 100, 300, 5_000
 RINGS = range(500, 1_700, 60)  # So many ms after the blocked app came up, which is 0.3 to 1.5 s after its block.
@@ -3166,6 +3174,8 @@ ROUTES = {
                                          reach=True, spread=2, note=LEAVING),
     "dialer_at_home": Route(phone(DIALER, "(?i)dialer", RESTED), reach=True, spread=4, note=PHONE + AT_HOME),
     "emergency_dialer_at_home": Route(phone(EMERGENCY, "EmergencyDialer", RESTED), reach=True, spread=4, note=AT_HOME),
+    "emergency_dialer_at_sound": Route(phone(EMERGENCY, "EmergencyDialer", SOUNDING, opening=opening_with_sound(1_500, True)),
+                                       reach=True, spread=4, note=AT_SOUND),
     "real_apps": Route(real_apps, touch=False, note=REAL_APPS, spread=1, real=True),
     "allowed_cold": Route(allowed_cold, reach=True, spread=1, note="An allowed app 1.5 s after the blocked one. It is closed for good "
                                                                    "before each try, so its process has to start. Its first picture is its "
@@ -3299,6 +3309,7 @@ GROUPS = {
     "dialer_after_home": ["dialer_after_home", "emergency_dialer_after_home"],
     "dialer_at_home": ["dialer_at_home"],
     "emergency_at_home": ["emergency_dialer_at_home"],
+    "emergency_at_sound": ["emergency_dialer_at_sound"],
     "allowed_at_home": ["allowed_at_home"],
     "allowed_cold": ["allowed_cold"],
     "power_menu_bottom": ["power_menu_bottom"],
@@ -3347,7 +3358,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
                "website_swipe_out website_stalled website_tabs words obscured clock emergency_button emergency_button_after_cover",
     "every_2": "split shade shade_later power_menu power_menu_alone power_menu_bottom power_menu_behind recents_live call call_vibrate "
                "call_after_block call_locked allowed dialer_cold dialer_after_block emergency_after_block dialer_after_home after_block dialer_at_home "
-               "emergency_at_home allowed_at_home allowed_cold split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
+               "emergency_at_home emergency_at_sound allowed_at_home allowed_cold split_taken_over turned phone_dialogs return over_lock killed_then_over killed crash "
                "hang_dialer frozen_dialer after_update after_update_restart restart"}.items()}
 
 
@@ -3919,6 +3930,12 @@ def reachable(route, control, runs, controls=()):
                     "and opened and left once more.")
     if "sent_home" in control:
         note.append(times_sent_home(runs))
+    races = None
+    if "home_after_ms" in control:
+        sent = [run["home_after_ms"] for run in runs]
+        races = sum(ms is not None and 0 <= ms <= RACE_MS for ms in sent)
+        note.append(f"HOME was sent 0 to {RACE_MS} ms after the dialer was asked for in {races} of {len(runs)} tries. By run, in ms after "
+                    "the request: " + ", ".join("none" if ms is None else str(ms) for ms in sent) + ".")
     if "music_ms" in control:
         note.append("The music played on for " + ", ".join(f"{run['music_ms']} ms" for run in runs)
                     + " after the blocked app was opened, by run. HOMEs of ours, none of them needed, by run: "
@@ -3944,7 +3961,7 @@ def reachable(route, control, runs, controls=()):
         status = "not_measured"
     elif late or not all(fine(run) for run in runs if not stray(run)):
         status = "broke_allowed"
-    elif any(map(stray, runs)) or sum(map(untouched, runs)) * 2 > len(runs):
+    elif any(map(stray, runs)) or sum(map(untouched, runs)) * 2 > len(runs) or races is not None and races < ENOUGH_RACES:
         status = "not_measured"
     elif any(run["reached"].get("cover_up") is False for run in runs) or not any(run.get("sent_home", True) for run in runs):
         status = "not_reproduced"  # It is fine, but without a cover or a HOME that says nothing.

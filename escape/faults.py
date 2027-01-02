@@ -12,7 +12,7 @@ from run import CONTROL_MS, LIMIT_MS, UNBLOCKED
 # Where these gave no result in run 53142195058, or their first one. On 26 the page logs no touches, and on 31 typing loses
 # letters. A pop-up's button for the full screen isn't found on 37, and with focus on it did nothing on 26 and 29. What is
 # touched in the shade is looked up in another way since run 53148007314, in which that touch often did nothing on 26 to 31.
-UNPROVEN = {"real_apps": ("37.0", "37.2"), "website_stalled": ("26", "29", "31", "34", "36", "37.0"), "system_dialog": ("34", "36"),
+UNPROVEN = {"real_apps": ("37.0", "37.2"), "emergency_dialer_at_sound": ("37.0", "37.2"), "website_stalled": ("26", "29", "31", "34", "36", "37.0"), "system_dialog": ("34", "36"),
             "popup_full_screen": ("26", "29", "37.0")} | {
             route: ("26", "29", "31") for route in ("shade", "shade_full", "shade_split", "shade_split_full")}
 

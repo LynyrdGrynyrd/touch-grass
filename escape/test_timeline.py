@@ -926,6 +926,13 @@ class TimelineTest(unittest.TestCase):
                                           [fine_app | {"sent_home": sent} | bad for sent, bad in tries])["status"]
         self.assertEqual([judge_app((False, {}), (False, {})), judge_app((False, {}), (True, {})), judge_app((False, {"lost_to": ["first"]}))],
                          ["not_reproduced", "held", "broke_allowed"])
+        # Nor does one that is asked for around a HOME, unless enough of them came just after.
+        told = lambda *sent: reachable(ROUTES["emergency_dialer_at_sound"], fine | {"home_after_ms": None}, [
+            fine | {"home_after_ms": ms} for ms in sent])
+        self.assertEqual([told(*[120] * 9, None, -1, 251)["status"], told(*[0] * 5, *[250] * 5)["status"]], ["not_measured", "held"])
+        self.assertIn("in 1 of 3 tries. By run, in ms after the request: 30, none, -40.", told(30, None, -40)["note"])
+        lost = fine | {"home_after_ms": 30, "reached": fine["reached"] | {"stayed": False}}
+        self.assertEqual(reachable(ROUTES["emergency_dialer_at_sound"], fine | {"home_after_ms": None}, [lost])["status"], "broke_allowed")
         # How often the phone app had to be closed for good is told.
         told = reachable(ROUTES["dialer"], fine, [fine | {"dialer_reset": reset} for reset in (False, True, True)])
         self.assertEqual((told["dialer_resets"], "Before 2 of 3 tries" in told["note"]), (2, True))

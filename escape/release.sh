@@ -6,7 +6,7 @@
 # trial is owner with an id and a name of its own, to be installed beside the normal app. measure is owner without an answer to a
 # ringing phone, ask-less never asks for the audio mode while something blocked is in view, cold-start makes room for an app that is still starting,
 # empty-list sends no HOME while Android lists no windows at all for a moment, and no-rested is that without the HOME for an app
-# that rests behind its cover for 5 s.
+# that rests behind its cover for 5 s. trial-no-rested is no-rested with trial's id and name.
 # trace-inside-4 only logs when it asks for a cover inside a window and when Android has that in the picture.
 # The first line of a patch names the commit it was made from, and that is the one the results give for the build.
 set -euo pipefail
@@ -25,14 +25,14 @@ for build in "$@"; do
   tree="$RUNNER_TEMP/$build"
   mkdir "$tree"
   git archive "$([ "$build" = old ] && echo "$OLD_COMMIT" || echo HEAD)" | tar -x -C "$tree"
-  for patch in $(case "${build#trace-}" in trial | measure | ask-less | cold-start | empty-list | no-rested) echo owner ;; esac) "${build#trace-}" "$build"; do
-    case "$patch" in new | old) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
+  for patch in $(case "${build#trace-}" in trial-no-rested) echo owner no-rested trial ;; trial | measure | ask-less | cold-start | empty-list | no-rested) echo owner ;; esac) "${build#trace-}" "$build"; do
+    case "$patch" in new | old | trial-no-rested) ;; *) patch -N -p1 --fuzz=0 -d "$tree" < "escape/builds/$patch.patch" ;; esac
     [ "$patch" = "$build" ] && break
   done
   case "${build#trace-}" in
     new) git rev-parse HEAD ;;
     old) echo "$OLD_COMMIT" ;;
-    *) sed -En '1s/^Commit ([0-9a-f]{40})$/\1/p' "escape/builds/${build#trace-}.patch" | grep . ;;
+    *) sed -En '1s/^Commit ([0-9a-f]{40})$/\1/p' "escape/builds/$(sed -E 's/^(trace|trial)-//' <<< "$build").patch" | grep . ;;
   esac > "apks/$build-release.commit"
   # The same for the same code, whatever it is called and whenever it is built.
   (cd "$tree" && find app/src/main domain/src/main gradle ./*.gradle.kts ./*/build.gradle.kts -type f ! -path ./settings.gradle.kts |

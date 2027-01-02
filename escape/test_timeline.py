@@ -1115,15 +1115,20 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual([rests(), rests(8_300), rests(7_900, 9_000), rests(4_100, rig_sent=(9_300,))],
                          [[], [5_100], [4_700, 5_800], [2_900]])
         self.assertIsNone(rested(SimpleNamespace(notes_home=False), None))
-        wrong = lambda *runs: wrong_homes("silent", [{"rest_ms": list(rest), "our_homes": len(rest)} for rest in runs])
+        wrong = lambda *runs, rests=True: wrong_homes("silent", [{"rest_ms": list(rest), "our_homes": len(rest)} for rest in runs], rests)
         self.assertEqual(wrong((5_100,), (6_500, 7_400), (4_980,)), [])
         self.assertEqual(wrong((4_900,), (), (6_600,), (5_100, 6_000, 7_000)), [
             "run 1: 4900 ms after the last change", "run 2: none after the last change", "run 3: 6600 ms after the last change",
             "run 4: 5100 ms and 6000 ms and 7000 ms after the last change"])
+        # A build without this HOME may not send one at all.
+        self.assertEqual(wrong((), (5_100,), (), rests=False), ["run 2: 5100 ms after the last change"])
+        sent = [{"our_homes": 0}, {"our_homes": 1}]
+        self.assertEqual([wrong_homes("dialer_at_home", sent, rests) for rests in (True, False)], [[], ["run 2: 1 for an app at rest"]])
+        self.assertEqual(wrong_homes("call_at_home", sent, False), [])
         # Nothing may send a split screen Home. Elsewhere it's no fault, and neither is an Android that doesn't log it.
         homes = [{"our_homes": None}, {"our_homes": 0}, {"our_homes": 2}]
-        self.assertEqual(wrong_homes("incoming_call", homes), ["run 3: 2 with an allowed app beside the blocked one"])
-        self.assertEqual(wrong_homes("dialer", homes), [])
+        self.assertEqual(wrong_homes("incoming_call", homes, True), ["run 3: 2 with an allowed app beside the blocked one"])
+        self.assertEqual(wrong_homes("dialer", homes, True), [])
         self.assertLessEqual(BESIDE, set(ROUTES))
 
     def test_a_call_right_after_a_block_counts_from_when_it_can_be_there(self):

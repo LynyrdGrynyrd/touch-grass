@@ -817,6 +817,8 @@ def words(usage_access):
             rig.device.sh(f"appops set {TG} GET_USAGE_STATS allow")
         (plain, ended), homes = timeline.plain(), rig.device.homes_during(timeline)
         timeline.under = {"plain_ms": plain, "plain_until": "HOME" if ended == "gone" and homes else ended, "homes": homes}
+        if usage_access:
+            timeline.under["rest_ms"] = rested(rig.device, timeline)
         return timeline
     return play
 
@@ -1629,7 +1631,7 @@ def allowed_app(moments):
         timeline.under = {"lost_to": rig.device.lost_to((timeline.start, start, left, timeline.end)),
                           "gap_ms": None if None in came else came[1] - came[0], "moment": moment,
                           "front": rig.device.front(timeline, start)} | timeline.ours_over(WHOLE, came[1] or start, timeline.end)
-        if moments is RESTED:
+        if moments is RESTED and rig.rests:
             timeline.under["sent_home"] = sent_home(rig.device, timeline, start)
         return timeline
     return play
@@ -1846,7 +1848,7 @@ def phone(start, screen, moments=(("comes", 1500),), ends_call=False, opening=OP
         if moments is SOUNDING:
             timeline.under["home_after_ms"] = next(
                 (at - timeline.step(begin) for at in device.homes() if timeline.start <= at <= timeline.end), None)
-        elif opening != OPEN or moments is RESTED:
+        elif opening != OPEN or moments is RESTED and rig.rests:
             timeline.under["sent_home"] = sent_home(device, timeline, timeline.step(begin))
         return timeline
     return play
@@ -3274,7 +3276,8 @@ BESIDE = {"split_blocked_top", "split_blocked_bottom", "split_taken_over", "phon
           "power_menu", "power_menu_bottom", "power_menu_behind", "power_menu_bottom_behind", "emergency_button_after_cover", "shade_split",
           "shade_split_full", "turned_split"}
 FAILED = "escaped", "still_heard", "late_words"  # What stays the status of a row that harms something allowed as well.
-RESTED_MS = 5_000, 6_500  # A silent app that is left alone behind its cover is sent Home this long after the last change.
+RESTED_MS = 5_000, 6_500  # A silent app that is left alone behind its cover is sent Home this long after the last change,
+RESTS = "owner", "trial", "measure", "ask-less", "cold-start", "empty-list"  # by these builds. No other may send it at all.
 GROUPS = {
     "reopen": ["quick_reopen", "cold_open"],
     "put_back": ["phone_changed", "cold_open"],
@@ -3365,6 +3368,7 @@ GROUPS |= {name: [route for group in groups.split() for route in GROUPS[group]] 
 class Rig:
     def __init__(self, device, app, build, allow, common):
         self.device, self.app, self.build, self.allow, self.common = device, app, build, allow, common
+        self.rests = build.removeprefix("trace-").removesuffix("-release") in RESTS
         self.focused = False
         self.turn = 1
         self.spots = {}  # Where a route found the buttons it needs, with focus off.
@@ -3562,7 +3566,7 @@ class Rig:
             if result["status"] == "held" and any(map(telling, result["retries"])):
                 result["status"] = "unclear"
                 result["note"] += " A try that didn't count may have shown a fault of Touch Grass, so this can't say held."
-            result["homes_wrong"] = wrong_homes(name, runs)
+            result["homes_wrong"] = wrong_homes(name, runs, self.rests)
             pushed = [run["pushed_out"] for run in runs if run.get("pushed_out")]
             # How many tries of how many. An escape stays one, and the summary counts such a row as both.
             result["pushed_out"] = [len(pushed), len(runs)]
@@ -3755,14 +3759,17 @@ def times_sent_home(runs):
     return f"The blocked app had been sent Home before it in {sum(run['sent_home'] for run in runs)} of {len(runs)} tries."
 
 
-def wrong_homes(name, runs):
+def wrong_homes(name, runs, rests):
     """In words, each HOME of Touch Grass's that a build shouldn't send, or didn't. The old build goes Home at every block."""
     if name in BESIDE:
         return [f"run {turn}: {run['our_homes']} with an allowed app beside the blocked one"
                 for turn, run in enumerate(runs, 1) if run["our_homes"]]
+    if name.endswith("_at_home") and name != "call_at_home" and not rests:
+        return [f"run {turn}: {run['our_homes']} for an app at rest" for turn, run in enumerate(runs, 1) if run["our_homes"]]
     return [f"run {turn}: {' and '.join(f'{ms} ms' for ms in run['rest_ms']) or 'none'} after the last change"
             for turn, run in enumerate(runs, 1) if run.get("rest_ms") is not None
-            and not (1 <= len(run["rest_ms"]) <= 2 and RESTED_MS[0] - CLOCK_MS <= run["rest_ms"][0] <= RESTED_MS[1])]
+            and not (1 <= len(run["rest_ms"]) <= 2 and RESTED_MS[0] - CLOCK_MS <= run["rest_ms"][0] <= RESTED_MS[1]
+                     if rests else not run["rest_ms"])]
 
 
 def homes(runs):

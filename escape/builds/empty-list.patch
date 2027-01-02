@@ -1,0 +1,65 @@
+Commit 04909ca5b5991fca7f97fd9e8c513ae6a10f6493
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+index df2a36b..f210f20 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/BlockerService.kt
+@@ -535,7 +535,8 @@ class BlockerService : Service() {
+             // The window list will be back in a moment, unless Android does not let us read it.
+             // Until then HOME waits as it does there.
+             ForegroundDetectorService.isRunning && home.settling() == 0L && (isCallOn() ||
+-                ForegroundDetectorService.mayReadWindows && foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS) -> {
++                ForegroundDetectorService.mayReadWindows && (foregroundAppDetector.quietFor() < WindowEnforcer.QUIET_MS ||
++                    withContext(Dispatchers.Main) { ForegroundDetectorService.windows?.isMoving() == true })) -> {
+                 overlayEnforcer.onAllowed()
+                 false
+             }
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+index a57a202..7995503 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
+@@ -181,7 +181,8 @@ internal class WindowEnforcer(
+      * slow phone that takes so long that both the app and the end of our cover come later.
+      */
+     private class Moves {
+-        private var windows = emptyList<ScreenWindow>()
++        /** Null before the first look. What is in view then may have come only just now. */
++        private var windows: List<ScreenWindow>? = null
+         private var since = 0L
+         private var over = 0L
+         private var ringsUntil = 0L
+@@ -189,7 +190,7 @@ internal class WindowEnforcer(
+         fun look(seen: List<ScreenWindow>, now: Long) {
+             val windows = withoutOurs(seen)
+             if (windows == this.windows) return
+-            if (windows.any { new -> new.kind == ScreenWindow.Kind.SYSTEM && this.windows.none { it.id == new.id } }) ringsUntil = 0L
++            if (windows.any { new -> new.kind == ScreenWindow.Kind.SYSTEM && this.windows.orEmpty().none { it.id == new.id } }) ringsUntil = 0L
+             this.windows = windows
+             // Some windows never rest, such as one that the person drags.
+             if (now >= over) since = now
+@@ -332,11 +333,12 @@ internal class WindowEnforcer(
+         val known = lastList.mapTo(HashSet()) { it.id }
+         lastList = shown
+         dialers = phone.dialers
++        val now = SystemClock.elapsedRealtime()
+         if (shown.isEmpty()) {
++            moves.look(emptyList(), now)
+             clear(forgetHome = false)
+             return null
+         }
+-        val now = SystemClock.elapsedRealtime()
+         val screen = screen()
+         val exempt = phone.launchers + phone.essential
+         fun AccessibilityWindowInfo.named() = toScreenWindow(owners[id]?.let { pages.appBehind(it, rule, exempt) })
+@@ -631,6 +633,12 @@ internal class WindowEnforcer(
+         return quiet.untilDue(now)
+     }
+ 
++    /**
++     * Another app may be opening. Or nothing is listed for a moment because a window that took every touch has gone, such
++     * as the power menu.
++     */
++    fun isMoving() = moves.untilOver(SystemClock.elapsedRealtime()) > 0L
++
+     /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
+     private fun warmUp() {
+         val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true

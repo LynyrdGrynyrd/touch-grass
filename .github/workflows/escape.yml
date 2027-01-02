@@ -42,7 +42,7 @@ jobs:
             :escape:targets:assembleDebug :escape:probe:testDebugUnitTest :escape:probe:assembleDebug
           find escape -name '*-debug.apk' -exec cp {} apks/helpers/ \;
       - name: Build what people get
-        run: bash escape/release.sh owner old
+        run: bash escape/release.sh old
       - name: Order the timing jobs
         id: order
         run: |
@@ -61,45 +61,31 @@ jobs:
                           if left:
                               jobs.append({"api": api, "build": build, "group": left, "copy": copy, "repeats": repeats})
 
-          # The build for the owner's own phone, on the two images of Android 17: what the first round left out. The short ones come
-          # last, so that no long one is left running alone.
-          images, newest, old, inside = ["37.2", "37.0"], ["owner-release"], ["old-release"], ["inside-3-release"]
-          # In the first round all calls with focus off came before those with focus on.
+          # Covers only inside the blocked app's window, on the two images of Android 17: what they leave over calls, dialers and
+          # allowed apps, and what still gets out. The short ones come last, so that no long one is left running alone.
+          images, old, inside = ["37.2", "37.0"], ["old-release"], ["inside-4-release"]
           for copy in "", " again":
-              add(newest, ["call_turns"], images, 20, copy)
-          add(old, ["call_turns"], images, 20)
-          # The same calls at the home screen, without a cover.
-          add([*newest, *old], ["call_at_home"], ["37.0"], 20)
-          # Two builds like it. One does nothing when the phone rings and is only for measuring. The other never asks Android for the
-          # audio mode while something blocked is in view.
-          add(["measure-release", "ask-less-release"], ["call_turns"], ["37.0"], 20)
-          # Covers only inside the blocked app's window: do they still lie over a call, a dialer or an allowed app?
-          add(inside, ["call"], ["37.0"], 20)
-          # In one of ten tries the emergency dialer never opened from the power menu, because a HOME of ours came first.
-          add(["trace-owner-release", "cold-start-release", *inside], ["power_menu"], ["37.2"], 20)
-          add(old, ["power_menu"], ["37.2"], 20)
-          add(old, ["allowed"], ["37.2"], 10)
-          # The same without a split screen.
-          add(["trace-owner-release"], ["power_menu_alone"], ["37.2"], 20)
-          # The same HOME threw out the allowed app beside it.
-          add(["trace-owner-release", *inside], ["power_menu_behind"], ["37.2"], 10)
-          add([*newest, *old], ["call_after_block"], images, 20)
-          add(inside, ["dialer_after_block", "after_block"], ["37.0"], 40)
-          for build in newest, old:
-              add(build, ["dialer_at_home", "emergency_at_home", "allowed_at_home"], images, 40)
-          # The same build with an id of its own, beside the normal app.
-          add(["trial-release"], ["side_by_side"], images)
-          # Old has no button on its cover that leads to Recover access.
-          add(newest, ["recover"], images)
-          # Whether its cover stays over dialers too while its whole process stands still.
-          add(old, ["frozen_dialer"], ["37.2"], 3)
-          add(inside, ["dialer_cold"], ["37.0"], 10)
-          add(["cold-start-release"], ["dialer_cold"], images, 10)
-          add([*newest, *old], ["allowed_cold"], images, 10)
-          # Why a cover stays over the start window of the phone app: when Android told of it, and when its list of windows changed.
-          add(["trace-owner-release"], ["dialer_cold"], ["37.0"], 3)
-          # The same for the pop-up of a call.
-          add(["trace-owner-release"], ["call_turns"], ["37.0"], 5)
+              add(inside, ["call_turns"], images, 20, copy)
+          # A phone that rings just after the blocked app opened.
+          add(inside, ["call_after_block"], images, 20)
+          # Does the pop-up come sooner when Touch Grass never asks for the audio mode there? And what takes its time otherwise?
+          add(["ask-less-release"], ["call_after_block"], ["37.2"], 20)
+          add(["trace-owner-release"], ["call_after_block"], ["37.2"], 5)
+          add(inside, ["crash"], ["37.2"], 5)
+          add(["all"], ["cost_left_open"], ["37.2"])
+          # Does a cover inside the app lie below the shade?
+          add(inside, ["shade"], images)
+          add(old, ["shade"], ["37.2"])
+          add([*inside, "empty-list-release"], ["power_menu"], ["37.2"], 20)
+          add(inside, ["dialer_after_block", "emergency_after_block", "after_block"], images, 40)
+          add(old, ["dialer_after_block", "emergency_after_block", "after_block"], ["37.0"], 40)
+          add(inside, ["shade_later"], images, 9)
+          add(old, ["shade_later"], ["37.2"], 9)
+          # The HOME that threw out the allowed app beside it came while Android listed no windows.
+          add(["empty-list-release", *inside], ["power_menu_behind"], ["37.2"], 10)
+          add(inside, ["killed busy_blocked"], ["37.2"])
+          add(inside, ["dialer_cold"], images, 10)
+          add(inside, ["power_menu_alone", "website"], ["37.2"], 10)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -135,7 +121,7 @@ jobs:
     name: Build the trials
     strategy:
       matrix:
-        builds: [trial inside-3, measure ask-less, cold-start]
+        builds: [inside-4, empty-list ask-less]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -187,7 +173,7 @@ jobs:
         if: startsWith(matrix.group, 'cost')
         run: |
           builds=()
-          for build in old owner ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
+          for build in old inside-4 ${{ matrix.group == 'cost_screen_on' && 'new' || '' }}; do
             builds+=(--build "$build-release" "$(cat "apks/$build-release.commit")")
           done
           python3 -B escape/cost.py --serial emulator-5554 --apks apks --image "${{ matrix.api }}" --out results \

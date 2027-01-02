@@ -399,10 +399,23 @@ index 7b2f0b2..9a5b6cb 100644
                  // Without an address on the screen, or while one is typed, the page is still the last one.
                  if (reading == null) continue
 diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-index a57a202..61ced8a 100644
+index a57a202..13b9a11 100644
 --- a/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
 +++ b/app/src/main/java/com/andebugulin/nfcguard/service/WindowEnforcer.kt
-@@ -221,6 +221,7 @@ internal class WindowEnforcer(
+@@ -35,7 +35,11 @@ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.withContext
+ 
+ /** The phone rings or dials, or someone is talking on it or in an app. */
+-internal fun Context.isCallOn() = getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
++internal fun Context.isCallOn(): Boolean {
++    val began = SystemClock.elapsedRealtime()
++    return (getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL)
++        .also { Trace.log("asked for a call: $it took=${SystemClock.elapsedRealtime() - began}") }
++}
+ 
+ /**
+  * Keeps blocked apps out of sight on every display, from the list of open windows.
+@@ -221,6 +225,7 @@ internal class WindowEnforcer(
              val known = playing ?: return
              val now = SystemClock.elapsedRealtime()
              playing = configs.associateWith { known[it] ?: now }
@@ -410,7 +423,7 @@ index a57a202..61ced8a 100644
              val check = now + SOUND_START_MS
              quiet?.takeIf { it.again > check && configs.any { player -> player.isMedia && player !in known } }?.let {
                  it.again = check
-@@ -266,6 +267,7 @@ internal class WindowEnforcer(
+@@ -266,6 +271,7 @@ internal class WindowEnforcer(
          val age = SystemClock.uptimeMillis() - at
          // Nothing may lie over a call or the emergency dialer, and the list can be 450 ms behind.
          if (isPhoneApp(app) && age < CALL_WAIT_MS && lastList.none { it.id == window }) {
@@ -418,7 +431,7 @@ index a57a202..61ced8a 100644
              val now = SystemClock.elapsedRealtime()
              moves.opens(now)
              // Up to Android 12L an app that starts first reports the picture that Android shows meanwhile. It is never
-@@ -299,6 +301,7 @@ internal class WindowEnforcer(
+@@ -299,6 +305,7 @@ internal class WindowEnforcer(
  
      /** The phone rings or dials. Its window may come a moment later, and the covers would lie above it. */
      fun callStarts() {
@@ -426,7 +439,7 @@ index a57a202..61ced8a 100644
          val now = SystemClock.elapsedRealtime()
          if (call.let { it == null || it.until <= now }) {
              call = maybeCall?.takeIf { now < it.until } ?: Call(window = null, until = now + RING_WAIT_MS)
-@@ -326,16 +329,22 @@ internal class WindowEnforcer(
+@@ -326,16 +333,22 @@ internal class WindowEnforcer(
          visiting: (inView: Set<String>?) -> String?,
          reason: (app: String) -> BlockReason?
      ): Look? {
@@ -449,7 +462,7 @@ index a57a202..61ced8a 100644
          val now = SystemClock.elapsedRealtime()
          val screen = screen()
          val exempt = phone.launchers + phone.essential
-@@ -473,7 +482,30 @@ internal class WindowEnforcer(
+@@ -473,7 +486,30 @@ internal class WindowEnforcer(
              else plan.covers
          fun cover() = covers.show(next, belowSystem, explain = quiet?.let { now - it.seen >= EXPLAIN_MS } == true,
              sentHome = plan.home?.app?.takeIf(home::sentFor), calmIn = moves.untilOver(now), waiting = callFirst, reason)
@@ -472,7 +485,7 @@ index a57a202..61ced8a 100644
 +        } + " below=${below.map { it.id }} below-system=" + belowSystem.joinToString { cover ->
 +            "${cover.window}:${cover.app}:" + cover.area.joinToString("+") { "${it.left},${it.top},${it.right},${it.bottom}" }
 +        } + " dismiss=${plan.dismiss} home-tries=${home.tries} home=${plan.home} blocked=${plan.blocked} locked=$locked " +
-+            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left call=${service.isCallOn()} " +
++            "stuck=$stuck in-front=$inFront out-of-focus=${outOfFocus.keys} left=$left " +
 +            "screen=${screen.right}x${screen.bottom} visit=$visit sites=" + sites.map { (id, site) ->
 +                "$id:${site.app}:bar=${site.bar.top}-${site.bar.bottom} of ${site.bar.width}x${site.bar.height}"
 +            })
@@ -480,29 +493,28 @@ index a57a202..61ced8a 100644
          if (next.isNotEmpty()) warm = true
          // Not in this look: whoever started focus waits for it.
          if (!warm && nothingBlocked && !locked) scope.launch { warmUp() }
-@@ -505,6 +537,8 @@ internal class WindowEnforcer(
+@@ -505,6 +541,7 @@ internal class WindowEnforcer(
              covered && untilQuiet == 0L && reason(it.app)?.gentle != true && !screenReader.isTouchExplorationEnabled
          }?.untilRested(now)
          val rested = untilRested == 0L
-+        if (plan.home != null) Trace.changed("home? covered=$covered quiet=${untilQuiet == 0L} in-front=$inFront call=${service.isCallOn()} " +
-+            "music=${service.getSystemService(AudioManager::class.java).isMusicActive} new-sound=${newSound()} tries=${home.tries} rested=$untilRested")
++        if (plan.home != null) Trace.changed("home? covered=$covered quiet=${untilQuiet == 0L} in-front=$inFront tries=${home.tries} rested=$untilRested")
          val sent = leavable?.takeIf { mayGoHome(it.app, covered, quiet = untilQuiet == 0L, rested, inFront) }?.let {
              leaving = it.window
              home.sendHome(it.app, stillInFront = inFront?.firstOrNull() == it.app).also { cover() }
-@@ -590,7 +624,11 @@ internal class WindowEnforcer(
+@@ -590,7 +627,11 @@ internal class WindowEnforcer(
      }
  
      /** Sound from before the blocked app came up is not its own, or is one that HOME does not stop. */
 -    private fun newSound() = newPlayers().isNotEmpty() && service.getSystemService(AudioManager::class.java).isMusicActive
 +    private fun newSound() = (newPlayers().isNotEmpty() && service.getSystemService(AudioManager::class.java).isMusicActive).also {
-+        Trace.log("new sound? $it media-started-since-own-from=${newPlayers().isNotEmpty()} music-active=" +
-+            "${service.getSystemService(AudioManager::class.java).isMusicActive} own-from=$ownSoundFrom players=" +
++        Trace.log("new sound? $it media-started-since-own-from=${newPlayers().isNotEmpty()} " +
++            "own-from=$ownSoundFrom players=" +
 +            playing?.map { (player, since) -> "${player.hashCode()}/${player.audioAttributes.usage} since=$since" })
 +    }
  
      /** Since when each of them plays. */
      private fun newPlayers() = playing.orEmpty().filter { (player, since) -> player.isMedia && since > ownSoundFrom }.values
-@@ -604,10 +642,14 @@ internal class WindowEnforcer(
+@@ -604,10 +645,14 @@ internal class WindowEnforcer(
              playing = activePlaybackConfigurations.associateWith { 0L }
          }
          if (nothingBlocked) {
@@ -518,15 +530,15 @@ index a57a202..61ced8a 100644
          clearSince = null
      }
  
-@@ -634,6 +676,7 @@ internal class WindowEnforcer(
+@@ -634,6 +679,7 @@ internal class WindowEnforcer(
      /** At the first look at something allowed after focus or our process has started. Later if the moment is a bad one. */
      private fun warmUp() {
          val opening = call?.let { SystemClock.elapsedRealtime() < it.until } == true
-+        if (!warm) Trace.log("warm-up due, call-opening=$opening call-on=${service.isCallOn()} own-screen-in-front=${isOwnScreenInFront()}")
++        if (!warm) Trace.log("warm-up due, call-opening=$opening own-screen-in-front=${isOwnScreenInFront()}")
          if (warm || opening || service.isCallOn() || isOwnScreenInFront()) return
          warm = true
          covers.warmUp()
-@@ -756,9 +799,11 @@ internal class WindowEnforcer(
+@@ -756,9 +802,11 @@ internal class WindowEnforcer(
              owner.askedAt = now
              owner.tries++
              val window = listed.first { it.id == id }
@@ -538,7 +550,7 @@ index a57a202..61ced8a 100644
                  stopNodeEvents()
                  if (app != null) owners[id] = app
                  if (app != null || owner.tries < MAX_NAME_TRIES) requestCheck()
-@@ -773,7 +818,10 @@ internal class WindowEnforcer(
+@@ -773,7 +821,10 @@ internal class WindowEnforcer(
          closing[window.id] = Closing(now, (last?.tries ?: 0) + 1, area)
          AppLogger.log("SERVICE", "Closing a blocked picture-in-picture window")
          scope.launch {
@@ -550,7 +562,7 @@ index a57a202..61ced8a 100644
              stopNodeEvents()
          }
      }
-@@ -837,5 +885,5 @@ internal class WindowEnforcer(
+@@ -837,5 +888,5 @@ internal class WindowEnforcer(
  }
  
  /** The top of a window's content, without the rest of it that Android would otherwise send along. */

@@ -3422,8 +3422,9 @@ class Rig:
         add_own_screen(self.device, name, timeline)
         run = timeline.blocked(BLOCKED)
         if not self.focused:
-            # A call lies over the app for the rest of the run, but until it's there the app is where a cover belongs.
-            self.places[key] = timeline.places(BLOCKED, *timeline.events("rig", "rang")[:1]), timeline.leaves()
+            # A call or the power menu lies over the app for the rest of the run, but until it's there the app is where a cover belongs.
+            over = timeline.events("rig", "rang") or timeline.events("rig", "held")
+            self.places[key] = timeline.places(BLOCKED, *over[:1]), timeline.leaves()
             self.device.others |= timeline.fills
             # Android takes longer to show Recents while the app is still starting, so each delay has times of its own.
             delay = timeline.under.get("recents", {}).get("after_ms", 0)

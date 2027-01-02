@@ -15,8 +15,8 @@ import calls
 import cost
 from faults import faults, stops
 from run import (ALLOWED, BESIDE, BLOCKED, DIALER, EMERGENCY, GROUPS, HOME, MAIN, OPEN, ROUTES, TG, UNBLOCKED, Device, Node, NotMeasured, Rig, RigError, TouchGrass,
-                 answer_button, astray, button, came_up, card_note, changed, dropped, film, in_the_way, may_read_windows, nothing_there, ours_in_sight, phone, pictures,
-                 cover_up, popped_up, pushed_out, reachable, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
+                 answer_button, astray, attached, button, came_up, card_note, changed, drawings, dropped, film, in_the_way, may_read_windows, nothing_there, ours_in_sight, phone, pictures,
+                 cover_up, popped_up, pushed_out, reachable, real_times, recents_open, rested, ringing, starting, stayed, telling, telltale, typed, typing, unasked, verdict,
                  website_hidden_bar, WORDS_MS, wrong_homes)
 from sites import LONG_PAGE, Sites
 from summary import louder, row as table_row, totals
@@ -44,7 +44,7 @@ def called(after, cover=0):
 
 class TimelineTest(unittest.TestCase):
     def test_every_route_gets_recorded_once(self):
-        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side", "call_turns", "call_at_home"})
+        self.assertCountEqual(GROUPS["every_1"] + GROUPS["every_2"], set(ROUTES) - {"phone_changed", "side_by_side", "call_turns", "call_at_home", "real_apps"})
 
     def test_a_recording_comes_back_from_the_phone_as_it_was_made(self):
         """Through adb's own answers, where a text loses the end of its last line."""
@@ -1970,6 +1970,43 @@ class TimelineTest(unittest.TestCase):
         device.booted = lambda: 995_000
         self.assertEqual(device.homes(), [5_500, 5_700])
         self.assertEqual(device.homes(but="10149"), [5_500])
+
+    def test_a_real_app_is_in_sight_from_its_own_picture_to_the_cover(self):
+        """Asked for at 1000, starting picture from 1100, drawn at 2000, covered from 2400, and bare again from 3000 to 3800."""
+        white, upper, cover = "ffffff", "c02020", "0d1712"
+        own, splash, full = [upper] * 12 + [white] * 60, [white] * 72, "f" * 288
+        line = "F {0},{0},1,0,0,0,0,0,0,0\nM {0},{1},0".format
+        at = {1000: ["c2eef7"] * 72, 1100: splash, 2050: own, 2400: [cover] * 72, 3000: own, 3800: [cover] * 72}
+        said = "\n".join(f"{line(ms, full if row[0] == cover else '0')}\nD {ms},{''.join(row)}" for ms, row in at.items())
+        timeline = Timeline(f"X 1000 mark\n{said}\nF 6000,6000,1,0,0,0,0,0,0,0")
+        self.assertEqual(timeline.bare(2000, 6000), [(2000, 2400), (3000, 3800)])
+        settled = [[bytes.fromhex(colour) for colour in own]] * 2
+        self.assertEqual(timeline.surely(settled, 1000, 2000, 2900), 350)
+        self.assertEqual(timeline.surely(settled, 1000, 2000, 6000), 800)
+        # One recording can't say what always shows, and a picture of the same screen as a start tells nothing.
+        self.assertIsNone(timeline.surely(settled[:1], 1000, 2000, 6000))
+        self.assertIsNone(timeline.surely(settled, 1000, 2100, 6000))
+        trace = ("trace 1990 inside asked window=7 app=x cover=12 again=false\ntrace 2000 inside asked window=7 app=x cover=12 again=true\n"
+                 "trace 2380 inside in-picture=true cover=12\ntrace 2500 inside asked window=8 app=x cover=13 again=false\n")
+        self.assertEqual(attached(trace, timeline, 1000, 6000), [[990, 390, 410], [1500, None, 0]])
+
+    def test_a_real_app_has_drawn_itself_when_its_own_process_says_so(self):
+        said = "\n".join(f"  {at}  {process}  200 I viewroot_draw_event: [VRI[{window},{what}]" for at, process, window, what in (
+            ("1.100", 50, "Splash]a", "reportDrawFinished seqId=0"), ("1.200", 70, "Main]b", "Not drawing due to not visible. Reason=!mAppVisible"),
+            ("1.210", 70, "Main]b", "reportDrawFinished seqId=0"), ("1.300", 70, "Main]b", "Start draw after previous draw not visible"),
+            ("1.350", 70, "Main]b", "reportDrawFinished seqId=0")))
+        self.assertEqual(list(drawings(said, ["70", "71"])), [1350])
+
+    def test_real_apps_hold_only_if_the_upper_end_does(self):
+        def tried(low, high, opened=True):
+            real = {"app": "com.example", "closed": True, "bare": [[0, high]], "seen_ms": low}
+            return {"real_app": real, "opened": opened, "proof": True, "longest_ms": low or 0, "longest_upper_ms": high}
+        route, control = ROUTES["real_apps"], tried(None, 9_000)
+        for status, runs in (("held", [tried(90, 500), tried(None, 200)]), ("unclear", [tried(90, 501), tried(None, 200)]),
+                             ("escaped", [tried(501, 600), tried(None, 200)]), ("unclear", [tried(1, 2), tried(1, 2), tried(0, 0, False)]),
+                             ("not_measured", [tried(1, 2), tried(0, 0, False)])):
+            self.assertEqual(real_times(route, control, runs)["status"], status)
+        self.assertEqual(real_times(route, control | {"proof": False}, [tried(0, 0)])["status"], "not_measured")
 
     def test_a_home_takes_away_what_was_in_front_or_still_opening(self):
         other, launcher, phone_app = "org.touchgrass.escape.other", "com.google.android.apps.nexuslauncher.NexusLauncherActivity", "com.android.dialer.main.impl.MainActivity"

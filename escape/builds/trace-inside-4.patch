@@ -1,0 +1,68 @@
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+index 8c3ac03..05575cd 100644
+--- a/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/CardCovers.kt
+@@ -77,7 +77,7 @@ internal class CardCovers(private val service: AccessibilityService) {
+         for ((window, app) in blocked) {
+             val isNew = window !in cards
+             if (isNew) cards[window] = Card(app, again(app) ?: surface() ?: return false)
+-            if (isNew || due) put(window)
++            if (isNew || due) put(window, again = !isNew)
+         }
+         // Only after the colour, because building a view takes longer. Android lists every window that gets a touch.
+         listed.keys.map(cards::getValue).filterNot { it.listed }.forEach { card ->
+@@ -89,11 +89,27 @@ internal class CardCovers(private val service: AccessibilityService) {
+ 
+     /** Android lists this window anew, so it can have another surface. */
+     fun listed(window: Int) {
+-        if (window in cards) put(window)
++        if (window in cards) put(window, again = true)
+     }
+ 
+     /** On the same surface this changes nothing on the screen. */
+-    private fun put(window: Int) = service.attachAccessibilityOverlayToWindow(window, cards.getValue(window).surface)
++    private fun put(window: Int, again: Boolean) = cards.getValue(window).let { card ->
++        Trace.log("inside asked window=$window app=${card.app} cover=${card.surface.hashCode()} again=$again")
++        service.attachAccessibilityOverlayToWindow(window, card.surface)
++    }
++
++    /**
++     * Says when Android shows a cover, and when no longer. What takes the touches lies above the colour and would count as hiding
++     * it, so this asks about a small patch above both, which comes and goes with them.
++     */
++    private fun watch(cover: SurfaceControl, colour: HardwareBuffer) {
++        val patch = SurfaceControl.Builder().setName("Seen").setParent(cover).build()
++        SurfaceControl.Transaction().setBuffer(patch, colour).setScale(patch, .05f, .05f).setPosition(patch, 8f, 12f)
++            .setLayer(patch, 2).setVisibility(patch, true)
++            .setTrustedPresentationCallback(patch, SurfaceControl.TrustedPresentationThresholds(.5f, .1f, 1), { it.run() }) {
++                Trace.log("inside in-picture=$it cover=${cover.hashCode()}")
++            }.apply()
++    }
+ 
+     /** As large as the colour below it, because it is scaled with it. */
+     private fun takeTouches(surface: SurfaceControl): SurfaceControlViewHost? = try {
+@@ -141,6 +157,7 @@ internal class CardCovers(private val service: AccessibilityService) {
+         SurfaceControl.Builder().setName("Blocked").build().also { surface ->
+             SurfaceControl.Transaction().setBuffer(surface, colour).setScale(surface, SCALE, SCALE)
+                 .setLayer(surface, Int.MAX_VALUE).setVisibility(surface, true).apply()
++            watch(surface, colour)
+         }
+     }
+ 
+diff --git a/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
+new file mode 100644
+index 0000000..69ca380
+--- /dev/null
++++ b/app/src/main/java/com/andebugulin/nfcguard/service/Trace.kt
+@@ -0,0 +1,11 @@
++package com.andebugulin.nfcguard.service
++
++import android.os.SystemClock
++import android.util.Log
++
++/** For the emulator rig only. Never merge this: it logs app names. */
++internal object Trace {
++    fun log(what: String) {
++        Log.i("TGEscape", "trace ${SystemClock.elapsedRealtime()} $what")
++    }
++}

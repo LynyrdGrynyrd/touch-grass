@@ -36,6 +36,8 @@ TELLING = 23        # Least difference from the cover's colour, of 255, for a co
 FILLS_MS = 100      # A colour that fills the screen for this long is no passing stage of something else.
 WAKES_MS = 1_000    # A screen that was off shows a new picture within this time after the wake key. One that stayed on needn't.
 SAME = 3            # Two colours are the same up to this much of 255 in every channel.
+ENOUGH_SETTLED = 2   # Recordings of a real app that it takes to say which colours it always shows.
+TELL_IT = 6          # And the least places of the kept cells that have to tell it from its starting picture.
 DOES = "sh ", "tapat", "tapicon", "recents", "takeback"  # How the steps of a script begin that do something to the phone.
 # The cells whose colours the probe keeps when a cover goes.
 KEPT = [1 << COLUMNS * (ROWS - row) - 1 - column for row in range(2, ROWS, 4) for column in range(2, COLUMNS, 4)]
@@ -849,6 +851,29 @@ class Timeline:
         holds = lambda at: next((changed for changed, *_ in self.cells if changed > at and not self.keeps_colours(at, changed)), self.last)
         worded = [[at, min(after, holds(at))] for (at, hides), (after, _) in zip(worded, [*worded[1:], (self.last, 0)]) if hides]
         return joined(merged(plain + clipped(self._awake(worded), start, end)))
+
+    def bare(self, start, end):
+        """Each stretch in which no cover hid half of the screen or more."""
+        whole, spans, since = (0, 0, 1000, 1000), [], start
+        for begin, over in [*self.covers(whole, start, end), (end, end)]:
+            if begin > since:
+                spans.append((since, begin))
+            since = over
+        return spans
+
+    def surely(self, settled, asked, drawn, end):
+        """The longest time a real app was surely in sight after it had drawn itself. Settled has the colours that it showed in the
+        end, in several recordings with focus off. Only places that were always the same there can tell, and that had another colour
+        in every picture from the press until the app had drawn. None if there are too few of them, as when Android starts with a
+        picture of the same screen."""
+        before = [value_at(self.drawn, asked), *(row for at, row in self.drawn if asked < at <= drawn)]
+        places = [i for i, colour in enumerate(settled[0]) if tells(colour) and all(alike([row[i]], [colour]) for row in settled)
+                  and not any(alike([row[i]], [colour]) for row in before if row)] if len(settled) >= ENOUGH_SETTLED else []
+        if len(places) < TELL_IT:
+            return None
+        shows = lambda row: sum(alike([row[i]], [settled[0][i]]) for i in places) * 2 >= len(places)
+        return longest(clipped(joined([at, after] for (at, row), (after, _) in zip(
+            self.drawn, [*self.drawn[1:], (self.last, None)]) if shows(row)), drawn, end))
 
     def lies_over(self, box, start, end):
         """Each stretch in which something of Touch Grass, its cover or its card after a block, lay over a tenth of a box or more."""

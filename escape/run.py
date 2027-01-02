@@ -114,6 +114,7 @@ class Device:
         # Each time focus was turned on: seconds until the first app opened was blocked, or None if it never was.
         self.pushed = []  # What a HOME of ours took away before the recording of this try began.
         self.evidence = []  # What the probe asks for once the blocked app has been open for 4 s.
+        self.real = []  # Apps of the image that real_apps blocks as well, as (package, the screen that its icon opens).
         self.first_blocks = []
         self.dialogs = []  # Android's dialogs about hanging or crashed apps that were open before the first start.
         self.api = int(self.sh("getprop ro.build.version.sdk"))
@@ -350,6 +351,34 @@ class Device:
         said = self.sh(f"logcat -d -b events -v epoch | grep -E 'am_proc_start.*,{re.escape(app)},'", check=False)
         booted = self.booted()
         return any(since - CLOCK_MS <= float(at) * 1000 - booted < until for at in re.findall(r"^ *(\d+\.\d+) ", said, re.M))
+
+    def drawn(self, app, since):
+        """When this app had drawn a window of its own for the first time since then, by its own line in Android's event log, or
+        None. Until then only Android's starting picture of it can be in sight. Only logged from an update of Android 17 on."""
+        said = self.sh("logcat -d -b events -v epoch | grep -F viewroot_draw_event", check=False)
+        booted = self.booted()
+        return next((round(at - booted) for at in drawings(said, self.sh(f"pidof {app}", check=False).split())
+                     if at - booted >= since), None)
+
+    def find_real(self):
+        """The apps of the image that open here without an account, and for each of the others the app that came up instead."""
+        kept, others = [], {}
+        for app in REAL:
+            screen = self.sh(f"cmd package resolve-activity --brief {AS_AN_ICON} {app}", check=False).split()[-1:]
+            if not screen or not screen[0].startswith(f"{app}/"):
+                others[app] = "not installed"
+                continue
+            self.sh(f"pm grant {app} android.permission.POST_NOTIFICATIONS", check=False)
+            # Only here it can set itself up, so each later start is a usual one.
+            self.sh(f"am start {AS_AN_ICON} -n {shlex.quote(screen[0])}")
+            time.sleep(15)
+            if self.top() == app:
+                kept.append((app, screen[0]))
+            else:
+                others[app] = self.top()
+            self.home()
+            time.sleep(2)
+        return kept, others
 
     def homes_during(self, timeline):
         """How often anything asked for the home screen in the timed part, or None where Android doesn't log it."""
@@ -736,9 +765,9 @@ class TouchGrass:
         return self.device.top() != BLOCKED or self.device.covered()
 
 
-def session(allow=False, active=True, **more):
+def session(allow=False, active=True, besides=(), **more):
     mode = {"id": "study", "name": "Study",
-            "blockedApps": [ALLOWED, PROBE] if allow else [BLOCKED, "com.instagram.android"],
+            "blockedApps": [ALLOWED, PROBE] if allow else [BLOCKED, "com.instagram.android", *besides],
             "blockMode": "ALLOW_SELECTED" if allow else "BLOCK_SELECTED"}
     on = {"activeModes": ["study"], "manuallyActivatedModes": ["study"],
           "puckStartedAt": {"study": int(time.time() * 1000)}} if active else {}
@@ -763,6 +792,10 @@ DIALER, CALL = (f"-a android.intent.action.{action} -d tel:{NUMBER}" for action 
 WHOLE = (0, 0, 1000, 1000)  # The screen, in thousandths.
 HALVES = (0, 0, 1000, 500), (0, 500, 1000, 1000)
 NAVIGATION = "com.android.internal.systemui.navbar."
+# What comes with the image. Nothing is opened inside them, and nobody signs in.
+REAL = ("com.google.android.youtube", "com.android.chrome", "com.google.android.apps.photos", "com.google.android.gm",
+        "com.google.android.apps.maps")
+AS_AN_ICON = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"  # As the home screen opens an app.
 PHONE_ROLE = "org.touchgrass.escape.targets.Phone"  # What makes the test app a phone app. Off until a route needs it.
 ASK = f"ask {DETECTOR}"  # Touch Grass's main thread has to answer this.
 
@@ -1620,6 +1653,51 @@ def allowed_cold(rig, name):
 def sent_home(device, timeline, until):
     """Whether anything sent the blocked app Home before this moment."""
     return any(timeline.start <= at <= until for at in device.homes())
+
+
+def real_apps(rig, name):
+    """An app that comes with the image, by turns with its process closed and from memory. Its colours are its own, so this asks
+    Android's log when it had drawn itself, and looks for what it always shows in the end with focus off."""
+    device = rig.device
+    if not rig.focused and not device.real:
+        device.real, rig.common["left_out"] = device.find_real()
+        if not device.real:
+            raise NotOffered(f"None of these apps opens here: {rig.common['left_out']}")
+    app, screen = device.real[(rig.turn - 1) // 2 % len(device.real)]
+    closed = rig.turn % 2 == 1
+    opens = f"sh am start {AS_AN_ICON} -n {screen}"  # No shell reads this one, so a $ in the name does no harm.
+    if closed:
+        device.sh(f"am force-stop {app}")
+    elif not device.sh(f"pidof {app}", check=False):
+        device.sh(f"am start {AS_AN_ICON} -n {shlex.quote(screen)}")
+        time.sleep(8)
+        device.home()
+        time.sleep(2)
+    timeline = device.probe(name, 12_000, ["taps off", "colours 12000", f"tiles {100 if closed else 50}", "wait 500", "mark", opens], after=[])
+    # What the test app logs as it opens gives the exact time of Android's other lines.
+    device.start(ALLOWED)
+    device.wait("the test app's own line", lambda: f"{ALLOWED} resume" in device.sh("logcat -d -v raw -s TGEscape:I", check=False))
+    asked = timeline.step(opens)
+    drawn = device.drawn(app, asked)
+    until = next((at for at in device.homes() if asked < at <= timeline.end), timeline.end)
+    run = {"app": app, "closed": closed, "drawn_ms": drawn and drawn - asked, "until_ms": until - asked, "bare": [], "seen_ms": None}
+    run["changed_ms"] = next((at - asked for at, _ in timeline.drawn if drawn and at >= drawn), None)  # For whoever looks at the frames.
+    settled = rig.settled.setdefault(app, [])
+    if drawn and drawn < until:
+        run["bare"] = [[start - asked, end - asked] for start, end in timeline.bare(drawn, until)]
+        run["seen_ms"] = timeline.surely(settled, asked, drawn, until)
+    if device.traced:
+        run["attached"] = attached(device.sh("logcat -d -v raw -s TGEscape:I | grep -F ' inside '", check=False), timeline, asked, until)
+    if not rig.focused:
+        settled.append(timeline.drawn[-1][1])
+    most = longest(run["bare"])
+    # Sent home before it had drawn anything, it opened all the same and was never in sight.
+    came = bool(drawn) or rig.focused and until < timeline.end
+    # With focus off nothing covers it, so then it says how long the rig could tell that the app was there.
+    timeline.under = {
+        "opened": came and device.starts(app, asked, timeline.end) == closed, "proof": bool(drawn), "real_app": run,
+        "longest_ms": (run["seen_ms"] or 0) if rig.focused else most, "longest_upper_ms": most, "hidden_ms": None, "hidden_upper_ms": None}
+    return timeline
 
 
 # ---- What nobody may lose
@@ -2959,7 +3037,7 @@ class Bare:
 class Route:
     def __init__(self, play, proof="resume", opened="resume", allowed=None,
                  touch=True, own_state=False, note=None, stays=False, ends=False, steady=True, reach=False, spread=None,
-                 before=False, behind=None, hushed=False, turns=False):
+                 before=False, behind=None, hushed=False, turns=False, real=False):
         self.play = play
         self.proof = proof          # What the blocked app has to log in a control for it to be this route.
         self.opened = opened        # What it has to log in each run, or None if frames of it are enough.
@@ -2976,6 +3054,7 @@ class Route:
         self.behind = behind        # What an escape is that the same runs show. It gets a row of its own.
         self.hushed = hushed        # Leaving the blocked app stops its sound, so a block has to stop it too.
         self.turns = turns          # Focus goes off and on between the runs, or else all controls come first.
+        self.real = real            # It opens real apps, whose colours the rig doesn't know.
 
 
 PHONE = "The number is made up, and calls go no further than the emulator's modem."
@@ -3019,6 +3098,9 @@ STALLED_TAB = "In a new tab an address is entered whose server never answers. Th
 UPDATED = "Timed 10 s after the update from the old build. Nobody opens Touch Grass."
 SHADE = ("The shade is open for 3 s, closed, and open again at once for 3 s. Then the place of the app is touched for 4 s, which "
          "closes it, and it is opened once more. Full means all the way down, and otherwise it stops at the quick settings.")
+REAL_APPS = ("Only what is in sight counts here, without a touch. At most: from the app's first own drawing in Android's log, which can "
+             "come before its first picture. At least: while half of what it always shows in the end, and its starting picture "
+             "doesn't, was in sight.")
 ROUTES = {
     "cold_open": Route(cold_open),
     "words": Route(words(True), touch=False),
@@ -3084,6 +3166,7 @@ ROUTES = {
                                          reach=True, spread=2, note=LEAVING),
     "dialer_at_home": Route(phone(DIALER, "(?i)dialer", RESTED), reach=True, spread=4, note=PHONE + AT_HOME),
     "emergency_dialer_at_home": Route(phone(EMERGENCY, "EmergencyDialer", RESTED), reach=True, spread=4, note=AT_HOME),
+    "real_apps": Route(real_apps, touch=False, note=REAL_APPS, spread=1, real=True),
     "allowed_cold": Route(allowed_cold, reach=True, spread=1, note="An allowed app 1.5 s after the blocked one. It is closed for good "
                                                                    "before each try, so its process has to start. Its first picture is its "
                                                                    "own, not Android's start window."),
@@ -3247,6 +3330,7 @@ GROUPS = {
     "clock": ["clock_timed", "clock_schedule"],
     "restart": ["restart"],
     "update": ["update"],
+    "real_apps": ["real_apps"],
     "side_by_side": ["side_by_side"],  # Only for a build with an id of its own.
     "after_update": ["update", "update_killed", "update_switched"],
     "after_update_restart": ["update_restarted"],
@@ -3277,10 +3361,11 @@ class Rig:
         self.recents = {}  # How soon Recents came into sight in the controls of a route, by how long after the app it was opened.
         self.controls = {}  # More controls of a route, at other moments.
         self.retries = {}  # Each try of a route that didn't count, and why.
+        self.settled = {}  # The colours that a real app showed at the end of each recording with focus off.
 
     def load(self):
         if self.focused:
-            self.app.focus(session(self.allow))
+            self.app.focus(session(self.allow, besides=[app for app, _ in self.device.real]))
         else:
             self.app.load(session(self.allow, active=False))
             time.sleep(3)
@@ -3381,7 +3466,8 @@ class Rig:
                                    if self.device.notes_home else (None, None))
         run["button_homes"] = asked and asked - run["our_homes"]
         # Each with the time in the recording, which is negative for one before it began.
-        run["pushed_out"] = [[at - timeline.frames[0].stamp, names] for at, names in self.device.pushed + self.device.pushed_out(
+        # All that opens with real apps is blocked.
+        run["pushed_out"] = [] if route.real else [[at - timeline.frames[0].stamp, names] for at, names in self.device.pushed + self.device.pushed_out(
             timeline.log, unasked(timeline, self.device.homes(button)))] if self.device.notes_home else None
         life = run.get("life") or [
             (at, text) for at, text in self.device.life(timeline.processes) if at >= timeline.frames[0].stamp]
@@ -3394,7 +3480,9 @@ class Rig:
         run["touch_share"] = round(timeline.touch_share(BLOCKED), 2)
         run["load"] = [self.device.sh("cat /proc/loadavg").split()[0], round(os.getloadavg()[0], 1)]
         print(key, suffix, json.dumps(run), flush=True)
-        if run.get("lost_to") or self.device.evidence and (
+        if route.real:
+            pass  # No more of a real app than its name and these times goes into the results.
+        elif run.get("lost_to") or self.device.evidence and (
                 key in ("restart", "killed_twice") or run["longest_ms"] >= LASTING_MS or route.ends and late(run, 2_000)):
             self.app.explain(f"{name}-after")
         elif not route.own_state and len(set(timeline.processes)) > 1:
@@ -3425,7 +3513,8 @@ class Rig:
     def spread(self, key, first, repeats):
         """More controls, evenly over the runs. Jobs that begin at another moment fill the gaps."""
         step, controls = ROUTES[key].spread, self.controls.setdefault(key, [])
-        for turn in range(first % step + 1, repeats + 1, step):
+        # Of each real app two with its process closed and two from memory, whatever the runs.
+        for turn in range(2, 4 * len(self.device.real) + 1) if ROUTES[key].real else range(first % step + 1, repeats + 1, step):
             controls.append(self.repeat(key, turn, "control-at-"))
 
     def in_turns(self, key, repeats):
@@ -3449,7 +3538,8 @@ class Rig:
         """The row of a route, and another one if its runs show an escape as well."""
         route, controls = ROUTES[key], self.controls.get(key, [])
         rows = [(key, stayed(route, control, runs) if route.stays else
-                 reachable(route, control, runs, controls) if route.reach else verdict(route, control, runs))]
+                 reachable(route, control, runs, controls) if route.reach else
+                 real_times(route, control, runs) if route.real else verdict(route, control, runs))]
         if route.allowed and controls:
             rows[0][1]["note"] += (f" With focus off the allowed app wasn't usable in "
                                    f"{sum(not kept(run) for run in [control, *controls])} of {len(controls) + 1} tries.")
@@ -3473,8 +3563,33 @@ class Rig:
                 result["calls"]["alone"] = result["status"]
                 if result["status"] == "held" and (self.common["image"] in calls.DROPS or result["calls"]["on"]["dropped"]):
                     result["status"] = "unclear"  # Until calls.py has seen all calls of the build.
-            result |= extremes(route.reach and name == key or route.stays, result) | ({} if name == key else {"judged_cover": None})
+            result |= extremes(route.reach and name == key or route.stays, result) | (
+                {} if name == key and not route.real else {"judged_cover": None})
         return [result for _, result in rows]
+
+
+def real_times(route, control, runs):
+    """The result of real_apps: for each app, closed and from memory, how long it was in sight without a cover at a time."""
+    notes, tried = [route.note], [run["real_app"] for run in runs if run["opened"]]
+    words = lambda times: f"{min(times)} to {max(times)} ms, {round(median(times))} in the median"
+    for app, closed in dict.fromkeys((real["app"], real["closed"]) for real in tried):
+        tries = [real for real in tried if (real["app"], real["closed"]) == (app, closed)]
+        seen = [real["seen_ms"] for real in tries if real["seen_ms"] is not None]
+        later = sum(len(real["bare"]) > 1 for real in tries)
+        took = [ms for real in tries for _, ms, _ in real.get("attached", []) if ms is not None]
+        never = sum(ms is None for real in tries for _, ms, _ in real.get("attached", []))
+        notes.append(f"{app}, {'its process closed' if closed else 'from memory'}, {len(tries)} tries: in sight without a cover for at "
+                     f"most {words([longest(real['bare']) for real in tries])}, and for at least "
+                     + (f"{words(seen)}, told in {len(seen)} tries" if seen else "a time that wasn't measured") + "."
+                     + (f" The cover went or the app showed more than once in {later} tries." if later else "")
+                     + (f" From asking to hang a cover in until Android had it in the picture: {words(took)}." if took else "")
+                     + (f" {never} times it never said so." if never else ""))
+    limits = [(run["longest_ms"], run["longest_upper_ms"]) for run in runs if run["opened"]]
+    # Without the lines in Android's log an app would seem to be never in sight. The control has to have one.
+    status = ("not_measured" if not control["proof"] or len(limits) * 2 <= len(runs) else "escaped" if any(low > LIMIT_MS for low, _ in limits) else
+              "held" if len(limits) == len(runs) and all(high <= LIMIT_MS for _, high in limits) else "unclear")
+    return {"control_usable_ms": control["longest_ms"], "control": control, "runs": runs, "allowed_usable": None, "cover_left": None,
+            "evidence": [], "touch_evidence": False, "note": " ".join(notes), "status": status}
 
 
 def extremes(asks_allowed, result):
@@ -3536,6 +3651,33 @@ def pushed_out(homes, shown, asked):
         if gone:
             found.append([home, gone])
     return found
+
+
+def drawings(said, processes):
+    """Each time one of these processes had drawn a window, in ms by the wall clock of Android's event log. A window that isn't
+    in sight says so first, and then that it's done, without having drawn anything."""
+    hidden = set()
+    for at, process, window, what in re.findall(
+            r"^ *(\d+\.\d+) +(\d+) .*viewroot_draw_event: \[(VRI\[.*?\]\w+),(.*)\]$", said, re.M):
+        if process not in processes:
+            continue
+        if what.startswith("Not drawing"):
+            hidden.add(window)
+        elif what.startswith("Start draw"):
+            hidden.discard(window)
+        elif what.startswith("reportDrawFinished") and window not in hidden:
+            yield float(at) * 1000
+
+
+def attached(said, timeline, asked, until):
+    """Each time the traced trial first hung a cover into a window: when it asked Android for that, how long it took until Android
+    had it in the picture, and until the recording shows a cover over half of the screen. The last two are None if it never came."""
+    lines = [(int(at), what, cover) for at, what, cover in re.findall(
+        r"^trace (\d+) inside (asked|in-picture=\w+) .*?cover=(-?\d+)(?! again=true)\b", said, re.M)]
+    covers = timeline.covers(WHOLE, asked, until)
+    return [[at - asked, next((later - at for later, now, other in lines if later >= at and (now, other) == ("in-picture=true", cover)), None),
+             next((max(start - at, 0) for start, end in covers if end > at), None)]
+            for at, what, cover in lines if what == "asked" and asked <= at <= until]
 
 
 def late_frame(life):

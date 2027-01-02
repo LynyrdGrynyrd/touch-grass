@@ -66,6 +66,8 @@ jobs:
           images, old, inside = ["37.2", "37.0"], ["old-release"], ["inside-4-release"]
           for copy in "", " again":
               add(inside, ["call_turns"], images, 20, copy)
+          # How soon do real apps hang such a cover in? Each one opened ten times with focus on, if all five are there.
+          add(["trace-inside-4-release", "owner-release"], ["real_apps"], ["37.2"], 50)
           # A phone that rings just after the blocked app opened.
           add(inside, ["call_after_block"], images, 20)
           # Does the pop-up come sooner when Touch Grass never asks for the audio mode there? And what takes its time otherwise?
@@ -79,13 +81,13 @@ jobs:
           add([*inside, "empty-list-release"], ["power_menu"], ["37.2"], 20)
           add(inside, ["dialer_after_block", "emergency_after_block", "after_block"], images, 40)
           add(old, ["dialer_after_block", "emergency_after_block", "after_block"], ["37.0"], 40)
+          add(inside, ["power_menu_alone", "website"], ["37.2"], 10)
           add(inside, ["shade_later"], images, 9)
           add(old, ["shade_later"], ["37.2"], 9)
           # The HOME that threw out the allowed app beside it came while Android listed no windows.
           add(["empty-list-release", *inside], ["power_menu_behind"], ["37.2"], 10)
           add(inside, ["killed busy_blocked"], ["37.2"])
           add(inside, ["dialer_cold"], images, 10)
-          add(inside, ["power_menu_alone", "website"], ["37.2"], 10)
           assert len(jobs) <= 256, f"GitHub takes 256 jobs at most, not {len(jobs)}"
           print("jobs=" + json.dumps({"include": jobs}))
           END
@@ -121,7 +123,7 @@ jobs:
     name: Build the trials
     strategy:
       matrix:
-        builds: [inside-4, empty-list ask-less]
+        builds: [inside-4, empty-list ask-less, owner trace-inside-4]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

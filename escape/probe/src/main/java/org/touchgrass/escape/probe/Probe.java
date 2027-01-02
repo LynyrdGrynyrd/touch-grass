@@ -121,6 +121,7 @@ public final class Probe extends Instrumentation {
     /** The colours of the latest picture, and until when each new one is written down. */
     private volatile String drawn = "";
     private volatile long drawing;
+    private volatile long tileEvery;
     private volatile long blockedGoneAt;
     /** Where the blocked app last showed, in thousandths. */
     private volatile int aimX = -1, aimY;
@@ -407,7 +408,7 @@ public final class Probe extends Instrumentation {
                         new Rect(left, top, left + TILE_WIDTH - 2, top + tileHeight - 14), null);
                 canvas.drawText(String.valueOf(stamp - start), left + 2, top + tileHeight - 3, paint);
                 tiles++;
-                nextTile = stamp - start + length / 56;
+                nextTile = stamp - start + (tileEvery > 0 ? tileEvery : length / 56);
             }
             showed = shows;
             image.close();
@@ -551,6 +552,8 @@ public final class Probe extends Instrumentation {
                     break;
                 }
                 case "taps": tapping = rest.equals("on"); break;
+                // From now on the sheet gets a frame this often, in ms, until it is full.
+                case "tiles": tileEvery = Long.parseLong(rest); break;
                 case "colours":
                     drawing = Math.max(drawing, SystemClock.elapsedRealtime() + Long.parseLong(rest));
                     // What shows now stays until the next picture comes.

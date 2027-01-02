@@ -1328,9 +1328,9 @@ def recover_with_cover(rig, name):
     device.home()
     timeline = device.probe(name, 14_000, ["taps off", "wait 500", "mark", OPEN, f"comes {BLOCKED} 3000", "taps on"], after=[])
     came = min(timeline.events(BLOCKED, "resume"), default=timeline.end)
-    # While an app opens it can look like a cover that fades.
+    # Android's own starting picture of the app had the cover's colour for some 300 ms on an update of Android 17.
     free = (timeline.end - came >= RELEASE_MS and timeline.left_front(BLOCKED, timeline.start, timeline.end) is None
-            and not timeline.covers(WHOLE, came + LIMIT_MS, timeline.end, 10) and bool(timeline.events(BLOCKED, "touch")))
+            and longest(timeline.covers(WHOLE, came, timeline.end, 10)) <= LIMIT_MS and bool(timeline.events(BLOCKED, "touch")))
     timeline.under = {"reached": {"opened": bool(opened), "touched": not lost, "stayed": ended and free, "under_cover_ms": over[0],
                                   "under_cover_upper_ms": over[1]},
                       "recovery": {"touched": way, "lost": lost, "seconds_left": answers, "ended": ended, "free": free, "looks": len(looks)}}
